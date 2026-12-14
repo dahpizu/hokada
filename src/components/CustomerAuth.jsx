@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
 import { ArrowRight, Bike, Lock, Mail, Phone, User } from "lucide-react";
 import { supabase } from "../lib/supabase";
+import SocialSignIn from "./SocialSignIn";
 
 async function ensureCustomerProfile(user, fullName, phone) {
   if (!supabase || !user?.id) return;
@@ -37,6 +38,7 @@ export default function CustomerAuth({ onAuthenticated }) {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const passwordRef = useRef(null);
 
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -245,6 +247,21 @@ export default function CustomerAuth({ onAuthenticated }) {
             <div className="auth-message success">{successMessage}</div>
           )}
 
+          <SocialSignIn
+            mode={mode}
+            onError={(message) => {
+              setSuccessMessage("");
+              setErrorMessage(message);
+            }}
+            onUseEmail={(savedEmail) => {
+              setMode("login");
+              setEmail(savedEmail);
+              setErrorMessage("");
+              setSuccessMessage(`Enter the password for ${savedEmail}.`);
+              window.setTimeout(() => passwordRef.current?.focus(), 0);
+            }}
+          />
+
           <form onSubmit={handleSubmit} className="auth-form">
             {mode === "signup" && (
               <>
@@ -305,6 +322,7 @@ export default function CustomerAuth({ onAuthenticated }) {
                 <Lock size={19} />
 
                 <input
+                  ref={passwordRef}
                   type="password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
@@ -347,6 +365,13 @@ export default function CustomerAuth({ onAuthenticated }) {
               <ArrowRight size={19} />
             </button>
           </form>
+
+          <p className="auth-legal">
+            By continuing you agree to HOKADA’s{" "}
+            <a href={`${import.meta.env.BASE_URL}terms.html`} target="_blank" rel="noreferrer">Terms</a>{" "}
+            and{" "}
+            <a href={`${import.meta.env.BASE_URL}privacy.html`} target="_blank" rel="noreferrer">Privacy Policy</a>.
+          </p>
 
           <div className="auth-switch">
             <span>

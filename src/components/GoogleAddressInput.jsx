@@ -1,42 +1,153 @@
 import { useEffect, useRef, useState } from "react";
+import { Check, LocateFixed, MapPin, Search, X } from "lucide-react";
+import { customerApiRequest } from "../lib/customerApi";
 
-const PHOTON_URL = "https://photon.komoot.io/api/";
-
-function formatAddress(feature) {
-  const p = feature?.properties || {};
-  const street = [p.housenumber, p.street].filter(Boolean).join(" ");
-  const parts = [
-    p.name,
-    street,
-    p.district,
-    p.city || p.locality,
-    p.state,
-    p.country,
-  ].filter(Boolean);
-
-  return parts.filter(
-    (part, index) =>
-      parts.findIndex(
-        (other) => other.toLowerCase() === part.toLowerCase()
-      ) === index
-  ).join(", ");
+function newSessionToken() {
+  return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export default function GoogleAddressInput({
-  id,
-  value,
-  placeholder,
-  onChange,
-  onSelect,
-}) {
+// Free address search (Photon, built on OpenStreetMap data). If a Google
+// key is ever added to the server (GOOGLE_MAPS_API_KEY), Google is used first.
+const PHOTON_URL = "https://photon.komoot.io/api/";
+const PHOTON_REVERSE_URL = "https://photon.komoot.io/reverse";
+// Nigeria's bounding box: keeps results inside the country.
+const NIGERIA_BBOX = "2.67,4.27,14.68,13.89";
+
+function photonParts(properties = {}) {
+  const street = [properties.housenumber, properties.street].filter(Boolean).join(" ");
+  const area = [properties.district, properties.locality, properties.city, properties.county, properties.state];
+  const parts = [properties.name, street, ...area].filter(Boolean);
+  const unique = parts.filter(
+    (part, index) => parts.findIndex((other) => other.toLowerCase() === part.toLowerCase()) === index
+  );
+  return { mainText: unique[0] || "", secondaryText: unique.slice(1).join(", "), description: unique.join(", ") };
+}
+
+async function searchGoogle(input, sessionToken, signal) {
+  try {
+    const data = await customerApiRequest("/api/places/autocomplete", {
+      method: "POST",
+      body: JSON.stringify({ input, sessionToken }),
+      signal,
+    });
+    if (data.provider !== "google") return null;
+    return data.suggestions.map((entry) => ({ ...entry, id: entry.placeId, source: "google" }));
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
+    return null;
+  }
+}
+
+async function searchFree(input, signal) {
+  const nearIkotun = /ikotun|igando|idimu|egbe|isheri/i.test(input);
+  const params = new URLSearchParams({
+    q: /lagos|nigeria/i.test(input) ? input : `${input}, Lagos`,
+    limit: "10",
+    lang: "en",
+    lat: nearIkotun ? "6.55" : "6.5244",
+    lon: nearIkotun ? "3.27" : "3.3792",
+    location_bias_scale: "0.5",
+    bbox: nearIkotun ? "3.18,6.45,3.36,6.68" : NIGERIA_BBOX,
+  });
+
+  const response = await fetch(`${PHOTON_URL}?${params}`, { signal, headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error("Address search is busy. Try again in a moment.");
+  const data = await response.json();
+
+  const seen = new Set();
+  return (data.features || [])
+    .filter((feature) => (feature.properties?.countrycode || "NG").toUpperCase() === "NG")
+    .map((feature) => {
+      const properties = feature.properties || {};
+      const [lng, lat] = feature.geometry?.coordinates || [];
+      return {
+        id: `${properties.osm_type || "p"}-${properties.osm_id || Math.random()}`,
+        ...photonParts(properties),
+        coords: { lat: Number(lat), lng: Number(lng) },
+        source: "free",
+      };
+    })
+    .filter((item) => {
+      if (!item.description || !Number.isFinite(item.coords.lat) || !Number.isFinite(item.coords.lng)) return false;
+      const key = item.description.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 6);
+}
+
+async function reverseGeocode(lat, lng) {
+  try {
+    const data = await customerApiRequest(`/api/places/reverse?lat=${lat}&lng=${lng}`);
+    if (data.address) return data.address;
+  } catch {
+    // Try the free service below.
+  }
+  try {
+    const response = await fetch(`${PHOTON_REVERSE_URL}?lat=${lat}&lon=${lng}&lang=en`);
+    const data = await response.json();
+    const { description } = photonParts(data.features?.[0]?.properties);
+    if (description) return description;
+  } catch {
+    // Use the pinned coordinates below.
+  }
+  return `My current location (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+}
+
+function getPosition(options) {
+  return new Promise((resolve, reject) =>
+    navigator.geolocation.getCurrentPosition(resolve, reject, options)
+  );
+}
+
+// Phones answer quickly with GPS; computers have no GPS and often time out
+// on a high-accuracy request, so retry with Wi-Fi/network positioning.
+async function findPosition() {
+  try {
+    return await getPosition({ enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
+  } catch (error) {
+    if (error.code === 1) throw error; // Permission denied: retrying won't help.
+    return getPosition({ enableHighAccuracy: false, timeout: 20000, maximumAge: 10 * 60 * 1000 });
+  }
+}
+
+function locationErrorMessage(error) {
+  const isApple = /Mac|iPhone|iPad/i.test(navigator.userAgent);
+  if (error.code === 1) {
+    return "Location is blocked for HOKADA. Tap the lock icon next to the web address, allow Location, then try again.";
+  }
+  if (error.code === 2) {
+    return isApple
+      ? "Your device couldn’t find your position. Turn on Location Services for your browser (Settings → Privacy & Security → Location Services), then try again."
+      : "Your device couldn’t find your position. Turn on Location (GPS) in your phone settings, then try again.";
+  }
+  return "Finding your location took too long. Check that Location is on and try again, or type your address.";
+}
+
+/**
+ * Simple address picker: type to search, or use the phone's location.
+ * Once an address is chosen it shows as a confirmed card with "Change".
+ * Pass `confirmed` when the parent already holds coordinates for `value`.
+ */
+export default function GoogleAddressInput({ id, value, placeholder, onChange, onSelect, confirmed }) {
   const [suggestions, setSuggestions] = useState([]);
+  const [provider, setProvider] = useState(null);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [highlight, setHighlight] = useState(-1);
+  const [message, setMessage] = useState("");
+  const [locating, setLocating] = useState(false);
+  const [pickedAddress, setPickedAddress] = useState(null);
+  const sessionRef = useRef(newSessionToken());
   const requestRef = useRef(0);
+  const inputRef = useRef(null);
+
+  const isConfirmed = confirmed ?? (pickedAddress !== null && pickedAddress === value);
 
   useEffect(() => {
     const search = query.trim();
-
     if (search.length < 3) {
       setSuggestions([]);
       setLoading(false);
@@ -49,75 +160,24 @@ export default function GoogleAddressInput({
 
     const timer = window.setTimeout(async () => {
       try {
-        const isIkotunIgandoArea =
-          /ikotun|igando|idimu|egbe|isheri/i.test(search);
-
-        const params = new URLSearchParams({
-          q: `${search}, Lagos, Nigeria`,
-          limit: "7",
-          lang: "en",
-          lat: isIkotunIgandoArea ? "6.55" : "6.5244",
-          lon: isIkotunIgandoArea ? "3.27" : "3.3792",
-          dedupe: "1",
-        });
-
-        // Keep searches for the Ikotun/Igando axis near that area,
-        // rather than returning unrelated places such as Yaba.
-        if (isIkotunIgandoArea) {
-          params.set("bbox", "3.18,6.45,3.36,6.68");
-          params.set("zoom", "13");
-        }
-
-        const response = await fetch(
-          `${PHOTON_URL}?${params.toString()}`,
-          {
-            signal: controller.signal,
-            headers: { Accept: "application/json" },
-          }
-        );
-
-        if (!response.ok) {
-          throw new Error("Address search unavailable");
-        }
-
-        const data = await response.json();
-
+        const results =
+          (await searchGoogle(search, sessionRef.current, controller.signal)) ||
+          (await searchFree(search, controller.signal));
         if (requestId !== requestRef.current) return;
-
-        const results = (data.features || [])
-          .map((feature) => ({
-            id: `${feature.properties?.osm_type || "place"}-${
-              feature.properties?.osm_id || formatAddress(feature)
-            }`,
-            description: formatAddress(feature),
-            coords: {
-              lng: Number(feature.geometry?.coordinates?.[0]),
-              lat: Number(feature.geometry?.coordinates?.[1]),
-            },
-            category:
-              feature.properties?.type ||
-              feature.properties?.osm_value ||
-              "Place",
-          }))
-          .filter(
-            (item) =>
-              item.description &&
-              Number.isFinite(item.coords.lat) &&
-              Number.isFinite(item.coords.lng)
-          );
-
         setSuggestions(results);
+        setProvider(results[0]?.source || null);
+        setMessage("");
+        setHighlight(-1);
+        setOpen(true);
       } catch (error) {
-        if (
-          error.name !== "AbortError" &&
-          requestId === requestRef.current
-        ) {
+        if (error.name !== "AbortError" && requestId === requestRef.current) {
           setSuggestions([]);
+          setMessage(error.message || "Address search is unavailable. Try again.");
         }
       } finally {
         if (requestId === requestRef.current) setLoading(false);
       }
-    }, 350);
+    }, 300);
 
     return () => {
       window.clearTimeout(timer);
@@ -125,103 +185,179 @@ export default function GoogleAddressInput({
     };
   }, [query]);
 
-  function selectSuggestion(suggestion) {
+  function confirm(address, coords) {
+    setPickedAddress(address);
     setSuggestions([]);
+    setOpen(false);
     setQuery("");
-    onChange(suggestion.description);
-    onSelect({
-      address: suggestion.description,
-      coords: suggestion.coords,
-    });
+    setMessage("");
+    onChange(address);
+    onSelect({ address, coords });
   }
 
-  return (
-    <div
-      className="google-address-autocomplete"
-      style={{ flex: 1, minWidth: 0, position: "relative" }}
-    >
-      <input
-        id={id}
-        className="google-address-input"
-        type="text"
-        autoComplete="off"
-        value={value}
-        placeholder={placeholder}
-        onChange={(event) => {
-          onChange(event.target.value);
-          setQuery(event.target.value);
-        }}
-        onFocus={() => {
-          if (value.trim().length >= 3) setQuery(value);
-        }}
-        onBlur={() => {
-          window.setTimeout(() => setSuggestions([]), 180);
-        }}
-        style={{ width: "100%", boxSizing: "border-box" }}
-      />
+  async function choose(suggestion) {
+    if (suggestion.source !== "google") return confirm(suggestion.description, suggestion.coords);
+    try {
+      setMessage("");
+      setLoading(true);
+      const params = new URLSearchParams({ placeId: suggestion.placeId, sessionToken: sessionRef.current });
+      const place = await customerApiRequest(`/api/places/details?${params}`);
+      sessionRef.current = newSessionToken();
+      confirm(place.address, place.coords);
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
 
-      {loading && (
-        <div style={{ fontSize: 12, padding: "6px 0", color: "#64748b" }}>
-          Searching addresses…
+  async function useMyLocation() {
+    if (!navigator.geolocation) {
+      setMessage("This browser can’t share your location. Please type your address.");
+      return;
+    }
+    if (!window.isSecureContext) {
+      setMessage("Location only works on a secure (https) link. Please type your address.");
+      return;
+    }
+
+    setLocating(true);
+    setMessage("");
+    try {
+      const position = await findPosition();
+      const { latitude: lat, longitude: lng } = position.coords;
+      const address = await reverseGeocode(lat, lng);
+      confirm(address, { lat, lng });
+    } catch (error) {
+      setMessage(locationErrorMessage(error));
+    } finally {
+      setLocating(false);
+    }
+  }
+
+  function change() {
+    setPickedAddress(null);
+    onChange("");
+    setMessage("");
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  }
+
+  function onKeyDown(event) {
+    if (!open || suggestions.length === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setHighlight((index) => (index + 1) % suggestions.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setHighlight((index) => (index <= 0 ? suggestions.length - 1 : index - 1));
+    } else if (event.key === "Enter" && highlight >= 0) {
+      event.preventDefault();
+      choose(suggestions[highlight]);
+    } else if (event.key === "Escape") {
+      setOpen(false);
+    }
+  }
+
+  if (isConfirmed && value) {
+    return (
+      <div className="address-picker">
+        <div className="address-confirmed">
+          <span className="address-confirmed-icon">
+            <Check size={16} />
+          </span>
+          <span className="address-confirmed-text">{value}</span>
+          <button type="button" className="address-change" onClick={change}>
+            Change
+          </button>
         </div>
-      )}
+      </div>
+    );
+  }
 
-      {suggestions.length > 0 && (
-        <div
-          role="listbox"
-          style={{
-            position: "absolute",
-            top: "100%",
-            left: 0,
-            right: 0,
-            zIndex: 1000,
-            background: "#fff",
-            color: "#172033",
-            border: "1px solid #dbe2ea",
-            borderRadius: 10,
-            boxShadow: "0 8px 24px rgba(0,0,0,.14)",
-            overflow: "hidden",
-            maxHeight: 260,
-            overflowY: "auto",
+  const listId = `${id}-suggestions`;
+
+  return (
+    <div className="address-picker">
+      <div className="address-search">
+        <Search size={18} aria-hidden="true" />
+        <input
+          ref={inputRef}
+          id={id}
+          type="text"
+          autoComplete="off"
+          enterKeyHint="search"
+          value={value}
+          placeholder={placeholder || "Street, estate or landmark"}
+          role="combobox"
+          aria-expanded={open && suggestions.length > 0}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          onChange={(event) => {
+            setPickedAddress(null);
+            onChange(event.target.value);
+            setQuery(event.target.value);
           }}
-        >
-          {suggestions.map((suggestion) => (
+          onFocus={() => {
+            if (value.trim().length >= 3) {
+              setQuery(value);
+              setOpen(true);
+            }
+          }}
+          onBlur={() => window.setTimeout(() => setOpen(false), 180)}
+          onKeyDown={onKeyDown}
+        />
+        {loading && <span className="address-spinner" aria-label="Searching" />}
+        {value && !loading && (
+          <button
+            type="button"
+            className="address-clear"
+            onClick={() => {
+              onChange("");
+              setQuery("");
+              inputRef.current?.focus();
+            }}
+            aria-label="Clear address"
+          >
+            <X size={16} />
+          </button>
+        )}
+      </div>
+
+      {open && suggestions.length > 0 && (
+        <div className="address-suggestions" id={listId} role="listbox">
+          {suggestions.map((suggestion, index) => (
             <button
               key={suggestion.id}
               type="button"
               role="option"
+              aria-selected={index === highlight}
+              className={index === highlight ? "highlighted" : ""}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => selectSuggestion(suggestion)}
-              style={{
-                display: "block",
-                width: "100%",
-                padding: 12,
-                border: 0,
-                borderBottom: "1px solid #edf0f4",
-                background: "#fff",
-                color: "#172033",
-                textAlign: "left",
-                cursor: "pointer",
-                fontSize: 14,
-              }}
+              onClick={() => choose(suggestion)}
             >
-              <span style={{ display: "block", fontWeight: 600 }}>
-                {suggestion.description}
-              </span>
-              <span
-                style={{
-                  display: "block",
-                  color: "#64748b",
-                  marginTop: 3,
-                  fontSize: 12,
-                }}
-              >
-                {suggestion.category} · OpenStreetMap
+              <MapPin size={18} aria-hidden="true" />
+              <span>
+                <strong>{suggestion.mainText}</strong>
+                {suggestion.secondaryText && <small>{suggestion.secondaryText}</small>}
               </span>
             </button>
           ))}
+          <div className="address-attribution">
+            {provider === "google" ? "Powered by Google" : "© OpenStreetMap"}
+          </div>
         </div>
       )}
+
+      {open && !loading && !message && query.trim().length >= 3 && suggestions.length === 0 && (
+        <p className="address-hint">No matches yet. Try a street name, estate, bus stop or landmark.</p>
+      )}
+
+      <button type="button" className="address-locate" onClick={useMyLocation} disabled={locating}>
+        <LocateFixed size={17} />
+        {locating ? "Finding your location…" : "Use my current location"}
+      </button>
+
+      {message && <p className="address-message" role="alert">{message}</p>}
     </div>
   );
 }

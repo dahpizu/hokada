@@ -7,6 +7,7 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies and build output
 node_modules
 dist
 dist-ssr
@@ -23,33 +24,22 @@ dist-ssr
 *.sln
 *.sw?
 
-# Environment variables and private credentials
-.env
-.env.*
-!.env.example
-
-# Local project backup
-hokada-project.zip
-
-# Environment variables and private credentials
-.env
-.env.*
-!.env.example
-
-# Local project backup
-hokada-project.zip
-
-# Local backups — never deploy these
-backups/
-*.bak
-*.backup
-*.backup-*
-*.before-*
-*.step*.bak
-
 # Secrets and local environment
 .env
 .env.*
 !.env.example
 server/.env
 server/.env.*
+
+# Supabase CLI local state
+supabase/.temp/
+
+# Local backups — never commit or deploy these
+backups/
+hokada-project.zip
+*.bak
+*.bak-*
+*.backup
+*.backup-*
+*-backup
+*.before-*

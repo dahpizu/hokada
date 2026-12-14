@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import RiderLocationBroadcaster from "../RiderLocationBroadcaster";
 import { riderSupabase as supabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
+import { VEHICLE_TYPES } from "../../../shared/vehicles.js";
 import RiderTrackingChat from "./RiderTrackingChat";
 import RiderAuth from "./RiderAuth";
+import { ErrandJobDetails, ReceiptCapture } from "./ErrandRiderPanel";
 import {
   Bike,
   CheckCircle2,
@@ -20,6 +22,7 @@ import {
   Flag,
   LogOut,
   History,
+  ShoppingBasket,
 } from "lucide-react";
 
 const ACTIVE_STATUSES = [
@@ -36,6 +39,7 @@ export default function RiderApp() {
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [riderProfile, setRiderProfile] = useState(null);
+  const riderVehicle = riderProfile?.vehicle_type ? VEHICLE_TYPES[riderProfile.vehicle_type] : null;
   const [profileLoading, setProfileLoading] = useState(false);
   const [deliveryHistory, setDeliveryHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -275,6 +279,7 @@ export default function RiderApp() {
          * payment and the rider has reached the destination.
          */
         if (
+          active.delivery_kind !== "errand" &&
           active.status === "arrived_at_dropoff" &&
           active.payment_status === "paid"
         ) {
@@ -667,10 +672,15 @@ export default function RiderApp() {
             </strong>
 
             <small>
-              {[riderProfile?.bike_model, riderProfile?.plate_number]
-                .filter(Boolean)
-                .join(" • ") || "Motorcycle details not added"}
+              {riderVehicle
+                ? [`${riderVehicle.emoji} ${riderVehicle.label}`, riderProfile?.plate_number]
+                    .filter(Boolean)
+                    .join(" • ")
+                : "Vehicle details not added"}
             </small>
+            {riderVehicle?.maxKm && (
+              <small className="rider-vehicle-limit">Jobs up to {riderVehicle.maxKm} km</small>
+            )}
           </div>
 
           <div className="rider-rating">
@@ -782,6 +792,10 @@ export default function RiderApp() {
                   </span>
                 )}
               </div>
+
+              {activeDelivery.delivery_kind === "errand" && (
+                <ErrandJobDetails delivery={activeDelivery} />
+              )}
             </section>
 
             {/* PICKUP SECTION */}
@@ -795,7 +809,11 @@ export default function RiderApp() {
 
                   <div>
                     <span>PICKUP JOURNEY</span>
-                    <h2>Get the package</h2>
+                    <h2>
+                      {activeDelivery.delivery_kind === "errand"
+                        ? "Do the shopping"
+                        : "Get the package"}
+                    </h2>
                   </div>
                 </div>
 
@@ -908,7 +926,38 @@ export default function RiderApp() {
                     </>
                   )}
 
-                  {activeDelivery.status === "arrived" && (
+                  {activeDelivery.status === "arrived" &&
+                    activeDelivery.delivery_kind === "errand" && (
+                      activeDelivery.receipt_path ? (
+                        <>
+                          <div className="rider-pickup-action-icon success">
+                            <CheckCircle2 size={25} />
+                          </div>
+
+                          <div className="rider-pickup-action-text">
+                            <strong>Receipt saved</strong>
+                            <span>Pack the groceries and head to the customer.</span>
+                          </div>
+
+                          <button
+                            className="rider-pickup-button"
+                            onClick={() => updateDeliveryStatus("collected")}
+                            disabled={actionLoading}
+                          >
+                            <Package size={18} />
+                            Groceries bought
+                          </button>
+                        </>
+                      ) : (
+                        <ReceiptCapture
+                          delivery={activeDelivery}
+                          onSaved={setActiveDelivery}
+                        />
+                      )
+                    )}
+
+                  {activeDelivery.status === "arrived" &&
+                    activeDelivery.delivery_kind !== "errand" && (
                     <>
                       <div className="rider-pickup-action-icon">
                         <Package size={25} />
@@ -1072,7 +1121,33 @@ export default function RiderApp() {
                     </>
                   )}
 
-                  {activeDelivery.status === "arrived_at_dropoff" && (
+                  {activeDelivery.status === "arrived_at_dropoff" &&
+                    activeDelivery.delivery_kind === "errand" && (
+                      <>
+                        <div className="rider-dropoff-action-icon">
+                          <ShoppingBasket size={26} />
+                        </div>
+
+                        <div className="rider-dropoff-action-text">
+                          <strong>Hand over the groceries</strong>
+                          <span>
+                            This errand is prepaid. Confirm once the customer has the groceries.
+                          </span>
+                        </div>
+
+                        <button
+                          className="rider-pickup-button"
+                          onClick={() => updateDeliveryStatus("delivered")}
+                          disabled={actionLoading}
+                        >
+                          <CheckCircle2 size={18} />
+                          Groceries handed over
+                        </button>
+                      </>
+                    )}
+
+                  {activeDelivery.status === "arrived_at_dropoff" &&
+                    activeDelivery.delivery_kind !== "errand" && (
                     <>
                       <div className="rider-dropoff-action-icon">
                         {activeDelivery.payment_status === "paid" ? (
@@ -1128,8 +1203,17 @@ export default function RiderApp() {
               </div>
 
               <div>
-                <span>NEW DELIVERY REQUEST</span>
+                <span>
+                  {availableDelivery.delivery_kind === "errand"
+                    ? "NEW GROCERY ERRAND"
+                    : "NEW DELIVERY REQUEST"}
+                </span>
                 <strong>Delivery #{availableDelivery.id.slice(0, 8)}</strong>
+                {Number(availableDelivery.distance_km) > 0 && (
+                  <small className="rider-job-distance">
+                    {Number(availableDelivery.distance_km).toFixed(1)} km trip · {availableDelivery.package_type}
+                  </small>
+                )}
               </div>
             </div>
 
@@ -1169,6 +1253,10 @@ export default function RiderApp() {
                 {availableDelivery.customer_name || "HOKADA Customer"}
               </span>
             </div>
+
+            {availableDelivery.delivery_kind === "errand" && (
+              <ErrandJobDetails delivery={availableDelivery} />
+            )}
 
             <div className="rider-job-actions">
               <button

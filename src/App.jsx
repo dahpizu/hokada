@@ -1,7 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import GoogleAddressInput from "./components/GoogleAddressInput";
-import AddressLocationSection from "./components/AddressLocationSection";
 import TrackingChat from "./components/TrackingChat";
 import CustomerAuth from "./components/CustomerAuth";
 import { supabase } from "./lib/supabase";
@@ -11,7 +10,20 @@ import {
   getDeliveryPaymentStatus,
   getDisplayDeliveryStatus,
   isDeliveryComplete,
+  isErrand,
 } from "../shared/deliveryState.js";
+import { canRefundCancelErrand } from "../shared/cancellation.js";
+import ErrandBookingPage from "./components/Errand/ErrandBookingPage";
+import { HokadaChangeBadge, HokadaChangeCard } from "./components/Wallet/HokadaChange";
+import { rememberAccount } from "./lib/recentAccounts";
+import CompleteProfile from "./components/CompleteProfile";
+import ErrandSummary from "./components/Errand/ErrandSummary";
+import {
+  BASE_FEE,
+  EXPRESS_FEE,
+  PACKAGE_FEES,
+  PRICE_PER_KM,
+} from "../shared/pricing.js";
 
 import {
   ArrowLeft,
@@ -20,14 +32,13 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock3,
-  Home,
   MapPin,
   Package,
   Phone,
   Search,
   User,
   Wallet,
-  Zap,
+  ShoppingBasket,
   Navigation,
   Flag,
   LoaderCircle,
@@ -37,16 +48,30 @@ import {
 
 const TrackingMap = lazy(() => import("./components/TrackingMap"));
 
-const PACKAGE_FEES = {
-  Small: 0,
-  Medium: 300,
-  Large: 700,
-};
+// Columns the customer may read (see the per-column grants in migrations).
+const CUSTOMER_DELIVERY_COLUMNS =
+  "id, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, delivery_type, package_type, recipient_name, recipient_phone, notes, status, delivery_fee, payment_status, created_at, rider_name, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, refund_status, refund_amount_kobo";
 
-const BASE_FEE = 800;
-const PRICE_PER_KM = 150;
-const EXPRESS_FEE = 500;
-const WAITING_FEE = 200;
+const ERRAND_FIELDS = [
+  "delivery_kind",
+  "shopping_list",
+  "goods_budget",
+  "goods_spent",
+  "goods_estimate",
+  "errand_items",
+  "refund_status",
+  "refund_amount_kobo",
+];
+
+function pickErrandFields(delivery) {
+  return Object.fromEntries(
+    ERRAND_FIELDS.filter((field) => field in (delivery || {})).map((field) => [
+      field,
+      delivery[field],
+    ])
+  );
+}
+
 const APP_BASE_PATH = import.meta.env.BASE_URL.replace(/\/+$/, "");
 const APP_HOME_PATH = `${APP_BASE_PATH}/`;
 const PAYMENT_CALLBACK_PATH = `${APP_BASE_PATH}/payment-callback`;
@@ -129,6 +154,7 @@ function mapDeliveryHistory(delivery) {
     },
     createdAt: delivery.created_at,
     riderName: delivery.rider_name,
+    ...pickErrandFields(delivery),
     pickupLat: delivery.pickup_lat,
     pickupLng: delivery.pickup_lng,
     dropoffLat: delivery.dropoff_lat,
@@ -355,6 +381,8 @@ function App() {
   }, [page]);
 
   const [customerUser, setCustomerUser] = useState(null);
+  // Google/Apple accounts arrive without a phone number; ask once.
+  const [needsPhone, setNeedsPhone] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
 
   const [booking, setBooking] = useState({
@@ -414,6 +442,7 @@ function App() {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_IN" && session?.user) rememberAccount(session.user);
       setCustomerUser(session?.user || null);
       setAuthLoading(false);
     });
@@ -423,6 +452,26 @@ function App() {
       subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (!supabase || !customerUser?.id) {
+      setNeedsPhone(false);
+      return undefined;
+    }
+
+    let active = true;
+    supabase
+      .from("customer_profiles")
+      .select("phone")
+      .eq("id", customerUser.id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (active && !error) setNeedsPhone(!data?.phone?.trim());
+      });
+    return () => {
+      active = false;
+    };
+  }, [customerUser?.id]);
 
   /*
    * =========================================================
@@ -438,7 +487,7 @@ function App() {
     async function loadCustomerDeliveries() {
       const { data, error } = await supabase
         .from("deliveries")
-        .select("id, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, delivery_type, package_type, recipient_name, recipient_phone, notes, status, delivery_fee, payment_status, created_at, rider_name")
+        .select(CUSTOMER_DELIVERY_COLUMNS)
         .eq("customer_id", customerUser.id)
         .order("created_at", {
           ascending: false,
@@ -579,6 +628,7 @@ function App() {
                 payment_status: updatedDelivery.payment_status,
                 delivery_fee: updatedDelivery.delivery_fee,
                 rider_name: updatedDelivery.rider_name,
+                ...pickErrandFields(updatedDelivery),
               },
               rider: riderChanged ? null : previous.rider,
             };
@@ -593,6 +643,7 @@ function App() {
                     paymentStatus: updatedDelivery.payment_status,
                     riderName: updatedDelivery.rider_name,
                     deliveryFee: updatedDelivery.delivery_fee,
+                    ...pickErrandFields(updatedDelivery),
                   }
                 : item
             )
@@ -607,6 +658,7 @@ function App() {
                   payment_status: updatedDelivery.payment_status,
                   riderName: updatedDelivery.rider_name,
                   deliveryFee: updatedDelivery.delivery_fee,
+                  ...pickErrandFields(updatedDelivery),
                 }
               : previous
           );
@@ -863,7 +915,7 @@ function App() {
 
       const { data: delivery, error } = await supabase
         .from("deliveries")
-        .select("id, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, recipient_name, recipient_phone, package_type, delivery_type, notes, status, created_at, delivery_fee, payment_status, rider_name")
+        .select(CUSTOMER_DELIVERY_COLUMNS)
         .eq("id", deliveryId)
         .eq("customer_id", customerUser.id)
         .single();
@@ -918,6 +970,7 @@ function App() {
           pickup_lng: delivery.pickup_lng,
           dropoff_lat: delivery.dropoff_lat,
           dropoff_lng: delivery.dropoff_lng,
+          ...pickErrandFields(delivery),
         },
         rider: restoredRider,
       };
@@ -959,22 +1012,35 @@ function App() {
       return;
     }
 
+    const refundCancel = canRefundCancelErrand(
+      currentBooking.delivery || currentBooking
+    );
     const confirmed = window.confirm(
-      "Are you sure you want to cancel this delivery? This is only allowed while payment is unpaid."
+      refundCancel
+        ? "Cancel this errand? Your full payment will be refunded to your original payment method."
+        : "Are you sure you want to cancel this delivery? This is only allowed while payment is unpaid."
     );
 
     if (!confirmed) return;
 
     try {
-      const { delivery } = await paymentApiRequest(
+      const { delivery, refundStatus } = await paymentApiRequest(
         `/api/deliveries/${encodeURIComponent(currentBooking.id)}/cancel`,
         { method: "POST", body: "{}" }
       );
 
+      if (refundStatus === "failed") {
+        alert("Your errand was cancelled. The refund is delayed — HOKADA support will complete it.");
+      }
+
       setDeliveries((previous) =>
         previous.map((item) =>
           item.id === delivery.id
-            ? { ...item, status: "cancelled", paymentStatus: "unpaid" }
+            ? {
+                ...item,
+                status: "cancelled",
+                ...(refundStatus ? { refund_status: refundStatus } : { paymentStatus: "unpaid" }),
+              }
             : item
         )
       );
@@ -1039,6 +1105,10 @@ function App() {
     );
   }
 
+  if (needsPhone) {
+    return <CompleteProfile user={customerUser} onDone={() => setNeedsPhone(false)} />;
+  }
+
   /*
    * =========================================================
    * PAYMENT CALLBACK ROUTE
@@ -1075,17 +1145,46 @@ function App() {
           </div>
         </button>
 
-        <button className="profile-button" onClick={() => setPage("profile")}>
-          <User size={19} />
-        </button>
+        <nav className="topbar-actions" aria-label="Account">
+          <button
+            className={`topbar-link ${["deliveries", "delivery-details"].includes(page) ? "active" : ""}`}
+            onClick={() => setPage("deliveries")}
+          >
+            <Package size={18} />
+            <span>My orders</span>
+          </button>
+
+          <button
+            className={`profile-button ${page === "profile" ? "active" : ""}`}
+            onClick={() => setPage("profile")}
+            aria-label="My profile"
+            title="My profile"
+          >
+            <User size={19} />
+          </button>
+        </nav>
       </header>
 
       <main className="main-content">
         {page === "home" && (
           <HomePage
+            onWallet={() => setPage("profile")}
+            onShop={() => setPage("errand")}
             onBook={openBooking}
-            onDeliveries={() => setPage("deliveries")}
-            onProfile={() => setPage("profile")}
+          />
+        )}
+
+        {page === "errand" && (
+          <ErrandBookingPage
+            onBack={goHome}
+            isPaying={isPaying}
+            onPay={payForDelivery}
+            onCreated={(delivery) =>
+              setDeliveries((previous) => [
+                mapDeliveryHistory(delivery),
+                ...previous.filter((item) => item.id !== delivery.id),
+              ])
+            }
           />
         )}
 
@@ -1145,7 +1244,7 @@ function App() {
 
                 const { data, error } = await supabase
                   .from("deliveries")
-                  .select("id, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, delivery_type, package_type, recipient_name, recipient_phone, notes, status, delivery_fee, payment_status, created_at, rider_name")
+                  .select(CUSTOMER_DELIVERY_COLUMNS)
                   .eq("id", delivery.id)
                   .eq("customer_id", customerUser.id)
                   .single();
@@ -1202,13 +1301,6 @@ function App() {
         )}
       </main>
 
-      <BottomNav
-        page={page}
-        onHome={goHome}
-        onBook={openBooking}
-        onDeliveries={() => setPage("deliveries")}
-        onProfile={() => setPage("profile")}
-      />
     </div>
   );
 }
@@ -1219,116 +1311,37 @@ function App() {
  * =========================================================
  */
 
-function HomePage({ onBook, onDeliveries, onProfile }) {
+function HomePage({ onShop, onBook, onWallet }) {
   return (
-    <div className="page">
-      <section className="hero-section">
-        <div className="hero-badge">
-          <span className="live-dot"></span>
-          RIDERS AVAILABLE
-        </div>
+    <div className="page home-choice-page">
+      <HokadaChangeBadge onOpen={onWallet} />
+      <button className="home-choice-card home-choice-dispatch" onClick={onBook}>
+        <span className="home-choice-icon">
+          <Bike size={34} />
+        </span>
+        <span className="home-choice-text">
+          <strong>DELIVERY</strong>
+          <span className="home-choice-tagline">Send anything, anywhere.</span>
+          <span>You’ve got it, we’ll deliver it.</span>
+        </span>
+        <span className="home-choice-go" aria-hidden="true">
+          <ChevronRight size={22} />
+        </span>
+      </button>
 
-        <h1>
-          Send anything,
-          <br />
-          <span>anywhere.</span>
-        </h1>
-
-        <p>Fast and reliable dispatch delivery across Lagos.</p>
-      </section>
-
-      <section className="booking-card">
-        <div className="booking-card-header">
-          <div>
-            <span className="eyebrow">BOOK A RIDER</span>
-            <h2>Where should we deliver?</h2>
-          </div>
-
-          <div className="booking-card-icon">
-            <Bike size={23} />
-          </div>
-        </div>
-
-        <div className="location-stack">
-          <div className="location-input">
-            <div className="location-dot pickup-dot">
-              <MapPin size={17} />
-            </div>
-
-            <div>
-              <small>Pickup</small>
-              <strong>Enter pickup location</strong>
-            </div>
-          </div>
-
-          <div className="route-line"></div>
-
-          <div className="location-input">
-            <div className="location-dot dropoff-dot">
-              <MapPin size={17} />
-            </div>
-
-            <div>
-              <small>Drop-off</small>
-              <strong>Enter delivery location</strong>
-            </div>
-          </div>
-        </div>
-
-        <button className="primary-button full-width" onClick={onBook}>
-          Book a rider
-          <ChevronRight size={19} />
-        </button>
-      </section>
-
-      <section className="quick-section">
-        <div className="section-heading">
-          <h3>Quick actions</h3>
-        </div>
-
-        <div className="quick-grid">
-          <button className="quick-card" onClick={onDeliveries}>
-            <div className="quick-icon">
-              <Package size={22} />
-            </div>
-
-            <span>My deliveries</span>
-            <ChevronRight size={17} />
-          </button>
-
-          <button className="quick-card" onClick={onProfile}>
-            <div className="quick-icon">
-              <User size={22} />
-            </div>
-
-            <span>My profile</span>
-            <ChevronRight size={17} />
-          </button>
-        </div>
-      </section>
-
-      <section className="promo-card">
-        <div className="promo-content">
-          <span className="promo-label">HOKADA EXPRESS</span>
-
-          <h3>
-            Need it there
-            <br />
-            <span>faster?</span>
-          </h3>
-
-          <p>Choose Express delivery for priority rider matching.</p>
-
-          <button className="promo-button" onClick={onBook}>
-            Try Express
-            <Zap size={17} />
-          </button>
-        </div>
-
-        <div className="promo-bike">
-          <Bike size={88} />
-        </div>
-      </section>
+      <button className="home-choice-card home-choice-errand" onClick={onShop}>
+        <span className="home-choice-icon">
+          <ShoppingBasket size={34} />
+        </span>
+        <span className="home-choice-text">
+          <strong>SHOPPING AND ERRANDS</strong>
+          <span className="home-choice-tagline">Need anything? We’ll get it.</span>
+          <span>We’ll shop, pick up and run errands for you.</span>
+        </span>
+        <span className="home-choice-go" aria-hidden="true">
+          <ChevronRight size={22} />
+        </span>
+      </button>
     </div>
   );
 }
@@ -1354,36 +1367,30 @@ function BookingPage({ booking, updateBooking, pricing, quoteLoading, quoteError
         <div className="simple-booking-route">
           <div className="simple-booking-field">
             <label htmlFor="booking-pickup">Pickup</label>
-            <div className="simple-booking-address">
-              <span className="simple-booking-dot pickup" aria-hidden="true" />
-              <GoogleAddressInput
-                id="booking-pickup"
-                value={booking.pickup}
-                placeholder="Search pickup address"
-                onChange={(value) => updateBooking("pickup", value)}
-                onSelect={({ address, coords }) => {
-                  updateBooking("pickup", address);
-                  updateBooking("pickupCoords", coords);
-                }}
-              />
-            </div>
+            <GoogleAddressInput
+              id="booking-pickup"
+              value={booking.pickup}
+              placeholder="Search pickup address"
+              onChange={(value) => updateBooking("pickup", value)}
+              onSelect={({ address, coords }) => {
+                updateBooking("pickup", address);
+                updateBooking("pickupCoords", coords);
+              }}
+            />
           </div>
 
           <div className="simple-booking-field">
             <label htmlFor="booking-dropoff">Drop-off</label>
-            <div className="simple-booking-address">
-              <span className="simple-booking-dot dropoff" aria-hidden="true" />
-              <GoogleAddressInput
-                id="booking-dropoff"
-                value={booking.dropoff}
-                placeholder="Search drop-off address"
-                onChange={(value) => updateBooking("dropoff", value)}
-                onSelect={({ address, coords }) => {
-                  updateBooking("dropoff", address);
-                  updateBooking("dropoffCoords", coords);
-                }}
-              />
-            </div>
+            <GoogleAddressInput
+              id="booking-dropoff"
+              value={booking.dropoff}
+              placeholder="Search drop-off address"
+              onChange={(value) => updateBooking("dropoff", value)}
+              onSelect={({ address, coords }) => {
+                updateBooking("dropoff", address);
+                updateBooking("dropoffCoords", coords);
+              }}
+            />
           </div>
           <p className="simple-booking-help">Choose a search result to confirm each location.</p>
         </div>
@@ -1681,7 +1688,7 @@ function MatchingPage({ booking, pricing, isMatching, onCancel }) {
       </div>
 
       <button className="secondary-button full-width" onClick={onCancel}>
-        Back to home
+        Cancel delivery request
       </button>
     </div>
   );
@@ -1699,9 +1706,11 @@ function TrackingPage({
   onViewDeliveries,
   onBackHome,
   onPayDelivery,
+  onCancel,
   isPaying,
 }) {
   const delivery = booking?.delivery || booking;
+  const errand = isErrand(delivery) || isErrand(booking);
   const status = getDisplayDeliveryStatus(delivery);
   const paymentStatus = getDeliveryPaymentStatus(delivery);
   const paymentIsPaid = paymentStatus === "paid";
@@ -1711,7 +1720,9 @@ function TrackingPage({
   const riderAtDestination = ["arrived_at_dropoff", "delivered"].includes(status);
   const paymentIsPending = paymentStatus === "pending";
   const isMatchingRider = ["searching", "pending"].includes(status) && !rider;
-  const liveTrackingActive = !riderAtDestination && !paymentIsPaid;
+  const liveTrackingActive = !riderAtDestination && !isDelivered;
+  // Errands are prepaid, so payment must not switch off chat or the map.
+  const trackingPaymentStatus = errand ? null : paymentStatus;
   const paymentIsAvailable = canPayDeliveryFee(delivery);
 
   const trackingStatus = {
@@ -1759,7 +1770,45 @@ function TrackingPage({
     },
   };
 
-  const currentStatus = trackingStatus[status] || {
+  if (errand) {
+    Object.assign(trackingStatus, {
+      accepted: {
+        ...trackingStatus.accepted,
+        description: "Your rider accepted the errand and is getting ready to go shopping.",
+      },
+      in_transit: {
+        title: "Rider is heading to the supermarket",
+        description: "Your rider is on the way to the store.",
+        icon: <Navigation size={22} />,
+      },
+      arrived: {
+        title: "Rider is shopping",
+        description: "Your rider is at the store picking your items. Use the chat for substitutions.",
+        icon: <ShoppingBasket size={22} />,
+      },
+      collected: {
+        title: "Groceries bought",
+        description: "Your rider has paid and uploaded the receipt.",
+        icon: <Package size={22} />,
+      },
+      going_to_dropoff: {
+        title: "Rider is bringing your groceries",
+        description: "Your groceries are on the way to you.",
+        icon: <Navigation size={22} />,
+      },
+      arrived_at_dropoff: {
+        title: "Your groceries have arrived",
+        description: "Your rider is at the drop-off location. Collect your groceries.",
+        icon: <Flag size={22} />,
+      },
+    });
+  }
+
+  const currentStatus = trackingStatus[status] || (status === "awaiting_payment" ? {
+    title: "Waiting for payment",
+    description: "Complete payment to send a rider to the supermarket.",
+    icon: <Wallet size={22} />,
+  } : null) || {
     title: "Finding your rider...",
     description: "We're waiting for a rider to accept your delivery.",
     icon: <Bike size={22} />,
@@ -1777,9 +1826,9 @@ function TrackingPage({
         </span>
 
         <h1 className="matching-title">
-          Your package
+          {errand ? "Your groceries" : "Your package"}
           <br />
-          has been delivered!
+          {errand ? "have been delivered!" : "has been delivered!"}
         </h1>
 
         <p className="matching-text">
@@ -1905,7 +1954,7 @@ function TrackingPage({
         <div className="section-heading">
           <div>
             <span className="eyebrow">
-              {isDelivered || paymentIsPaid
+              {isDelivered
                 ? "DELIVERY COMPLETE"
                 : riderAtDestination
                   ? "AT DROP-OFF"
@@ -1932,7 +1981,7 @@ function TrackingPage({
             }}
             riderName={rider?.name || booking?.riderName || delivery.rider_name || "HOKADA rider"}
             status={status}
-            paymentStatus={paymentStatus}
+            paymentStatus={trackingPaymentStatus}
           />
           </Suspense>
         )}
@@ -1948,19 +1997,33 @@ function TrackingPage({
           {liveTrackingActive && <span className="live-dot">LIVE</span>}
         </div>
 
+        {errand && <ErrandSummary delivery={delivery} onCancel={onCancel} />}
+
         {paymentIsAvailable && (
           <section className="review-card">
             <span className="eyebrow">PAYMENT DUE</span>
-            <h3>Your rider has reached the destination</h3>
+            <h3>
+              {errand
+                ? "Pay to send your rider shopping"
+                : "Your rider has reached the destination"}
+            </h3>
             <p>
-              Your delivery fee is now due. Complete payment securely through
-              Paystack.
+              {errand
+                ? "Riders see your errand once the fee and grocery budget are paid through Paystack."
+                : "Your delivery fee is now due. Complete payment securely through Paystack."}
             </p>
 
             <div className="review-row">
-              <span>Delivery fee</span>
-              <strong>{formatNaira(delivery?.delivery_fee)}</strong>
+              <span>{errand ? "Errand & delivery fee" : "Delivery fee"}</span>
+              <strong>{formatNaira(delivery?.delivery_fee ?? delivery?.deliveryFee)}</strong>
             </div>
+
+            {errand && (
+              <div className="review-row">
+                <span>Grocery budget</span>
+                <strong>{formatNaira(delivery?.goods_budget)}</strong>
+              </div>
+            )}
 
             <button
               className="primary-button full-width"
@@ -1968,7 +2031,11 @@ function TrackingPage({
               disabled={isPaying}
             >
               <Wallet size={18} />
-              {isPaying ? "Opening secure checkout..." : "Pay delivery fee"}
+              {isPaying
+                ? "Opening secure checkout..."
+                : errand
+                  ? "Pay & send rider"
+                  : "Pay delivery fee"}
             </button>
           </section>
         )}
@@ -1978,7 +2045,11 @@ function TrackingPage({
             <CheckCircle2 size={22} color="#16a34a" />
             <div className="tracking-status-text">
               <strong>Payment confirmed</strong>
-              <span>Your delivery payment has been verified.</span>
+              <span>
+                {errand
+                  ? "Your errand fee and grocery budget were prepaid."
+                  : "Your delivery payment has been verified."}
+              </span>
             </div>
           </div>
         )}
@@ -2146,7 +2217,7 @@ function TrackingPage({
           <TrackingChat
             deliveryId={delivery?.id}
             status={status}
-            paymentStatus={delivery?.payment_status}
+            paymentStatus={trackingPaymentStatus}
           />
         )}
 
@@ -2225,7 +2296,13 @@ function DeliveriesPage({ deliveries, onBack, onBook, onSelectDelivery }) {
                 </strong>
 
                 <span>
-                  {delivery.paymentStatus === "paid"
+                  {isErrand(delivery) && delivery.status === "awaiting_payment"
+                    ? "Awaiting payment"
+                    : isErrand(delivery) && delivery.status === "cancelled"
+                    ? "Cancelled"
+                    : isErrand(delivery) && delivery.status !== "delivered"
+                    ? "Prepaid errand"
+                    : delivery.paymentStatus === "paid"
                     ? "Paid"
                     : delivery.status === "arrived_at_dropoff" ||
                       delivery.status === "delivered"
@@ -2295,9 +2372,17 @@ function DeliveryDetailsPage({ delivery, onBack, onTrack, onPay, isPaying }) {
         <p>
           <strong>Delivery type:</strong> {delivery.deliveryType || "Standard"}
         </p>
-        <p>
-          <strong>Package size:</strong> {delivery.packageSize || "Small"}
-        </p>
+        {isErrand(delivery) ? (
+          <p>
+            <strong>Grocery budget:</strong> {formatNaira(delivery.goods_budget)}
+            {delivery.goods_spent != null &&
+              ` · spent ${formatNaira(delivery.goods_spent)}`}
+          </p>
+        ) : (
+          <p>
+            <strong>Package size:</strong> {delivery.packageSize || "Small"}
+          </p>
+        )}
         <p>
           <strong>Delivery fee:</strong> {formatNaira(price)}
         </p>
@@ -2311,8 +2396,7 @@ function DeliveryDetailsPage({ delivery, onBack, onTrack, onPay, isPaying }) {
             .replaceAll("_", " ")}
         </p>
 
-        {paymentStatus !== "paid" &&
-          ["arrived_at_dropoff", "delivered"].includes(delivery.status) && (
+        {canPayDeliveryFee(delivery) && (
             <button
               className="primary-button full-width"
               onClick={onPay}
@@ -2398,6 +2482,8 @@ function ProfilePage({ customerUser, onBack, onLogout }) {
         </div>
       </section>
 
+      <HokadaChangeCard />
+
       <section className="profile-menu">
         <div className="profile-menu-item">
           <User size={20} />
@@ -2462,47 +2548,5 @@ function PageHeader({ title, subtitle, onBack }) {
   );
 }
 
-/*
- * =========================================================
- * BOTTOM NAVIGATION
- * =========================================================
- */
-
-function BottomNav({ page, onHome, onBook, onDeliveries, onProfile }) {
-  return (
-    <nav className="bottom-nav">
-      <button className={page === "home" ? "active" : ""} onClick={onHome}>
-        <Home size={20} />
-        <span>Home</span>
-      </button>
-
-      <button
-        className={
-          ["booking", "review", "matching"].includes(page) ? "active" : ""
-        }
-        onClick={onBook}
-      >
-        <Bike size={20} />
-        <span>Book</span>
-      </button>
-
-      <button
-        className={["deliveries", "tracking"].includes(page) ? "active" : ""}
-        onClick={onDeliveries}
-      >
-        <Package size={20} />
-        <span>Deliveries</span>
-      </button>
-
-      <button
-        className={page === "profile" ? "active" : ""}
-        onClick={onProfile}
-      >
-        <User size={20} />
-        <span>Profile</span>
-      </button>
-    </nav>
-  );
-}
 
 export default App;

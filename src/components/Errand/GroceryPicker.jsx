@@ -1,0 +1,297 @@
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, Plus, Search, X } from "lucide-react";
+import Stepper from "./QuantityStepper";
+import { customerApiRequest } from "../../lib/customerApi";
+import {
+  MAX_BASKET_LINES,
+  MAX_CUSTOM_ITEM_PRICE,
+  MAX_ITEM_QUANTITY,
+  MIN_CUSTOM_ITEM_PRICE,
+} from "../../../shared/pricing.js";
+
+const CATEGORY_ICONS = {
+  "Rice & grains": "🍚",
+  "Beans, garri & flour": "🫘",
+  "Pasta & noodles": "🍝",
+  "Cooking oil": "🫗",
+  "Tomato paste & soup ingredients": "🍅",
+  "Seasoning & spices": "🧂",
+  "Sugar & baking": "🧁",
+  "Milk & dairy": "🥛",
+  "Tea, coffee & chocolate drinks": "☕",
+  "Breakfast cereals": "🥣",
+  "Soft drinks & juice": "🥤",
+  Water: "💧",
+  "Snacks, biscuits & sweets": "🍪",
+  "Bread & bakery": "🍞",
+  "Eggs, meat & fish": "🍗",
+  "Canned food": "🥫",
+  "Fruits & vegetables": "🥬",
+  "Spreads & sauces": "🍯",
+  "Baby care": "🍼",
+  "Personal care": "🧴",
+  "Household & cleaning": "🧽",
+  "Paper & kitchen": "🧻",
+};
+
+function formatNaira(amount) {
+  return `₦${Number(amount || 0).toLocaleString("en-NG")}`;
+}
+
+// Groups price-list rows into products with their sizes:
+// "Mama Gold Rice" → [5kg, 10kg, 25kg, 50kg].
+function groupProducts(items) {
+  const products = new Map();
+  for (const item of items) {
+    const key = `${item.category}::${item.name}`;
+    if (!products.has(key)) {
+      products.set(key, { key, name: item.name, category: item.category, sizes: [] });
+    }
+    products.get(key).sizes.push(item);
+  }
+  return [...products.values()];
+}
+
+// basket: [{ key, itemId, name, size, unitPrice, quantity }]
+// itemId is null for items the customer adds with their own price estimate.
+export default function GroceryPicker({ basket, onChange }) {
+  const [items, setItems] = useState(null);
+  const [loadError, setLoadError] = useState("");
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState(null);
+  const [customName, setCustomName] = useState("");
+  const [customPrice, setCustomPrice] = useState("");
+  const [customError, setCustomError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    customerApiRequest("/api/grocery-items")
+      .then(({ items: list }) => active && setItems(list))
+      .catch((error) => active && setLoadError(error.message));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const categories = useMemo(() => {
+    const counts = new Map();
+    for (const item of items || []) {
+      const entry = counts.get(item.category) || { name: item.category, products: new Set(), inBasket: 0 };
+      entry.products.add(item.name);
+      counts.set(item.category, entry);
+    }
+    for (const line of basket) {
+      const item = items?.find((row) => row.id === line.itemId);
+      if (item) counts.get(item.category).inBasket += line.quantity;
+    }
+    return [...counts.values()];
+  }, [items, basket]);
+
+  const searching = query.trim().length > 0;
+
+  const products = useMemo(() => {
+    if (!items) return [];
+    if (searching) {
+      const words = query.trim().toLowerCase().split(/\s+/);
+      return groupProducts(
+        items.filter((item) => {
+          const text = `${item.name} ${item.size} ${item.category}`.toLowerCase();
+          return words.every((word) => text.includes(word));
+        })
+      );
+    }
+    return category ? groupProducts(items.filter((item) => item.category === category)) : [];
+  }, [items, query, searching, category]);
+
+  const quantityOf = (itemId) => basket.find((line) => line.itemId === itemId)?.quantity || 0;
+  const isFull = basket.length >= MAX_BASKET_LINES;
+
+  function setQuantity(key, quantity) {
+    onChange(
+      quantity <= 0
+        ? basket.filter((line) => line.key !== key)
+        : basket.map((line) =>
+            line.key === key ? { ...line, quantity: Math.min(quantity, MAX_ITEM_QUANTITY) } : line
+          )
+    );
+  }
+
+  function addCatalogItem(item) {
+    if (isFull) return;
+    onChange([
+      ...basket,
+      {
+        key: item.id,
+        itemId: item.id,
+        name: item.name,
+        size: item.size,
+        unitPrice: item.estimated_price,
+        quantity: 1,
+      },
+    ]);
+  }
+
+  function addCustomItem(event) {
+    event.preventDefault();
+    const name = customName.trim();
+    const price = Math.round(Number(customPrice));
+    if (name.length < 2) return setCustomError("Type the item name.");
+    if (!Number.isFinite(price) || price < MIN_CUSTOM_ITEM_PRICE || price > MAX_CUSTOM_ITEM_PRICE) {
+      return setCustomError(
+        `Enter your best price guess between ${formatNaira(MIN_CUSTOM_ITEM_PRICE)} and ${formatNaira(MAX_CUSTOM_ITEM_PRICE)}.`
+      );
+    }
+    if (isFull) return setCustomError(`You can add up to ${MAX_BASKET_LINES} different items.`);
+
+    onChange([
+      ...basket,
+      { key: `custom-${Date.now()}`, itemId: null, name, size: "", unitPrice: price, quantity: 1 },
+    ]);
+    setCustomName("");
+    setCustomPrice("");
+    setCustomError("");
+  }
+
+  const showCategoryGrid = !searching && !category;
+
+  return (
+    <div className="grocery-picker">
+      <div className="grocery-search">
+        <Search size={17} aria-hidden="true" />
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search all groceries, e.g. Mama Gold, Peak"
+          aria-label="Search groceries"
+        />
+        {searching && (
+          <button type="button" className="grocery-search-clear" onClick={() => setQuery("")} aria-label="Clear search">
+            <X size={16} />
+          </button>
+        )}
+      </div>
+
+      {loadError && <p className="live-price-hint live-price-error">{loadError}</p>}
+      {items === null && !loadError && <p className="simple-booking-help">Loading price list…</p>}
+
+      {showCategoryGrid && items && (
+        <>
+          <span className="grocery-section-title">Shop by category</span>
+          <div className="grocery-category-grid">
+            {categories.map((entry) => (
+              <button
+                key={entry.name}
+                type="button"
+                className="grocery-category-tile"
+                onClick={() => setCategory(entry.name)}
+              >
+                <span className="grocery-category-emoji" aria-hidden="true">
+                  {CATEGORY_ICONS[entry.name] || "🛍️"}
+                </span>
+                <strong>{entry.name}</strong>
+                <small>{entry.products.size} products</small>
+                {entry.inBasket > 0 && <span className="grocery-category-count">{entry.inBasket}</span>}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {!showCategoryGrid && (
+        <>
+          <div className="grocery-section-bar">
+            {searching ? (
+              <span className="grocery-section-title">
+                {products.length} {products.length === 1 ? "result" : "results"} for “{query.trim()}”
+              </span>
+            ) : (
+              <>
+                <button type="button" className="grocery-back" onClick={() => setCategory(null)}>
+                  <ChevronLeft size={17} /> All categories
+                </button>
+                <span className="grocery-section-title">
+                  {CATEGORY_ICONS[category]} {category}
+                </span>
+              </>
+            )}
+          </div>
+
+          <div className="grocery-products">
+            {products.map((product) => (
+              <article key={product.key} className="grocery-product">
+                <header>
+                  <strong>{product.name}</strong>
+                  {searching && <small>{product.category}</small>}
+                </header>
+                <ul>
+                  {product.sizes.map((item) => {
+                    const quantity = quantityOf(item.id);
+                    return (
+                      <li key={item.id} className={quantity ? "in-basket" : ""}>
+                        <span className="grocery-size">{item.size || "Standard"}</span>
+                        <span className="grocery-price">~{formatNaira(item.estimated_price)}</span>
+                        {quantity ? (
+                          <Stepper
+                            quantity={quantity}
+                            label={`${item.name} ${item.size}`}
+                            onChange={(next) => setQuantity(item.id, next)}
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            className="grocery-add"
+                            onClick={() => addCatalogItem(item)}
+                            disabled={isFull}
+                            aria-label={`Add ${item.name} ${item.size}`}
+                          >
+                            <Plus size={16} /> Add
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </article>
+            ))}
+            {products.length === 0 && (
+              <p className="grocery-empty">Not on our list? Add it yourself below.</p>
+            )}
+          </div>
+        </>
+      )}
+
+      <form className="grocery-custom" onSubmit={addCustomItem}>
+        <span className="grocery-section-title">Can’t find it? Add your own item</span>
+        <div className="grocery-custom-row">
+          <input
+            value={customName}
+            onChange={(event) => setCustomName(event.target.value)}
+            placeholder="Item and size, e.g. Ofada rice 2kg"
+            maxLength={80}
+            aria-label="Item name"
+          />
+          <input
+            value={customPrice}
+            onChange={(event) => setCustomPrice(event.target.value)}
+            placeholder="Price ₦"
+            type="number"
+            inputMode="numeric"
+            min={MIN_CUSTOM_ITEM_PRICE}
+            max={MAX_CUSTOM_ITEM_PRICE}
+            aria-label="Estimated price in naira"
+          />
+          <button type="submit" className="grocery-add">
+            <Plus size={16} /> Add
+          </button>
+        </div>
+        {customError && <p className="live-price-hint live-price-error">{customError}</p>}
+      </form>
+
+      <p className="grocery-price-note">
+        Prices are estimates from Lagos supermarkets and online stores. The rider pays the real
+        shelf price, and any change goes to your Hokada Change wallet.
+      </p>
+    </div>
+  );
+}

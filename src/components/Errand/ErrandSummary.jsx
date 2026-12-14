@@ -1,0 +1,109 @@
+import { useState } from "react";
+import { Receipt, ShoppingBasket, Wallet } from "lucide-react";
+import ErrandItemList from "./ErrandItemList";
+import { customerApiRequest } from "../../lib/customerApi";
+import { canCustomerCancel } from "../../../shared/cancellation.js";
+
+function formatNaira(amount) {
+  return `₦${Number(amount || 0).toLocaleString("en-NG")}`;
+}
+
+const REFUND_LABELS = {
+  none: "No change this time — the rider used the full grocery amount.",
+  credited: "Your change was added to your Hokada Change wallet.",
+  pending: "Refund in progress via Paystack.",
+  refunded: "Refunded to your original payment method.",
+  failed: "Refund delayed — HOKADA support will complete it.",
+};
+
+// Errand details shown on the customer's tracking page.
+export default function ErrandSummary({ delivery, onCancel }) {
+  const [receiptError, setReceiptError] = useState("");
+  const [openingReceipt, setOpeningReceipt] = useState(false);
+
+  const budget = Number(delivery.goods_budget ?? delivery.goodsBudget);
+  const spentValue = delivery.goods_spent ?? delivery.goodsSpent;
+  const spent = spentValue == null ? null : Number(spentValue);
+  const refundStatus = delivery.refund_status ?? delivery.refundStatus;
+  const refundKobo = delivery.refund_amount_kobo ?? delivery.refundAmountKobo;
+  const shoppingList = delivery.shopping_list ?? delivery.shoppingList ?? "";
+  const items = delivery.errand_items ?? delivery.errandItems;
+
+  async function openReceipt() {
+    // Open the tab synchronously so pop-up blockers allow it.
+    const receiptWindow = window.open("", "_blank");
+    try {
+      setOpeningReceipt(true);
+      setReceiptError("");
+      const { url } = await customerApiRequest(
+        `/api/deliveries/${encodeURIComponent(delivery.id)}/receipt`
+      );
+      if (receiptWindow) receiptWindow.location.href = url;
+      else window.location.assign(url);
+    } catch (error) {
+      receiptWindow?.close();
+      setReceiptError(error.message);
+    } finally {
+      setOpeningReceipt(false);
+    }
+  }
+
+  return (
+    <section className="review-card errand-summary">
+      <div className="errand-summary-head">
+        <ShoppingBasket size={20} />
+        <span className="eyebrow">GROCERY ERRAND</span>
+      </div>
+
+      {Array.isArray(items) && items.length ? (
+        <ErrandItemList items={items} />
+      ) : (
+        <pre className="errand-list">{shoppingList}</pre>
+      )}
+
+      <div className="review-row">
+        <span>Paid for groceries</span>
+        <strong>{formatNaira(budget)}</strong>
+      </div>
+
+      {spent != null && (
+        <>
+          <div className="review-row">
+            <span>Spent at store</span>
+            <strong>{formatNaira(spent)}</strong>
+          </div>
+          <div className="review-row errand-change-row">
+            <span>
+              <Wallet size={16} /> Your change
+            </span>
+            <strong>{formatNaira(Math.max(0, budget - spent))}</strong>
+          </div>
+          <button
+            type="button"
+            className="secondary-button full-width"
+            onClick={openReceipt}
+            disabled={openingReceipt}
+          >
+            <Receipt size={18} />
+            {openingReceipt ? "Opening receipt…" : "View store receipt"}
+          </button>
+        </>
+      )}
+
+      {refundStatus && (
+        <p className="errand-refund">
+          {REFUND_LABELS[refundStatus]}
+          {refundKobo > 0 && refundStatus !== "none" && ` (${formatNaira(refundKobo / 100)})`}
+        </p>
+      )}
+
+      {receiptError && <p className="live-price-hint live-price-error">{receiptError}</p>}
+
+      {onCancel && canCustomerCancel(delivery) && (
+        <button type="button" className="secondary-button full-width" onClick={onCancel}>
+          Cancel errand
+        </button>
+      )}
+    </section>
+  );
+}

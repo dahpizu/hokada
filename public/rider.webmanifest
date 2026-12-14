@@ -6,8 +6,8 @@
   "start_url": "/hokada/rider/",
   "scope": "/hokada/",
   "display": "standalone",
-  "background_color": "#071b12",
-  "theme_color": "#071b12",
+  "background_color": "#14213d",
+  "theme_color": "#14213d",
   "lang": "en",
   "icons": [
     {"src": "hokada-rider-icon.svg", "sizes": "any", "type": "image/svg+xml"},

@@ -12,12 +12,16 @@ import {
 } from "lucide-react";
 import { riderSupabase as supabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
+import { VEHICLE_TYPES, isVehicleType } from "../../../shared/vehicles.js";
 
-async function ensureRiderProfile(user, fullName) {
+async function ensureRiderProfile(user, fullName, vehicleType) {
   if (!supabase || !user?.id) return;
   await riderApiRequest("/api/rider/profile", {
     method: "POST",
-    body: JSON.stringify({ fullName: fullName || user.user_metadata?.full_name }),
+    body: JSON.stringify({
+      fullName: fullName || user.user_metadata?.full_name,
+      vehicleType: vehicleType || user.user_metadata?.vehicle_type,
+    }),
   });
 }
 
@@ -27,6 +31,7 @@ export default function RiderAuth({ onLogin }) {
   const turnstileRef = useRef(null);
   const [captchaToken, setCaptchaToken] = useState("");
   const [name, setName] = useState("");
+  const [vehicleType, setVehicleType] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -69,6 +74,11 @@ export default function RiderAuth({ onLogin }) {
         return;
       }
 
+      if (!isVehicleType(vehicleType)) {
+        setError("Choose the vehicle you will deliver with.");
+        return;
+      }
+
       const validPassword =
         password.length >= 12 &&
         /[a-z]/.test(password) &&
@@ -95,6 +105,7 @@ export default function RiderAuth({ onLogin }) {
             data: {
               full_name: name.trim(),
               role: "rider",
+              vehicle_type: vehicleType,
             },
             captchaToken,
           },
@@ -105,7 +116,7 @@ export default function RiderAuth({ onLogin }) {
         }
 
         if (data.session) {
-          await ensureRiderProfile(data.user, name.trim());
+          await ensureRiderProfile(data.user, name.trim(), vehicleType);
           onLogin(data.user);
         } else {
           setMessage(
@@ -229,6 +240,28 @@ export default function RiderAuth({ onLogin }) {
                   onChange={(event) => setName(event.target.value)}
                   required
                 />
+              </div>
+            </div>
+          )}
+
+          {mode === "signup" && (
+            <div className="rider-auth-field">
+              <label id="rider-vehicle-label">What will you deliver with?</label>
+              <div className="rider-vehicle-grid" role="radiogroup" aria-labelledby="rider-vehicle-label">
+                {Object.entries(VEHICLE_TYPES).map(([id, vehicle]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={vehicleType === id}
+                    className={`rider-vehicle-option ${vehicleType === id ? "active" : ""}`}
+                    onClick={() => setVehicleType(id)}
+                  >
+                    <span className="rider-vehicle-emoji" aria-hidden="true">{vehicle.emoji}</span>
+                    <strong>{vehicle.label}</strong>
+                    <small>{vehicle.summary}</small>
+                  </button>
+                ))}
               </div>
             </div>
           )}

@@ -3,11 +3,18 @@ import { createClient } from "@supabase/supabase-js";
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
+// Customer and rider apps keep separate sessions. Only the app the browser
+// is actually on may read sign-in tokens from the URL (Google/Apple sign-in,
+// email links); otherwise a customer's Google sign-in would also log the
+// rider app in.
+const onRiderRoute =
+  typeof window !== "undefined" && /\/rider(\/|$)/.test(window.location.pathname);
+
 const clientOptions = {
   auth: {
     autoRefreshToken: true,
     persistSession: true,
-    detectSessionInUrl: true,
+    detectSessionInUrl: !onRiderRoute,
   },
 };
 
@@ -22,6 +29,7 @@ export const riderSupabase =
         ...clientOptions,
         auth: {
           ...clientOptions.auth,
+          detectSessionInUrl: onRiderRoute,
           storageKey: "hokada-rider-auth",
         },
       })

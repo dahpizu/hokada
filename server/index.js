@@ -7,10 +7,41 @@ import WebSocket from "ws";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import { isChatAvailableStatus } from "../shared/deliveryState.js";
+import {
+  CUSTOMER_CANCELLABLE_STATUSES,
+  canRefundCancelErrand,
+} from "../shared/cancellation.js";
+import {
+  DELIVERY_TYPES,
+  PACKAGE_TYPES,
+  estimateRoadRoute,
+  MAX_BASKET_LINES,
+  MAX_CUSTOM_ITEM_PRICE,
+  MAX_GOODS_TOTAL,
+  MIN_CUSTOM_ITEM_PRICE,
+  MIN_GOODS_TOTAL,
+  describeBasketLine,
+  haversineKm,
+  isValidQuantity,
+  priceBasket,
+  priceErrand,
+  priceForDistance,
+} from "../shared/pricing.js";
+import {
+  DEFAULT_VEHICLE_TYPE,
+  VEHICLE_TYPES,
+  isVehicleType,
+  vehicleCanTake,
+} from "../shared/vehicles.js";
 
 dotenv.config();
 
 const app = express();
+
+// Behind Render's proxy, req.ip must come from X-Forwarded-For or every
+// user shares one rate-limit bucket. TRUST_PROXY is the number of proxy hops.
+const trustProxyHops = Number.parseInt(process.env.TRUST_PROXY ?? "1", 10);
+app.set("trust proxy", Number.isInteger(trustProxyHops) ? trustProxyHops : 1);
 const PORT = process.env.PORT || 4242;
 const PAYSTACK_SECRET_KEY = (process.env.PAYSTACK_SECRET_KEY || "").trim();
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -69,6 +100,15 @@ const quoteLimiter = rateLimit({
   message: { error: "Too many quote requests. Please try again later." },
 });
 
+// Address search fires as the customer types, so it gets its own budget.
+const placesLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many address searches. Please wait a moment." },
+});
+
 const deliveryLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
@@ -117,6 +157,24 @@ const webhookLimiter = rateLimit({
   message: { error: "Too many webhook requests." },
 });
 const PAYMENT_RESERVATION_GRACE_MS = 2 * 60 * 1000;
+const RECEIPT_BUCKET = "errand-receipts";
+const RECEIPT_PATH_PATTERN =
+  /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp)$/i;
+
+// Statuses in which each kind of delivery accepts its Paystack payment.
+function payableStatusesFor(delivery) {
+  return delivery.delivery_kind === "errand"
+    ? ["awaiting_payment"]
+    : ["arrived_at_dropoff", "delivered"];
+}
+
+// Errands are prepaid: delivery fee plus the goods budget.
+function paymentAmountNaira(delivery) {
+  const fee = Number(delivery.delivery_fee);
+  return delivery.delivery_kind === "errand"
+    ? fee + Number(delivery.goods_budget)
+    : fee;
+}
 
 async function requireCustomer(req, res, next) {
   const authorization = req.headers.authorization || "";
@@ -145,6 +203,8 @@ async function requireCustomer(req, res, next) {
   }
 }
 
+const RIDER_PROFILE_COLUMNS = "id, full_name, approval_status, is_online, rating, vehicle_type";
+
 async function requireRider(req, res, next) {
   const authorization = req.headers.authorization || "";
   const match = authorization.match(/^Bearer\s+(.+)$/i);
@@ -162,7 +222,7 @@ async function requireRider(req, res, next) {
 
     const { data: profile, error: profileError } = await supabase
       .from("rider_profiles")
-      .select("id, full_name, approval_status, is_online, rating")
+      .select(RIDER_PROFILE_COLUMNS)
       .eq("id", data.user.id)
       .maybeSingle();
 
@@ -190,8 +250,21 @@ function requireConfiguration(_req, res, next) {
   return next();
 }
 
-app.get("/api/health", (_req, res) => {
-  res.json({
+app.get("/api/health", async (req, res) => {
+  // ?db=1 also touches the database (used by the keep-awake ping, so the
+  // Supabase free project sees regular activity).
+  if (req.query.db === "1" && supabase) {
+    const { error } = await supabase
+      .from("supermarkets")
+      .select("id", { count: "exact", head: true });
+    if (error) {
+      console.error("Health check database query failed:", error.message);
+      return res.status(503).json({ ok: false, service: "HOKADA API", database: "unavailable" });
+    }
+    return res.json({ ok: true, service: "HOKADA API", database: "ok" });
+  }
+
+  return res.json({
     ok: true,
     service: "HOKADA API",
   });
@@ -215,6 +288,14 @@ async function paystackRequest(path, body) {
   }
 
   return result.data;
+}
+
+// Refund all (amountKobo omitted) or part of a Paystack transaction.
+async function paystackRefund(reference, amountKobo) {
+  return paystackRequest("/refund", {
+    transaction: reference,
+    ...(amountKobo ? { amount: amountKobo } : {}),
+  });
 }
 
 // Inspect Paystack's authoritative status before releasing a pending payment.
@@ -276,7 +357,7 @@ async function getDelivery(deliveryId) {
   const { data, error } = await supabase
     .from("deliveries")
     .select(
-      "id, customer_id, status, delivery_fee, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, updated_at"
+      "id, customer_id, rider_id, status, delivery_kind, delivery_fee, goods_budget, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, updated_at"
     )
     .eq("id", deliveryId)
     .maybeSingle();
@@ -290,7 +371,7 @@ async function verifyAndRecordPayment(reference) {
   const { data: delivery, error } = await supabase
     .from("deliveries")
     .select(
-      "id, customer_id, status, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at"
+      "id, customer_id, status, delivery_kind, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at"
     )
     .eq("payment_reference", reference)
     .maybeSingle();
@@ -353,6 +434,10 @@ async function verifyAndRecordPayment(reference) {
       message:
         "Payment could not be matched to the expected delivery and amount. Do not pay again until this transaction has been checked.",
     };
+  }
+
+  if (delivery.delivery_kind === "errand") {
+    return recordErrandPrepayment(delivery, reference, expectedAmountKobo);
   }
 
   if (!["arrived_at_dropoff", "delivered"].includes(delivery.status)) {
@@ -444,6 +529,60 @@ async function verifyAndRecordPayment(reference) {
   };
 }
 
+// A verified errand prepayment releases the errand to riders. Unlike parcels,
+// payment does not complete the delivery.
+async function recordErrandPrepayment(delivery, reference, expectedAmountKobo) {
+  const select = "id, customer_id, status, payment_status, payment_reference, paid_at";
+
+  if (delivery.payment_status === "paid" && delivery.payment_reference === reference) {
+    return { verified: true, delivery };
+  }
+
+  if (delivery.status !== "awaiting_payment") {
+    return {
+      verified: false,
+      status: "unverified",
+      message: "This errand is no longer waiting for payment. Contact support before paying again.",
+    };
+  }
+
+  const paidAt = new Date().toISOString();
+  const { data: updated, error } = await supabase
+    .from("deliveries")
+    .update({
+      payment_status: "paid",
+      payment_provider: "paystack",
+      paid_at: paidAt,
+      status: "searching",
+      updated_at: paidAt,
+    })
+    .eq("id", delivery.id)
+    .eq("delivery_kind", "errand")
+    .eq("status", "awaiting_payment")
+    .eq("payment_reference", reference)
+    .eq("payment_amount_kobo", expectedAmountKobo)
+    .in("payment_status", ["unpaid", "pending"])
+    .select(select)
+    .maybeSingle();
+
+  if (error) throw error;
+  if (updated) return { verified: true, delivery: updated };
+
+  // Another callback or webhook may have recorded it concurrently.
+  const { data: current, error: readError } = await supabase
+    .from("deliveries")
+    .select(select)
+    .eq("id", delivery.id)
+    .maybeSingle();
+
+  if (readError) throw readError;
+  if (current?.payment_status === "paid" && current?.payment_reference === reference) {
+    return { verified: true, delivery: current };
+  }
+
+  return { verified: false, message: "Could not record payment." };
+}
+
 // Register the raw-body webhook before express.json().
 app.post(
   "/api/payments/webhook",
@@ -501,6 +640,8 @@ app.post("/api/rider/profile", requireCustomer, async (req, res) => {
     return res.status(500).json({ error: "Rider service configuration is incomplete." });
   }
 
+  const requestedVehicle = req.body?.vehicleType ?? req.customer.user_metadata?.vehicle_type;
+  const vehicleType = isVehicleType(requestedVehicle) ? requestedVehicle : DEFAULT_VEHICLE_TYPE;
   const requestedName = req.body?.fullName;
   const fullName = String(
     requestedName || req.customer.user_metadata?.full_name || "HOKADA Rider"
@@ -509,7 +650,7 @@ app.post("/api/rider/profile", requireCustomer, async (req, res) => {
   try {
     const { data: existing, error: readError } = await supabase
       .from("rider_profiles")
-      .select("id, full_name, approval_status, is_online, rating")
+      .select(RIDER_PROFILE_COLUMNS)
       .eq("id", req.customer.id)
       .maybeSingle();
 
@@ -526,14 +667,15 @@ app.post("/api/rider/profile", requireCustomer, async (req, res) => {
         total_deliveries: 0,
         total_earnings: 0,
         is_online: false,
+        vehicle_type: vehicleType,
       })
-      .select("id, full_name, approval_status, is_online, rating")
+      .select(RIDER_PROFILE_COLUMNS)
       .single();
 
     if (insertError?.code === "23505") {
       const { data: concurrentProfile, error: concurrentReadError } = await supabase
         .from("rider_profiles")
-        .select("id, full_name, approval_status, is_online, rating")
+        .select(RIDER_PROFILE_COLUMNS)
         .eq("id", req.customer.id)
         .maybeSingle();
 
@@ -549,8 +691,7 @@ app.post("/api/rider/profile", requireCustomer, async (req, res) => {
 });
 
 
-// Server-owned delivery pricing. Keep these estimates aligned with the
-// current customer-facing pricing rules in src/App.jsx.
+// Server-owned delivery pricing. Rates live in shared/pricing.js.
 async function calculateServerDeliveryFee(
   pickupLat,
   pickupLng,
@@ -559,6 +700,26 @@ async function calculateServerDeliveryFee(
   packageType,
   deliveryType
 ) {
+  let route;
+  let estimated = false;
+
+  try {
+    route = await fetchRoadRoute(pickupLat, pickupLng, dropoffLat, dropoffLng);
+  } catch (error) {
+    // Keep bookings working when the routing service is down.
+    console.warn("Road routing failed, using distance estimate:", error.message);
+    route = estimateRoadRoute(pickupLat, pickupLng, dropoffLat, dropoffLng);
+    estimated = true;
+  }
+
+  return {
+    ...priceForDistance(route.distanceKm, packageType, deliveryType),
+    durationMinutes: route.durationMinutes,
+    estimated,
+  };
+}
+
+async function fetchRoadRoute(pickupLat, pickupLng, dropoffLat, dropoffLng) {
   const coordinates =
     `${pickupLng},${pickupLat};${dropoffLng},${dropoffLat}`;
 
@@ -588,23 +749,9 @@ async function calculateServerDeliveryFee(
     throw new Error("Could not calculate a road route for these addresses.");
   }
 
-  const distanceKm = route.distance / 1000;
-  const durationMinutes = Math.ceil(route.duration / 60);
-  const packageFees = { Small: 0, Medium: 300, Large: 700 };
-
-  const baseFee = 800;
-  const distanceFee = Math.round(distanceKm * 150);
-  const packageFee = packageFees[packageType];
-  const expressFee = deliveryType === "Express" ? 500 : 0;
-
   return {
-    distanceKm: Math.round(distanceKm * 10) / 10,
-    durationMinutes,
-    baseFee,
-    distanceFee,
-    packageFee,
-    expressFee,
-    total: baseFee + distanceFee + packageFee + expressFee,
+    distanceKm: route.distance / 1000,
+    durationMinutes: Math.ceil(route.duration / 60),
   };
 }
 
@@ -618,7 +765,7 @@ const RIDER_ACTIVE_STATUSES = [
 ];
 const RIDER_AVAILABLE_STATUSES = ["searching", "pending"];
 const DELIVERY_SELECT =
-  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at";
+  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng";
 
 function isUuid(value) {
   return typeof value === "string" &&
@@ -629,6 +776,54 @@ function normalizeChatMessage(value) {
   if (typeof value !== "string") return null;
   const message = value.trim();
   return message.length > 0 && message.length <= 1000 ? message : null;
+}
+
+// Payments are normally recorded by the Paystack callback page or webhook.
+// If both were missed (customer closed the tab, webhook not reachable), the
+// delivery would stay "pending" forever and block its rider. Re-check with
+// Paystack when the job is loaded, at most every 30 seconds per delivery.
+const paymentRecheckTimes = new Map();
+
+async function recheckPendingPayment(deliveryId) {
+  const now = Date.now();
+  if (now - (paymentRecheckTimes.get(deliveryId) || 0) < 30000) return false;
+  if (paymentRecheckTimes.size > 1000) paymentRecheckTimes.clear();
+  paymentRecheckTimes.set(deliveryId, now);
+
+  try {
+    const { data, error } = await supabase
+      .from("deliveries")
+      .select("payment_status, payment_reference")
+      .eq("id", deliveryId)
+      .maybeSingle();
+    if (error) throw error;
+    if (data?.payment_status !== "pending" || !data.payment_reference) return false;
+
+    const result = await verifyAndRecordPayment(data.payment_reference);
+    if (result.verified) console.log(`Recovered missed Paystack payment for delivery ${deliveryId}`);
+    return Boolean(result.verified);
+  } catch (error) {
+    console.error(`Payment re-check failed for delivery ${deliveryId}:`, error.message);
+    return false;
+  }
+}
+
+// Unpaid parcel requests that no rider took within this window are stale
+// (the customer has long gone), so riders are not offered them.
+const PARCEL_REQUEST_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
+// Trip distance for vehicle matching: recorded at pricing time, or estimated
+// from coordinates for older deliveries.
+function deliveryDistanceKm(delivery) {
+  const recorded = Number(delivery.distance_km);
+  if (Number.isFinite(recorded) && recorded > 0) return recorded;
+  const coords = [delivery.pickup_lat, delivery.pickup_lng, delivery.dropoff_lat, delivery.dropoff_lng].map(Number);
+  if (coords.every(Number.isFinite)) return estimateRoadRoute(...coords).distanceKm;
+  return null;
+}
+
+function riderCanTake(riderProfile, delivery) {
+  return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
 }
 
 app.get("/api/rider/deliveries", requireRider, async (req, res) => {
@@ -646,7 +841,12 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
       .limit(1);
 
     if (assignedError) throw assignedError;
-    const activeDelivery = assignedRows?.[0] || null;
+    let activeDelivery = assignedRows?.[0] || null;
+
+    if (activeDelivery?.payment_status === "pending" && (await recheckPendingPayment(activeDelivery.id))) {
+      // The payment was confirmed and the delivery completed; the rider is free.
+      activeDelivery = null;
+    }
 
     if (activeDelivery || !req.riderProfile.is_online) {
       return res.json({ activeDelivery, availableDelivery: null });
@@ -669,8 +869,12 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
       .limit(50);
 
     if (availableError) throw availableError;
+    const oldestParcel = Date.now() - PARCEL_REQUEST_MAX_AGE_MS;
     const availableDelivery = (availableRows || []).find(
-      (delivery) => !declinedIds.has(delivery.id)
+      (delivery) =>
+        !declinedIds.has(delivery.id) &&
+        riderCanTake(req.riderProfile, delivery) &&
+        (delivery.delivery_kind === "errand" || new Date(delivery.created_at).getTime() >= oldestParcel)
     ) || null;
 
     return res.json({
@@ -872,6 +1076,20 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
       return res.status(409).json({ error: "Complete your active delivery before accepting another one." });
     }
 
+    const { data: offered, error: offeredError } = await supabase
+      .from("deliveries")
+      .select("id, package_type, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng")
+      .eq("id", req.params.deliveryId)
+      .maybeSingle();
+    if (offeredError) throw offeredError;
+    if (!offered) return res.status(404).json({ error: "This delivery no longer exists." });
+    if (!riderCanTake(req.riderProfile, offered)) {
+      const vehicle = VEHICLE_TYPES[req.riderProfile.vehicle_type] || VEHICLE_TYPES[DEFAULT_VEHICLE_TYPE];
+      return res.status(409).json({
+        error: `This job is too far or too large for a ${vehicle.label.toLowerCase()}.`,
+      });
+    }
+
     const riderName = String(
       req.riderProfile.full_name || req.rider.user_metadata?.full_name || "HOKADA Rider"
     ).trim().slice(0, 150);
@@ -889,6 +1107,10 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
       .select(DELIVERY_SELECT)
       .maybeSingle();
 
+    // 23505: the one-active-delivery-per-rider index rejected a concurrent accept.
+    if (error?.code === "23505") {
+      return res.status(409).json({ error: "Complete your active delivery before accepting another one." });
+    }
     if (error) throw error;
     if (!data) {
       return res.status(409).json({ error: "This delivery is no longer available." });
@@ -938,6 +1160,8 @@ app.post("/api/rider/deliveries/:deliveryId/status", requireRider, async (req, r
       current.status === "delivered" &&
       current.payment_status === "paid"
     ) {
+      // Retry is safe: the wallet credit happens at most once per errand.
+      if (current.delivery_kind === "errand") await creditErrandChange(current.id);
       return res.json({ delivery: current });
     }
     if (current.status !== expectedStatus) {
@@ -945,6 +1169,13 @@ app.post("/api/rider/deliveries/:deliveryId/status", requireRider, async (req, r
     }
     if (nextStatus === "delivered" && current.payment_status !== "paid") {
       return res.status(409).json({ error: "Payment must be confirmed before completing this delivery." });
+    }
+    if (
+      current.delivery_kind === "errand" &&
+      nextStatus === "collected" &&
+      (!current.receipt_path || current.goods_spent == null)
+    ) {
+      return res.status(409).json({ error: "Upload the shopping receipt before marking the groceries as bought." });
     }
 
     let update = supabase
@@ -962,6 +1193,14 @@ app.post("/api/rider/deliveries/:deliveryId/status", requireRider, async (req, r
 
     if (error) throw error;
     if (!data) return res.status(409).json({ error: "The delivery changed while updating. Refresh and try again." });
+
+    if (data.delivery_kind === "errand" && data.status === "delivered") {
+      const changeKobo = await creditErrandChange(data.id);
+      if (changeKobo != null) {
+        data.refund_status = changeKobo > 0 ? "credited" : "none";
+        data.refund_amount_kobo = changeKobo;
+      }
+    }
 
     return res.json({ delivery: data });
   } catch (error) {
@@ -1089,8 +1328,8 @@ app.post("/api/delivery-quote", quoteLimiter, requireCustomer, async (req, res) 
     }
 
     if (
-      !["Small", "Medium", "Large"].includes(package_type) ||
-      !["Standard", "Express"].includes(delivery_type)
+      !PACKAGE_TYPES.includes(package_type) ||
+      !DELIVERY_TYPES.includes(delivery_type)
     ) {
       return res.status(400).json({
         error: "Select a valid package size and delivery speed.",
@@ -1195,13 +1434,13 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       });
     }
 
-    if (!["Small", "Medium", "Large"].includes(package_type)) {
+    if (!PACKAGE_TYPES.includes(package_type)) {
       return res.status(400).json({
         error: "Choose a valid package size.",
       });
     }
 
-    if (!["Standard", "Express"].includes(delivery_type)) {
+    if (!DELIVERY_TYPES.includes(delivery_type)) {
       return res.status(400).json({
         error: "Choose a valid delivery type.",
       });
@@ -1250,6 +1489,7 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
 
       // Never accept the delivery fee from the browser.
       delivery_fee: deliveryFee,
+      distance_km: routePricing.distanceKm,
 
       // Initial state is controlled by the server.
       rider_earnings: 0,
@@ -1293,29 +1533,25 @@ app.post("/api/deliveries/:deliveryId/cancel", requireCustomer, async (req, res)
   }
 
   try {
+    const existing = await getDelivery(req.params.deliveryId);
+    if (existing?.customer_id === req.customer.id && canRefundCancelErrand(existing)) {
+      return cancelPrepaidErrand(existing, res);
+    }
+
     const { data, error } = await supabase
       .from("deliveries")
       .update({ status: "cancelled", updated_at: new Date().toISOString() })
       .eq("id", req.params.deliveryId)
       .eq("customer_id", req.customer.id)
       .eq("payment_status", "unpaid")
-      .in("status", [
-        "searching",
-        "pending",
-        "accepted",
-        "in_transit",
-        "arrived",
-        "collected",
-        "going_to_dropoff",
-        "arrived_at_dropoff",
-      ])
+      .in("status", CUSTOMER_CANCELLABLE_STATUSES)
       .select("id, status")
       .maybeSingle();
 
     if (error) throw error;
     if (!data) {
       return res.status(409).json({
-        error: "Cancellation is unavailable because payment or delivery status has changed.",
+        error: "This delivery can no longer be cancelled. Cancellation is only possible before the rider collects the package.",
       });
     }
     return res.json({ delivery: data });
@@ -1399,6 +1635,663 @@ app.post("/api/deliveries/:deliveryId/messages", chatLimiter, requireCustomer, a
   }
 });
 
+/*
+ * =========================================================
+ * GROCERY ERRANDS
+ * =========================================================
+ */
+
+// Credit the unspent grocery money to the customer's Hokada Change wallet
+// once an errand is delivered. The database function is idempotent, so a
+// retry can never credit twice. Returns the kobo credited, or null on error.
+async function creditErrandChange(deliveryId) {
+  try {
+    const { data, error } = await supabase.rpc("credit_errand_change", {
+      p_delivery_id: deliveryId,
+    });
+    if (error) throw error;
+    return Number(data) || 0;
+  } catch (error) {
+    console.error(`Could not credit Hokada Change for delivery ${deliveryId}:`, error.message);
+    return null;
+  }
+}
+
+async function settleRefund(deliveryId, reference, amountKobo) {
+  try {
+    await paystackRefund(reference, amountKobo);
+    await supabase
+      .from("deliveries")
+      .update({ refund_status: "refunded" })
+      .eq("id", deliveryId);
+    return "refunded";
+  } catch (error) {
+    console.error(`Paystack refund failed for delivery ${deliveryId}:`, error.message);
+    await supabase
+      .from("deliveries")
+      .update({ refund_status: "failed" })
+      .eq("id", deliveryId);
+    return "failed";
+  }
+}
+
+async function cancelPrepaidErrand(delivery, res) {
+  const amountKobo = Number(delivery.payment_amount_kobo);
+
+  // Claim the cancellation only if no rider has accepted in the meantime.
+  const { data: cancelled, error } = await supabase
+    .from("deliveries")
+    .update({
+      status: "cancelled",
+      refund_status: "pending",
+      refund_amount_kobo: amountKobo,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", delivery.id)
+    .eq("delivery_kind", "errand")
+    .eq("status", "searching")
+    .eq("payment_status", "paid")
+    .is("rider_id", null)
+    .is("refund_status", null)
+    .select("id, status")
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!cancelled) {
+    return res.status(409).json({
+      error: "A rider has already accepted this errand, so it can no longer be cancelled.",
+    });
+  }
+
+  const refundStatus = await settleRefund(
+    delivery.id,
+    delivery.payment_reference,
+    amountKobo
+  );
+
+  return res.json({ delivery: cancelled, refundStatus });
+}
+
+/*
+ * =========================================================
+ * ADDRESS SEARCH (Google Places, server-side key)
+ * =========================================================
+ * The Google key never reaches the browser. Without GOOGLE_MAPS_API_KEY the
+ * endpoints answer { provider: null } and the app asks the customer to use
+ * their current location until the key is added.
+ */
+const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY?.trim() || "";
+const LAGOS_CENTER = { latitude: 6.5244, longitude: 3.3792 };
+const PLACE_ID_PATTERN = /^[A-Za-z0-9_-]{10,400}$/;
+const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
+
+async function googleRequest(url, { method = "GET", body, fieldMask } = {}) {
+  const response = await fetch(url, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
+      ...(fieldMask ? { "X-Goog-FieldMask": fieldMask } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(8000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error?.message || `Google request failed (${response.status})`);
+  }
+  return data;
+}
+
+app.post("/api/places/autocomplete", placesLimiter, requireCustomer, async (req, res) => {
+  const input = typeof req.body?.input === "string" ? req.body.input.trim() : "";
+  const sessionToken = req.body?.sessionToken;
+  if (input.length < 2 || input.length > 200) {
+    return res.status(400).json({ error: "Type at least 2 characters." });
+  }
+  if (sessionToken != null && !SESSION_TOKEN_PATTERN.test(String(sessionToken))) {
+    return res.status(400).json({ error: "Invalid search session." });
+  }
+  if (!GOOGLE_MAPS_API_KEY) return res.json({ provider: null, suggestions: [] });
+
+  try {
+    const data = await googleRequest("https://places.googleapis.com/v1/places:autocomplete", {
+      method: "POST",
+      body: {
+        input,
+        sessionToken: sessionToken || undefined,
+        includedRegionCodes: ["ng"],
+        languageCode: "en",
+        locationBias: { circle: { center: LAGOS_CENTER, radius: 50000 } },
+      },
+    });
+
+    const suggestions = (data.suggestions || [])
+      .map((entry) => entry.placePrediction)
+      .filter(Boolean)
+      .slice(0, 6)
+      .map((prediction) => ({
+        placeId: prediction.placeId,
+        mainText: prediction.structuredFormat?.mainText?.text || prediction.text?.text || "",
+        secondaryText: prediction.structuredFormat?.secondaryText?.text || "",
+        description: prediction.text?.text || "",
+      }));
+
+    return res.json({ provider: "google", suggestions });
+  } catch (error) {
+    console.error("Google autocomplete failed:", error.message);
+    return res.status(502).json({ error: "Google address search is unavailable. Try again." });
+  }
+});
+
+app.get("/api/places/details", placesLimiter, requireCustomer, async (req, res) => {
+  const placeId = String(req.query.placeId || "");
+  const sessionToken = req.query.sessionToken ? String(req.query.sessionToken) : "";
+  if (!PLACE_ID_PATTERN.test(placeId) || (sessionToken && !SESSION_TOKEN_PATTERN.test(sessionToken))) {
+    return res.status(400).json({ error: "Invalid place." });
+  }
+  if (!GOOGLE_MAPS_API_KEY) {
+    return res.status(503).json({ error: "Google address search is not configured." });
+  }
+
+  try {
+    const query = sessionToken ? `?sessionToken=${encodeURIComponent(sessionToken)}` : "";
+    const place = await googleRequest(
+      `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}${query}`,
+      { fieldMask: "id,displayName,formattedAddress,location" }
+    );
+    const lat = Number(place.location?.latitude);
+    const lng = Number(place.location?.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) throw new Error("Place has no location");
+
+    const name = place.displayName?.text || "";
+    const formatted = place.formattedAddress || name;
+    const address = name && !formatted.startsWith(name) ? `${name}, ${formatted}` : formatted;
+    return res.json({ address, coords: { lat, lng } });
+  } catch (error) {
+    console.error("Google place details failed:", error.message);
+    return res.status(502).json({ error: "Could not load that address. Try another suggestion." });
+  }
+});
+
+// Turns the customer's GPS position into a readable address.
+app.get("/api/places/reverse", placesLimiter, requireCustomer, async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lng) || Math.abs(lng) > 180) {
+    return res.status(400).json({ error: "Invalid location." });
+  }
+  if (!GOOGLE_MAPS_API_KEY) return res.json({ provider: null, address: null });
+
+  try {
+    const params = new URLSearchParams({ latlng: `${lat},${lng}`, key: GOOGLE_MAPS_API_KEY, region: "ng" });
+    const response = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?${params}`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = await response.json();
+    const address = data.status === "OK" ? data.results?.[0]?.formatted_address : null;
+    return res.json({ provider: address ? "google" : null, address: address || null });
+  } catch (error) {
+    console.error("Google reverse geocode failed:", error.message);
+    return res.json({ provider: null, address: null });
+  }
+});
+
+const GROCERY_ITEM_COLUMNS = "id, name, size, category, estimated_price";
+
+// The price list customers build their basket from.
+app.get("/api/grocery-items", requireCustomer, async (_req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from("grocery_items")
+      .select(GROCERY_ITEM_COLUMNS)
+      .eq("is_active", true)
+      .order("sort_order")
+      .order("name");
+
+    if (error) throw error;
+    return res.json({ items: data || [] });
+  } catch (error) {
+    console.error("Could not load grocery items:", error.message);
+    return res.status(500).json({ error: "Could not load the grocery price list." });
+  }
+});
+
+// Hokada Change balance and recent history for the signed-in customer.
+app.get("/api/wallet", requireCustomer, async (req, res) => {
+  try {
+    const [wallet, history] = await Promise.all([
+      supabase
+        .from("wallets")
+        .select("balance_kobo")
+        .eq("customer_id", req.customer.id)
+        .maybeSingle(),
+      supabase
+        .from("wallet_transactions")
+        .select("id, amount_kobo, kind, description, delivery_id, created_at")
+        .eq("customer_id", req.customer.id)
+        .order("created_at", { ascending: false })
+        .limit(20),
+    ]);
+
+    if (wallet.error) throw wallet.error;
+    if (history.error) throw history.error;
+    return res.json({
+      balanceKobo: Number(wallet.data?.balance_kobo || 0),
+      transactions: history.data || [],
+    });
+  } catch (error) {
+    console.error("Could not load wallet:", error.message);
+    return res.status(500).json({ error: "Could not load your Hokada Change." });
+  }
+});
+
+// Prices the customer's basket from the server's price list. Customers may
+// add items that are not on the list with their own price estimate.
+// Returns { lines, itemsTotal, buffer, goodsTotal } or { error }.
+async function buildBasket(rawItems) {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    return { error: "Add at least one item to your shopping list." };
+  }
+  if (rawItems.length > MAX_BASKET_LINES) {
+    return { error: `You can add up to ${MAX_BASKET_LINES} different items per errand.` };
+  }
+
+  const catalogIds = [];
+  for (const item of rawItems) {
+    if (!item || typeof item !== "object" || !isValidQuantity(item.quantity)) {
+      return { error: "Each item needs a quantity between 1 and 50." };
+    }
+    if (item.itemId != null) {
+      if (!isUuid(item.itemId)) return { error: "An item on your list is not available." };
+      catalogIds.push(item.itemId);
+    }
+  }
+  if (new Set(catalogIds).size !== catalogIds.length) {
+    return { error: "An item appears twice on your list. Change its quantity instead." };
+  }
+
+  let catalog = new Map();
+  if (catalogIds.length) {
+    const { data, error } = await supabase
+      .from("grocery_items")
+      .select(GROCERY_ITEM_COLUMNS)
+      .in("id", catalogIds)
+      .eq("is_active", true);
+    if (error) throw error;
+    catalog = new Map(data.map((row) => [row.id, row]));
+  }
+
+  const lines = [];
+  for (const item of rawItems) {
+    if (item.itemId != null) {
+      const row = catalog.get(item.itemId);
+      if (!row) {
+        return { error: "An item on your list is no longer available. Remove it and try again." };
+      }
+      lines.push({
+        itemId: row.id,
+        name: row.name,
+        size: row.size || "",
+        unitPrice: row.estimated_price,
+        quantity: item.quantity,
+      });
+      continue;
+    }
+
+    const name = typeof item.name === "string" ? item.name.trim() : "";
+    const price = Math.round(Number(item.unitPrice));
+    if (name.length < 2 || name.length > 80) {
+      return { error: "Give each extra item a name (2–80 characters)." };
+    }
+    if (!Number.isFinite(price) || price < MIN_CUSTOM_ITEM_PRICE || price > MAX_CUSTOM_ITEM_PRICE) {
+      return {
+        error: `Give "${name}" an estimated price between ₦${MIN_CUSTOM_ITEM_PRICE} and ₦${MAX_CUSTOM_ITEM_PRICE.toLocaleString("en-NG")}.`,
+      };
+    }
+    lines.push({ itemId: null, name, size: "", unitPrice: price, quantity: item.quantity, custom: true });
+  }
+
+  const totals = priceBasket(lines);
+  if (totals.itemsTotal < MIN_GOODS_TOTAL) {
+    return { error: `The minimum grocery order is ₦${MIN_GOODS_TOTAL.toLocaleString("en-NG")}.` };
+  }
+  if (totals.goodsTotal > MAX_GOODS_TOTAL) {
+    return {
+      error: `The maximum grocery order is ₦${MAX_GOODS_TOTAL.toLocaleString("en-NG")}. Split it into two errands.`,
+    };
+  }
+  return { lines, ...totals };
+}
+
+// Customers see supermarket names only; branch locations stay server-side.
+app.get("/api/supermarkets", requireCustomer, async (_req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from("supermarkets")
+      .select("id, name, supermarket_branches!inner(id)")
+      .eq("is_active", true)
+      .eq("supermarket_branches.is_active", true)
+      .order("name");
+
+    if (error) throw error;
+    return res.json({
+      supermarkets: (data || []).map(({ id, name }) => ({ id, name })),
+    });
+  } catch (error) {
+    console.error("Could not load supermarkets:", error.message);
+    return res.status(500).json({ error: "Could not load supermarkets." });
+  }
+});
+
+// The rider shops at the chain's active branch nearest the drop-off.
+async function findNearestBranch(supermarketId, dropoffLat, dropoffLng) {
+  if (!isUuid(supermarketId)) return null;
+  const { data, error } = await supabase
+    .from("supermarkets")
+    .select("id, name, supermarket_branches!inner(id, label, address, lat, lng)")
+    .eq("id", supermarketId)
+    .eq("is_active", true)
+    .eq("supermarket_branches.is_active", true)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+
+  const [nearest] = data.supermarket_branches
+    .map((branch) => ({
+      ...branch,
+      distance: haversineKm(dropoffLat, dropoffLng, branch.lat, branch.lng),
+    }))
+    .sort((a, b) => a.distance - b.distance);
+
+  return nearest
+    ? {
+        supermarketId: data.id,
+        supermarketName: data.name,
+        branchId: nearest.id,
+        branchLabel: nearest.label,
+        address: nearest.address,
+        lat: nearest.lat,
+        lng: nearest.lng,
+      }
+    : null;
+}
+
+function validErrandRoute(body) {
+  const { dropoff_lat, dropoff_lng, package_type, delivery_type } = body;
+  return (
+    Number.isFinite(dropoff_lat) && Math.abs(dropoff_lat) <= 90 &&
+    Number.isFinite(dropoff_lng) && Math.abs(dropoff_lng) <= 180 &&
+    PACKAGE_TYPES.includes(package_type) &&
+    DELIVERY_TYPES.includes(delivery_type)
+  );
+}
+
+async function quoteErrand(branch, body) {
+  const pricing = await calculateServerDeliveryFee(
+    branch.lat,
+    branch.lng,
+    body.dropoff_lat,
+    body.dropoff_lng,
+    body.package_type,
+    body.delivery_type
+  );
+  const errand = priceErrand(pricing.distanceKm, body.package_type, body.delivery_type);
+  return {
+    ...pricing,
+    ...errand,
+    branch: `${branch.supermarketName} ${branch.branchLabel}`,
+  };
+}
+
+app.post("/api/errand-quote", quoteLimiter, requireCustomer, async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    if (!validErrandRoute(body)) {
+      return res.status(400).json({ error: "Select a drop-off address, bag size, and speed." });
+    }
+
+    const branch = await findNearestBranch(body.supermarket_id, body.dropoff_lat, body.dropoff_lng);
+    if (!branch) {
+      return res.status(400).json({ error: "Choose an approved supermarket." });
+    }
+
+    return res.json({ pricing: await quoteErrand(branch, body) });
+  } catch (error) {
+    console.error("Errand quote failed:", error.message);
+    return res.status(503).json({ error: "We could not price this errand right now. Please try again." });
+  }
+});
+
+// Creates the errand in awaiting_payment. Riders only see it after the
+// prepayment (fee + goods budget) is verified.
+app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const { dropoff_address, recipient_name, recipient_phone, notes } = body;
+
+    const isText = (value, max) =>
+      typeof value === "string" && value.trim().length > 0 && value.trim().length <= max;
+
+    if (!validErrandRoute(body) || !isText(dropoff_address, 500)) {
+      return res.status(400).json({ error: "Select a drop-off address, bag size, and speed." });
+    }
+    if (!isText(recipient_name, 150)) {
+      return res.status(400).json({ error: "Enter who will receive the groceries." });
+    }
+    const digits = String(recipient_phone ?? "").replace(/\D/g, "");
+    const phone = digits.startsWith("234") ? `0${digits.slice(3)}` : digits;
+    if (!/^0[789]\d{9}$/.test(phone)) {
+      return res.status(400).json({ error: "Enter a valid Nigerian phone number, such as 08012345678." });
+    }
+    if (notes != null && (typeof notes !== "string" || notes.length > 2000)) {
+      return res.status(400).json({ error: "Notes must be 2,000 characters or fewer." });
+    }
+
+    const basket = await buildBasket(body.items);
+    if (basket.error) {
+      return res.status(400).json({ error: basket.error });
+    }
+    const shoppingList = basket.lines.map(describeBasketLine).join("\n").slice(0, 2000);
+
+    const branch = await findNearestBranch(body.supermarket_id, body.dropoff_lat, body.dropoff_lng);
+    if (!branch) {
+      return res.status(400).json({ error: "Choose an approved supermarket." });
+    }
+
+    const pricing = await quoteErrand(branch, body);
+
+    const { data: delivery, error } = await supabase
+      .from("deliveries")
+      .insert({
+        delivery_kind: "errand",
+        supermarket_id: branch.supermarketId,
+        supermarket_branch_id: branch.branchId,
+        shopping_list: shoppingList,
+        errand_items: basket.lines,
+        goods_estimate: basket.itemsTotal,
+        goods_budget: basket.goodsTotal,
+
+        customer_id: req.customer.id,
+        customer_name: req.customer.user_metadata?.full_name || "HOKADA Customer",
+
+        pickup_address: `${branch.supermarketName} ${branch.branchLabel} — ${branch.address}`,
+        pickup_lat: branch.lat,
+        pickup_lng: branch.lng,
+        dropoff_address: dropoff_address.trim(),
+        dropoff_lat: body.dropoff_lat,
+        dropoff_lng: body.dropoff_lng,
+
+        recipient_name: recipient_name.trim(),
+        recipient_phone: phone,
+        package_type: body.package_type,
+        package_description: "Groceries",
+        delivery_type: body.delivery_type,
+        notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
+
+        delivery_fee: pricing.total,
+        distance_km: pricing.distanceKm,
+        rider_earnings: 0,
+        status: "awaiting_payment",
+        payment_status: "unpaid",
+        payment_provider: null,
+        payment_reference: null,
+        payment_amount_kobo: null,
+        paid_at: null,
+      })
+      .select("*")
+      .single();
+
+    if (error) throw error;
+    return res.status(201).json({ delivery, pricing, basket });
+  } catch (error) {
+    console.error("Errand creation failed:", error.message);
+    return res.status(500).json({ error: "Could not create your errand. Please try again." });
+  }
+});
+
+async function getRiderErrandAtStore(deliveryId, riderId) {
+  const { data, error } = await supabase
+    .from("deliveries")
+    .select("id, status, delivery_kind, goods_budget")
+    .eq("id", deliveryId)
+    .eq("rider_id", riderId)
+    .eq("delivery_kind", "errand")
+    .eq("status", "arrived")
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+// Step 1 of receipt upload: a one-time signed URL for a private object.
+app.post("/api/rider/deliveries/:deliveryId/receipt-upload", requireRider, async (req, res) => {
+  if (req.riderProfile.approval_status !== "approved") {
+    return res.status(403).json({ error: "Your rider account is not approved." });
+  }
+  if (!isUuid(req.params.deliveryId)) {
+    return res.status(400).json({ error: "Invalid delivery ID." });
+  }
+
+  const extensions = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+  const extension = extensions[req.body?.contentType];
+  if (!extension) {
+    return res.status(400).json({ error: "Upload a JPEG, PNG, or WebP photo." });
+  }
+
+  try {
+    const errand = await getRiderErrandAtStore(req.params.deliveryId, req.rider.id);
+    if (!errand) {
+      return res.status(409).json({ error: "Receipts can only be uploaded while you are at the store." });
+    }
+
+    const path = `${errand.id}/${crypto.randomUUID()}.${extension}`;
+    const { data, error } = await supabase.storage
+      .from(RECEIPT_BUCKET)
+      .createSignedUploadUrl(path);
+
+    if (error) throw error;
+    return res.json({ path: data.path, token: data.token });
+  } catch (error) {
+    console.error("Could not prepare receipt upload:", error.message);
+    return res.status(500).json({ error: "Could not prepare the receipt upload." });
+  }
+});
+
+// Step 2: confirm the uploaded receipt and the amount actually spent.
+app.post("/api/rider/deliveries/:deliveryId/receipt", requireRider, async (req, res) => {
+  if (req.riderProfile.approval_status !== "approved") {
+    return res.status(403).json({ error: "Your rider account is not approved." });
+  }
+  if (!isUuid(req.params.deliveryId)) {
+    return res.status(400).json({ error: "Invalid delivery ID." });
+  }
+
+  const { path, goodsSpent } = req.body ?? {};
+  if (
+    typeof path !== "string" ||
+    !RECEIPT_PATH_PATTERN.test(path) ||
+    !path.startsWith(`${req.params.deliveryId}/`)
+  ) {
+    return res.status(400).json({ error: "Invalid receipt upload." });
+  }
+
+  const spent = Math.round(Number(goodsSpent) * 100) / 100;
+  if (!Number.isFinite(spent) || spent <= 0) {
+    return res.status(400).json({ error: "Enter the total on the receipt." });
+  }
+
+  try {
+    const errand = await getRiderErrandAtStore(req.params.deliveryId, req.rider.id);
+    if (!errand) {
+      return res.status(409).json({ error: "Receipts can only be submitted while you are at the store." });
+    }
+    if (spent > Number(errand.goods_budget)) {
+      return res.status(400).json({
+        error: "The receipt total is above what the customer paid for groceries. Ask the customer in chat what to remove.",
+      });
+    }
+
+    const [folder, fileName] = path.split("/");
+    const { data: files, error: listError } = await supabase.storage
+      .from(RECEIPT_BUCKET)
+      .list(folder, { search: fileName });
+
+    if (listError) throw listError;
+    if (!files?.some((file) => file.name === fileName)) {
+      return res.status(400).json({ error: "The receipt photo was not uploaded. Try again." });
+    }
+
+    const { data, error } = await supabase
+      .from("deliveries")
+      .update({ receipt_path: path, goods_spent: spent, updated_at: new Date().toISOString() })
+      .eq("id", errand.id)
+      .eq("rider_id", req.rider.id)
+      .eq("status", "arrived")
+      .select(DELIVERY_SELECT)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!data) {
+      return res.status(409).json({ error: "The errand changed while saving. Refresh and try again." });
+    }
+    return res.json({ delivery: data });
+  } catch (error) {
+    console.error("Could not save receipt:", error.message);
+    return res.status(500).json({ error: "Could not save the receipt." });
+  }
+});
+
+// Short-lived link to view the receipt, for the customer who owns the errand.
+app.get("/api/deliveries/:deliveryId/receipt", requireCustomer, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) {
+    return res.status(400).json({ error: "Invalid delivery ID." });
+  }
+
+  try {
+    const { data: delivery, error } = await supabase
+      .from("deliveries")
+      .select("id, receipt_path")
+      .eq("id", req.params.deliveryId)
+      .eq("customer_id", req.customer.id)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!delivery?.receipt_path) {
+      return res.status(404).json({ error: "No receipt has been uploaded yet." });
+    }
+
+    const { data, error: signError } = await supabase.storage
+      .from(RECEIPT_BUCKET)
+      .createSignedUrl(delivery.receipt_path, 300);
+
+    if (signError) throw signError;
+    return res.json({ url: data.signedUrl });
+  } catch (error) {
+    console.error("Could not load receipt:", error.message);
+    return res.status(500).json({ error: "Could not load the receipt." });
+  }
+});
+
 // Initialize payment for the authenticated owner of the delivery.
 app.post(
   "/api/payments/initialize",
@@ -1436,10 +2329,12 @@ app.post(
         });
       }
 
-      if (!["arrived_at_dropoff", "delivered"].includes(delivery.status)) {
+      if (!payableStatusesFor(delivery).includes(delivery.status)) {
         return res.status(409).json({
           error:
-            "Payment becomes available when your rider reaches the drop-off location.",
+            delivery.delivery_kind === "errand"
+              ? "This errand is not waiting for payment."
+              : "Payment becomes available when your rider reaches the drop-off location.",
         });
       }
 
@@ -1542,7 +2437,7 @@ app.post(
         });
       }
 
-      const amountNaira = Number(delivery.delivery_fee);
+      const amountNaira = paymentAmountNaira(delivery);
       const amountKobo = Math.round(amountNaira * 100);
 
       if (
@@ -1570,7 +2465,7 @@ app.post(
         .eq("id", delivery.id)
         .eq("customer_id", req.customer.id)
         .eq("payment_status", "unpaid")
-        .in("status", ["arrived_at_dropoff", "delivered"])
+        .in("status", payableStatusesFor(delivery))
         .select("id")
         .maybeSingle();
 

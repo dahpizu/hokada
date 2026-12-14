@@ -13,7 +13,7 @@ body,
   display: grid;
   place-items: center;
   padding: 24px;
-  color: #454b45;
+  color: #4b4845;
   font: 600 15px/1.5 system-ui, sans-serif;
 }
 
@@ -444,10 +444,10 @@ textarea {
   gap: 10px;
   margin: 12px 0;
   padding: 14px;
-  border: 1px solid #cbded1;
+  border: 1px solid #dad5cf;
   border-radius: 12px;
-  background: #f3faf5;
-  color: #173b27;
+  background: #fff6ee;
+  color: #122040;
 }
 
 .hokada-selected-saved-address > svg {

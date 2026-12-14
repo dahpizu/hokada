@@ -1,0 +1,31 @@
+name: Keep HOKADA API awake
+
+# Render's free plan sleeps after 15 minutes without traffic, and the first
+# customer then waits ~50 seconds (or sees "failed to fetch"). Pinging the
+# health check every 10 minutes keeps it awake, and the database query behind
+# it also keeps the Supabase free project from pausing.
+# Note: GitHub pauses scheduled workflows after 60 days with no commits;
+# re-enable it from the Actions tab if that happens.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping API health check
+        run: |
+          for attempt in 1 2 3; do
+            if curl --fail --silent --show-error --max-time 90 \
+              https://hokada-payments-api.onrender.com/api/health?db=1; then
+              echo; echo "API is awake"; exit 0
+            fi
+            echo "Attempt $attempt failed, retrying…"; sleep 10
+          done
+          exit 1

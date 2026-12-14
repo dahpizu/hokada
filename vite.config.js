@@ -9,6 +9,10 @@ export default defineConfig({
     VitePWA({
       manifest: false,
       registerType: "autoUpdate",
+      workbox: {
+        // Terms/Privacy are plain pages, not app routes.
+        navigateFallbackDenylist: [/\/(terms|privacy)\.html$/],
+      },
       includeAssets: [
         "hokada-icon.svg",
         "hokada-rider-icon.svg",
