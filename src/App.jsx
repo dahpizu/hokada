@@ -17,6 +17,8 @@ import ErrandBookingPage from "./components/Errand/ErrandBookingPage";
 import { HokadaChangeBadge, HokadaChangeCard } from "./components/Wallet/HokadaChange";
 import { rememberAccount } from "./lib/recentAccounts";
 import CompleteProfile from "./components/CompleteProfile";
+import OrdersPage from "./components/Orders/OrdersPage";
+import OrderDetailsPage from "./components/Orders/OrderDetailsPage";
 import ErrandSummary from "./components/Errand/ErrandSummary";
 import {
   BASE_FEE,
@@ -908,7 +910,7 @@ function App() {
    */
 
   const handlePaymentVerified = useCallback(
-    async (deliveryId) => {
+    async (deliveryId, { requirePaid = true } = {}) => {
       if (!supabase || !customerUser?.id) {
         throw new Error("Please sign in to continue.");
       }
@@ -926,7 +928,7 @@ function App() {
         );
       }
 
-      if (delivery.payment_status !== "paid") {
+      if (requirePaid && delivery.payment_status !== "paid") {
         throw new Error(
           "Payment is still being confirmed. Please retry verification shortly."
         );
@@ -999,6 +1001,95 @@ function App() {
     },
     [customerUser?.id]
   );
+
+  /*
+   * =========================================================
+   * URL ROUTES
+   * Keep the current page in the address (…/hokada/#/orders) so a reload
+   * reopens it and the phone's back button moves between pages.
+   * =========================================================
+   */
+  const [routeReady, setRouteReady] = useState(false);
+
+  let currentRoute = "#/";
+  if (page === "booking" || page === "review") currentRoute = "#/send";
+  else if (page === "errand") currentRoute = "#/shop";
+  else if (page === "deliveries") currentRoute = "#/orders";
+  else if (page === "delivery-details") {
+    currentRoute = selectedDelivery?.id ? `#/orders/${selectedDelivery.id}` : "#/orders";
+  } else if (page === "tracking" || page === "matching") {
+    currentRoute = currentBooking?.id ? `#/track/${currentBooking.id}` : "#/";
+  } else if (page === "profile") currentRoute = "#/profile";
+
+  const openRoute = useCallback(
+    async (hash) => {
+      const [section, id] = String(hash || "").replace(/^#\/?/, "").split("/");
+      const validId = id && /^[0-9a-f-]{36}$/i.test(id) ? id : null;
+
+      try {
+        if (section === "send") return setPage("booking");
+        if (section === "shop") return setPage("errand");
+        if (section === "profile") return setPage("profile");
+        if (section === "track" && validId) {
+          return await handlePaymentVerified(validId, { requirePaid: false });
+        }
+        if (section === "orders" && validId) {
+          const { data, error } = await supabase
+            .from("deliveries")
+            .select(CUSTOMER_DELIVERY_COLUMNS)
+            .eq("id", validId)
+            .eq("customer_id", customerUser.id)
+            .single();
+          if (error) throw error;
+          setSelectedDelivery(mapDeliveryHistory(data));
+          return setPage("delivery-details");
+        }
+        if (section === "orders") return setPage("deliveries");
+        return setPage("home");
+      } catch (error) {
+        console.error("Could not reopen that page:", error);
+        setPage(section === "track" || section === "orders" ? "deliveries" : "home");
+      }
+    },
+    [customerUser?.id, handlePaymentVerified]
+  );
+
+  // After sign-in, reopen the page that was in the address bar.
+  useEffect(() => {
+    if (!customerUser?.id) {
+      setRouteReady(false);
+      return;
+    }
+    if (routeReady) return;
+    if (page === "payment-callback") {
+      setRouteReady(true);
+      return;
+    }
+    let active = true;
+    openRoute(window.location.hash).finally(() => active && setRouteReady(true));
+    return () => {
+      active = false;
+    };
+    // Run once per sign-in; page changes after that are written to the URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customerUser?.id, routeReady]);
+
+  // Write the current page into the address bar.
+  useEffect(() => {
+    if (!routeReady || !customerUser || page === "payment-callback") return;
+    if ((window.location.hash || "#/") === currentRoute && window.location.pathname === APP_HOME_PATH) return;
+    window.history.pushState(null, "", `${APP_HOME_PATH}${currentRoute === "#/" ? "" : currentRoute}`);
+  }, [currentRoute, routeReady, customerUser, page]);
+
+  // Phone/browser back and forward buttons.
+  useEffect(() => {
+    if (!routeReady) return undefined;
+    const onPopState = () => {
+      if (window.location.pathname !== PAYMENT_CALLBACK_PATH) openRoute(window.location.hash);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [routeReady, openRoute]);
 
   function returnHomeFromPayment() {
     window.history.replaceState({}, "", APP_HOME_PATH);
@@ -1232,10 +1323,10 @@ function App() {
         )}
 
         {page === "deliveries" && (
-          <DeliveriesPage
+          <OrdersPage
             deliveries={deliveries}
             onBack={goHome}
-            onBook={openBooking}
+            onNewOrder={goHome}
             onSelectDelivery={async (delivery) => {
               try {
                 if (!supabase || !customerUser?.id) {
@@ -1268,7 +1359,7 @@ function App() {
         )}
 
         {page === "delivery-details" && selectedDelivery && (
-          <DeliveryDetailsPage
+          <OrderDetailsPage
             delivery={selectedDelivery}
             onBack={() => setPage("deliveries")}
             onPay={() => payForDelivery(selectedDelivery.id)}
@@ -2231,189 +2322,6 @@ function TrackingPage({
             Back to home
           </button>
         </div>
-      </div>
-    </div>
-  );
-}
-
-/*
- * =========================================================
- * DELIVERIES PAGE
- * =========================================================
- */
-
-function DeliveriesPage({ deliveries, onBack, onBook, onSelectDelivery }) {
-  return (
-    <div className="page">
-      <PageHeader
-        title="My deliveries"
-        subtitle="Track your HOKADA delivery history."
-        onBack={onBack}
-      />
-
-      {deliveries.length === 0 ? (
-        <div className="empty-card">
-          <div className="empty-icon">
-            <Package size={30} />
-          </div>
-
-          <h3>No deliveries yet</h3>
-
-          <p>Your completed and active deliveries will appear here.</p>
-
-          <button className="primary-button" onClick={onBook}>
-            Book your first rider
-            <Bike size={18} />
-          </button>
-        </div>
-      ) : (
-        <div className="booking-list">
-          {deliveries.map((delivery) => (
-            <button
-              type="button"
-              className="delivery-item"
-              key={delivery.id}
-              onClick={() => onSelectDelivery(delivery)}
-            >
-              <div className="delivery-icon">
-                <Package size={21} />
-              </div>
-
-              <div className="delivery-info">
-                <strong>{delivery.pickup}</strong>
-                <span>→ {delivery.dropoff}</span>
-
-                <small>
-                  {delivery.deliveryType} · {delivery.packageSize}
-                </small>
-              </div>
-
-              <div className="delivery-price">
-                <strong>
-                  {formatNaira(
-                    delivery.deliveryFee ?? delivery.pricing?.total ?? 0
-                  )}
-                </strong>
-
-                <span>
-                  {isErrand(delivery) && delivery.status === "awaiting_payment"
-                    ? "Awaiting payment"
-                    : isErrand(delivery) && delivery.status === "cancelled"
-                    ? "Cancelled"
-                    : isErrand(delivery) && delivery.status !== "delivered"
-                    ? "Prepaid errand"
-                    : delivery.paymentStatus === "paid"
-                    ? "Paid"
-                    : delivery.status === "arrived_at_dropoff" ||
-                      delivery.status === "delivered"
-                    ? "Payment due"
-                    : delivery.paymentStatus === "pending" ||
-                      delivery.paymentStatus === "unpaid"
-                    ? "Pay at destination"
-                    : delivery.status === "accepted"
-                    ? "Assigned"
-                    : delivery.status === "searching"
-                    ? "Finding rider"
-                    : delivery.status}
-                </span>
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {deliveries.length > 0 && (
-        <button
-          className="primary-button full-width bottom-action"
-          onClick={onBook}
-        >
-          Book another delivery
-          <Bike size={18} />
-        </button>
-      )}
-    </div>
-  );
-}
-
-function DeliveryDetailsPage({ delivery, onBack, onTrack, onPay, isPaying }) {
-  const paymentStatus = getDeliveryPaymentStatus(delivery);
-  const deliveryStatus = getDisplayDeliveryStatus(delivery);
-  const status = String(deliveryStatus || "searching")
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
-
-  const price =
-    delivery.deliveryFee ??
-    delivery.pricing?.total ??
-    delivery.rider_earnings ??
-    0;
-
-  return (
-    <div className="page">
-      <PageHeader
-        title="Delivery details"
-        subtitle="Review your delivery information."
-        onBack={onBack}
-      />
-
-      <div className="empty-card">
-        <div className="empty-icon">
-          <Package size={30} />
-        </div>
-
-        <h3>{delivery.pickup}</h3>
-        <p>To: {delivery.dropoff}</p>
-
-        <hr />
-
-        <p>
-          <strong>Status:</strong> {status}
-        </p>
-        <p>
-          <strong>Delivery type:</strong> {delivery.deliveryType || "Standard"}
-        </p>
-        {isErrand(delivery) ? (
-          <p>
-            <strong>Grocery budget:</strong> {formatNaira(delivery.goods_budget)}
-            {delivery.goods_spent != null &&
-              ` · spent ${formatNaira(delivery.goods_spent)}`}
-          </p>
-        ) : (
-          <p>
-            <strong>Package size:</strong> {delivery.packageSize || "Small"}
-          </p>
-        )}
-        <p>
-          <strong>Delivery fee:</strong> {formatNaira(price)}
-        </p>
-        <p>
-          <strong>Payment:</strong>{" "}
-          {(
-            paymentStatus ||
-            "Not confirmed"
-          )
-            .toString()
-            .replaceAll("_", " ")}
-        </p>
-
-        {canPayDeliveryFee(delivery) && (
-            <button
-              className="primary-button full-width"
-              onClick={onPay}
-              disabled={isPaying}
-            >
-              {isPaying ? "Opening secure checkout..." : "Pay Now"}
-            </button>
-          )}
-
-        <button className="primary-button full-width" onClick={onTrack}>
-          <MapPin size={18} />
-          Track delivery
-        </button>
-
-        <button className="secondary-button full-width" onClick={onBack}>
-          Back to deliveries
-        </button>
       </div>
     </div>
   );

@@ -8843,3 +8843,387 @@ textarea {
   color: #c2410c;
   font-weight: 700;
 }
+
+/* =========================================================
+   My orders + order details
+   ========================================================= */
+.orders-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 18px;
+  padding: 4px;
+  border-radius: 16px;
+  background: #ece7dd;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.orders-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.orders-tabs button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: max-content;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #4b5563;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.orders-tabs button.active {
+  background: #fff;
+  color: #14213d;
+  box-shadow: 0 2px 8px rgba(20, 33, 61, 0.1);
+}
+
+.orders-tabs button span {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(20, 33, 61, 0.08);
+  font-size: 11.5px;
+}
+
+.orders-tabs button.active span {
+  background: #f97316;
+  color: #fff;
+}
+
+.orders-day {
+  margin-bottom: 20px;
+}
+
+.orders-day h2 {
+  margin: 0 0 9px 4px;
+  color: #6b7280;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.orders-list {
+  display: grid;
+  gap: 11px;
+}
+
+.order-card {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  padding: 15px 16px;
+  border: 1px solid #ece6db;
+  border-radius: 20px;
+  background: #fff;
+  color: #14213d;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(20, 33, 61, 0.04);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, transform 0.12s ease;
+}
+
+.order-card:hover,
+.order-card:focus-visible {
+  border-color: #f9c79a;
+  box-shadow: 0 8px 22px rgba(20, 33, 61, 0.08);
+  transform: translateY(-1px);
+}
+
+.order-card.needs-action {
+  border-color: #fdba74;
+}
+
+.order-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.order-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #14213d;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.order-kind svg {
+  padding: 5px;
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  background: #eef2fb;
+  color: #1d3564;
+}
+
+.order-kind.errand svg {
+  background: #fff1e6;
+  color: #ea580c;
+}
+
+.order-status {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tone-green { --tone-bg: #e8f7ee; --tone-fg: #15803d; }
+.tone-blue { --tone-bg: #eaf0fb; --tone-fg: #1d4ed8; }
+.tone-orange { --tone-bg: #fff1e6; --tone-fg: #c2410c; }
+.tone-amber { --tone-bg: #fef3c7; --tone-fg: #92400e; }
+.tone-grey { --tone-bg: #f1f1ef; --tone-fg: #6b7280; }
+
+.order-status {
+  background: var(--tone-bg);
+  color: var(--tone-fg);
+}
+
+.order-route {
+  position: relative;
+  display: grid;
+  gap: 10px;
+}
+
+.order-route::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: 4.5px;
+  border-left: 2px dashed #e3ddd2;
+}
+
+.order-route > div {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+
+.order-dot {
+  flex-shrink: 0;
+  width: 11px;
+  height: 11px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid #1d3564;
+}
+
+.order-dot.dropoff {
+  border-color: #f97316;
+}
+
+.order-route p {
+  min-width: 0;
+  margin: 0;
+  color: #14213d;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order-route small {
+  display: block;
+  color: #9ca3af;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.order-route.large p {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+}
+
+.order-card-bottom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 11px;
+  border-top: 1px solid #f3eee6;
+}
+
+.order-meta {
+  flex: 1;
+  min-width: 0;
+  color: #6b7280;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order-card-bottom strong {
+  font-size: 16px;
+}
+
+.order-card-bottom svg {
+  color: #c2410c;
+}
+
+.order-action-hint {
+  margin-top: -2px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.orders-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 40px 20px;
+  border: 1px dashed #e3ddd2;
+  border-radius: 22px;
+  background: #fff;
+  text-align: center;
+}
+
+.orders-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  margin-bottom: 6px;
+  border-radius: 20px;
+  background: #fff1e6;
+  color: #ea580c;
+}
+
+.orders-empty h3 {
+  margin: 0;
+  color: #14213d;
+}
+
+.orders-empty p {
+  margin: 0 0 10px;
+  color: #6b7280;
+}
+
+/* Details */
+.order-details {
+  display: grid;
+  gap: 14px;
+}
+
+.order-details .page-header {
+  margin-bottom: 0;
+}
+
+.order-status-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--tone-bg);
+}
+
+.order-status-icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: #fff;
+  color: var(--tone-fg);
+}
+
+.order-status-card strong {
+  color: var(--tone-fg);
+  font-size: 18px;
+}
+
+.order-status-card p {
+  margin: 2px 0 0;
+  color: #374151;
+  font-size: 14px;
+}
+
+.order-section {
+  padding: 16px;
+  border: 1px solid #ece6db;
+  border-radius: 20px;
+  background: #fff;
+}
+
+.order-section h2 {
+  margin: 0 0 10px;
+  color: #14213d;
+  font-size: 15px;
+}
+
+.order-rows {
+  display: grid;
+  margin: 0;
+}
+
+.order-rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid #f3eee6;
+}
+
+.order-rows > div:last-child {
+  border-bottom: 0;
+}
+
+.order-rows dt {
+  color: #6b7280;
+  font-size: 14px;
+}
+
+.order-rows dd {
+  margin: 0;
+  color: #14213d;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.order-total dt,
+.order-total dd {
+  color: #14213d !important;
+  font-size: 16px !important;
+  font-weight: 900 !important;
+}
+
+.order-payment.paid {
+  color: #15803d;
+}
+
+.order-actions {
+  display: grid;
+  gap: 10px;
+}
+
+.order-details .errand-summary {
+  margin: 0;
+}
