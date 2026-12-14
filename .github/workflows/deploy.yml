@@ -41,6 +41,9 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_PAYMENT_API_URL: https://hokada-payments-api.onrender.com
+          # Cloudflare Turnstile site key: public by design (sent to every
+          # visitor's browser). The secret key lives only in Supabase.
+          VITE_TURNSTILE_SITE_KEY: "0x4AAAAAAGTMzotMHg6gjLcI"
         run: npm run build
 
       - name: Upload site
