@@ -794,3 +794,63 @@
   font-weight: 800;
   cursor: pointer;
 }
+
+/* Admin gate: dark "control room" look so it's never mistaken for the customer app */
+.admin-gate {
+  background:
+    radial-gradient(circle at 20% 0%, rgba(249, 115, 22, 0.18), transparent 45%),
+    linear-gradient(160deg, #0f1b33 0%, #1a2f58 100%);
+}
+
+.admin-gate-loading {
+  color: rgba(255, 255, 255, 0.75);
+  font-weight: 700;
+}
+
+.admin-gate-card {
+  justify-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+
+.admin-gate-mark {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  background: #1a2f58;
+  color: #fdba74;
+}
+
+.admin-gate-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-gate-title .admin-brand {
+  color: #1a2f58;
+  font-size: 24px;
+}
+
+.admin-gate-title .admin-badge {
+  background: #f97316;
+  color: #fff;
+}
+
+.admin-gate-tag {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #9ca3af;
+}
+
+.admin-gate-card .admin-signin {
+  width: 100%;
+}
+
+.admin-gate-card .admin-signin .primary-button {
+  background: #1a2f58;
+}

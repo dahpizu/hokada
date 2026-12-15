@@ -9,6 +9,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
   ShoppingBasket,
   Tag,
   Wallet,
@@ -163,17 +164,28 @@ export default function AdminApp() {
   }, [tab]);
 
   if (session === undefined || (session && isAdmin === null)) {
-    return <main className="app-loading">Loading admin…</main>;
+    return (
+      <main className="admin-gate">
+        <span className="admin-gate-loading">Loading HOKADA Admin…</span>
+      </main>
+    );
   }
 
   if (!session || !isAdmin) {
     return (
       <main className="admin-gate">
         <div className="admin-gate-card">
-          <h1>HOKADA Admin</h1>
+          <div className="admin-gate-mark">
+            <ShieldCheck size={30} />
+          </div>
+          <div className="admin-gate-title">
+            <span className="admin-brand">HOKADA</span>
+            <span className="admin-badge">Admin</span>
+          </div>
+          <span className="admin-gate-tag">Staff only · Control room</span>
           {!session ? (
             <>
-              <p>Sign in with your admin account.</p>
+              <p>Sign in once on this device and it remembers you.</p>
               <AdminSignIn />
             </>
           ) : (
