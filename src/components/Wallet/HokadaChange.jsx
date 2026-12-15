@@ -39,6 +39,7 @@ export function HokadaChangeBadge({ onOpen }) {
 // Balance and recent history, shown on the profile page.
 export function HokadaChangeCard() {
   const { wallet, error } = useHokadaChange();
+  const history = visibleHistory(wallet?.transactions);
 
   return (
     <section className="hokada-change-card">
@@ -60,9 +61,9 @@ export function HokadaChangeCard() {
 
       {error && <p className="live-price-hint live-price-error">{error}</p>}
 
-      {wallet?.transactions?.length > 0 && (
+      {history.length > 0 && (
         <ul className="hokada-change-history">
-          {wallet.transactions.map((entry) => (
+          {history.map((entry) => (
             <li key={entry.id}>
               <span>
                 {describeEntry(entry)}
@@ -94,4 +95,23 @@ function describeEntry(entry) {
   if (entry.kind === "refund") return `Given back: order${order} was cancelled`;
   if (entry.kind === "errand_change") return `Change from shopping order${order}`;
   return entry.description;
+}
+
+// Change used on an order that was then cancelled comes straight back. That
+// pair nets to zero, so it is left out of the history instead of looking
+// like money moved.
+function visibleHistory(transactions = []) {
+  const net = new Map();
+  for (const entry of transactions) {
+    if (!entry.delivery_id || !["payment", "refund"].includes(entry.kind)) continue;
+    const item = net.get(entry.delivery_id) || { sum: 0, payment: false, refund: false };
+    item.sum += Number(entry.amount_kobo) || 0;
+    item[entry.kind] = true;
+    net.set(entry.delivery_id, item);
+  }
+  return transactions.filter((entry) => {
+    if (!["payment", "refund"].includes(entry.kind)) return true;
+    const item = net.get(entry.delivery_id);
+    return !(item && item.payment && item.refund && item.sum === 0);
+  });
 }
