@@ -12,9 +12,11 @@ import {
   ShieldCheck,
   ShoppingBasket,
   Tag,
+  Users,
   Wallet,
 } from "lucide-react";
 import NotificationPrompt from "../NotificationPrompt";
+import { WhatsAppIcon } from "../WhatsAppButton";
 import { scrollToTop } from "../../lib/scrollToTop";
 import { supabase } from "../../lib/supabase";
 import { customerApiRequest } from "../../lib/customerApi";
@@ -26,6 +28,7 @@ const TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "orders", label: "Orders", icon: ClipboardList },
   { id: "riders", label: "Riders", icon: Bike },
+  { id: "customers", label: "Customers", icon: Users },
   { id: "money", label: "Money", icon: Wallet },
   { id: "prices", label: "Prices", icon: Tag },
 ];
@@ -242,6 +245,7 @@ export default function AdminApp() {
         {tab === "overview" && <Overview onOpen={setTab} />}
         {tab === "orders" && <Orders />}
         {tab === "riders" && <Riders />}
+        {tab === "customers" && <Customers />}
         {tab === "money" && <Money />}
         {tab === "prices" && <Prices />}
       </main>
@@ -355,6 +359,7 @@ function Overview({ onOpen }) {
             <Stat label="Delivered today" value={data.deliveredToday} />
             <Stat label="Active now" value={data.activeOrders} />
             <Stat label="Riders online" value={`${data.ridersOnline} / ${data.ridersApproved}`} />
+            <Stat label="Customers" value={data.customers ?? "–"} onClick={() => onOpen("customers")} />
             <Stat label="Delivery fees today" value={formatNaira(data.feesToday)} wide />
             <Stat label="Grocery money taken today" value={formatNaira(data.groceriesToday)} wide />
           </div>
@@ -368,12 +373,190 @@ function Overview({ onOpen }) {
   );
 }
 
-function Stat({ label, value, wide }) {
+function Stat({ label, value, wide, onClick }) {
+  const Tag = onClick ? "button" : "div";
   return (
-    <div className={`admin-stat ${wide ? "wide" : ""}`}>
+    <Tag
+      type={onClick ? "button" : undefined}
+      className={`admin-stat ${wide ? "wide" : ""} ${onClick ? "clickable" : ""}`}
+      onClick={onClick}
+    >
       <span>{label}</span>
       <strong>{value}</strong>
-    </div>
+    </Tag>
+  );
+}
+
+/* ---------------------------------------------------------------- */
+
+function ConfirmEmailButton({ userId, onConfirmed }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function confirm() {
+    if (!window.confirm("Approve this account without the email link? Only do this if you know the person.")) return;
+    setBusy(true);
+    setError("");
+    try {
+      await customerApiRequest(`/api/admin/users/${userId}/confirm-email`, { method: "POST" });
+      onConfirmed();
+    } catch (confirmError) {
+      setError(confirmError.message);
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" className="secondary-button" disabled={busy} onClick={confirm}>
+        {busy ? "Approving…" : "Approve account"}
+      </button>
+      <Notice error={error} />
+    </>
+  );
+}
+
+const CUSTOMER_FILTERS = [
+  { id: "all", label: "All" },
+  { id: "ordered", label: "Ordered" },
+  { id: "new", label: "New this week" },
+  { id: "unconfirmed", label: "Not confirmed" },
+];
+
+function Customers() {
+  const { data, setData, error, loading, reload } = useAdminData("/api/admin/customers");
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+
+  const totals = data?.totals;
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const search = query.trim().toLowerCase();
+  const list = (data?.customers || []).filter((customer) => {
+    if (filter === "ordered" && customer.orders === 0) return false;
+    if (filter === "new" && Date.parse(customer.createdAt) < weekAgo) return false;
+    if (filter === "unconfirmed" && customer.emailConfirmed) return false;
+    if (!search) return true;
+    return [customer.name, customer.email, customer.phone]
+      .filter(Boolean)
+      .some((value) => value.toLowerCase().includes(search));
+  });
+
+  function markConfirmed(id) {
+    setData((previous) => ({
+      totals: { ...previous.totals, unconfirmed: Math.max(0, previous.totals.unconfirmed - 1) },
+      customers: previous.customers.map((item) => (item.id === id ? { ...item, emailConfirmed: true } : item)),
+    }));
+  }
+
+  return (
+    <section>
+      <SectionHeader title="Customers" loading={loading} onReload={reload} />
+      <Notice error={error} />
+
+      {totals && (
+        <div className="admin-stats">
+          <Stat label="Customers" value={totals.customers} />
+          <Stat label="New this week" value={totals.newThisWeek} />
+          <Stat label="Have ordered" value={totals.ordered} />
+          <Stat label="Email not confirmed" value={totals.unconfirmed} />
+        </div>
+      )}
+
+      <div className="admin-search">
+        <Search size={17} />
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search name, phone or email"
+          aria-label="Search customers"
+        />
+      </div>
+      <div className="admin-chips" role="tablist">
+        {CUSTOMER_FILTERS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={filter === item.id}
+            className={filter === item.id ? "active" : ""}
+            onClick={() => setFilter(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {!loading && list.length === 0 && <p className="admin-empty">No customers match.</p>}
+
+      <div className="admin-list">
+        {list.map((customer) => (
+          <article key={customer.id} className="admin-card">
+            <div className="admin-card-top">
+              <strong className="admin-rider-name">
+                {customer.name || "No name"}
+                {customer.isAdmin && <span className="admin-online">Admin</span>}
+              </strong>
+              <span className={`kyc-status ${customer.emailConfirmed ? "verified" : "submitted"}`}>
+                {customer.emailConfirmed ? "Confirmed" : "Email not confirmed"}
+              </span>
+            </div>
+            <dl className="admin-facts">
+              <div>
+                <dt>Phone</dt>
+                <dd className="admin-contact">
+                  {customer.phone ? (
+                    <>
+                      <a href={`tel:${customer.phone}`} className="admin-call">
+                        <Phone size={13} /> {customer.phone}
+                      </a>
+                      {customer.whatsApp && (
+                        <a
+                          href={`https://wa.me/${customer.whatsApp}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="admin-whatsapp"
+                          aria-label={`WhatsApp ${customer.name || "customer"}`}
+                        >
+                          <WhatsAppIcon size={18} />
+                        </a>
+                      )}
+                    </>
+                  ) : (
+                    "Not given"
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Email</dt>
+                <dd>{customer.email || "—"}</dd>
+              </div>
+              <div>
+                <dt>Orders</dt>
+                <dd>
+                  {customer.orders === 0
+                    ? "No orders yet"
+                    : `${customer.orders} (${customer.paidOrders} paid) · last ${whenLabel(customer.lastOrderAt)}`}
+                </dd>
+              </div>
+              {customer.walletKobo > 0 && (
+                <div>
+                  <dt>Wallet</dt>
+                  <dd>{formatNaira(customer.walletKobo / 100)}</dd>
+                </div>
+              )}
+              <div>
+                <dt>Joined</dt>
+                <dd>{whenLabel(customer.createdAt)}</dd>
+              </div>
+            </dl>
+            {!customer.emailConfirmed && (
+              <div className="admin-actions">
+                <ConfirmEmailButton userId={customer.id} onConfirmed={() => markConfirmed(customer.id)} />
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -879,6 +1062,13 @@ function Riders() {
                         </dd>
                       </div>
                       <div>
+                        <dt>Email</dt>
+                        <dd>
+                          {rider.email || "—"}
+                          {rider.email && !rider.email_confirmed && " (not confirmed)"}
+                        </dd>
+                      </div>
+                      <div>
                         <dt>Vehicle</dt>
                         <dd>
                           {[rider.bike_model, rider.plate_number].filter(Boolean).join(" · ") || "No details"}
@@ -910,6 +1100,9 @@ function Riders() {
                       />
                     )}
                     <div className="admin-actions">
+                      {rider.email && !rider.email_confirmed && (
+                        <ConfirmEmailButton userId={rider.id} onConfirmed={reload} />
+                      )}
                       {rider.kyc_status !== "incomplete" && (
                         <button
                           type="button"

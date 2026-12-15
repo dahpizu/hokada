@@ -3036,6 +3036,104 @@ async function attachPeople(deliveries) {
   });
 }
 
+async function listAllAuthUsers() {
+  const users = [];
+  for (let page = 1; page <= 20; page += 1) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw error;
+    users.push(...(data?.users || []));
+    if (!data?.users || data.users.length < 1000) break;
+  }
+  return users;
+}
+
+function nigerianWhatsApp(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (/^0[789][01]\d{8}$/.test(digits)) return `234${digits.slice(1)}`;
+  if (/^234[789][01]\d{8}$/.test(digits)) return digits;
+  return null;
+}
+
+app.get("/api/admin/customers", ...admin, async (_req, res) => {
+  try {
+    const [users, profiles, riders, wallets, orders] = await Promise.all([
+      listAllAuthUsers(),
+      supabase.from("customer_profiles").select("id, full_name, phone"),
+      supabase.from("rider_profiles").select("id"),
+      supabase.from("wallets").select("customer_id, balance_kobo"),
+      supabase
+        .from("deliveries")
+        .select("customer_id, created_at, payment_status")
+        .order("created_at", { ascending: false })
+        .limit(10000),
+    ]);
+    for (const result of [profiles, riders, wallets, orders]) if (result.error) throw result.error;
+
+    const riderIds = new Set((riders.data || []).map((rider) => rider.id));
+    const profileById = new Map((profiles.data || []).map((profile) => [profile.id, profile]));
+    const walletById = new Map((wallets.data || []).map((wallet) => [wallet.customer_id, wallet.balance_kobo]));
+    const ordersById = new Map();
+    for (const order of orders.data || []) {
+      const entry = ordersById.get(order.customer_id) || { orders: 0, paid: 0, last: null };
+      entry.orders += 1;
+      if (order.payment_status === "paid") entry.paid += 1;
+      if (!entry.last) entry.last = order.created_at;
+      ordersById.set(order.customer_id, entry);
+    }
+
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const customers = users
+      .filter((user) => !riderIds.has(user.id) && user.user_metadata?.role !== "rider")
+      .map((user) => {
+        const profile = profileById.get(user.id);
+        const stats = ordersById.get(user.id) || { orders: 0, paid: 0, last: null };
+        const phone = profile?.phone || user.user_metadata?.phone || null;
+        return {
+          id: user.id,
+          name: profile?.full_name || user.user_metadata?.full_name || null,
+          email: user.email || null,
+          phone,
+          whatsApp: nigerianWhatsApp(phone),
+          emailConfirmed: Boolean(user.email_confirmed_at),
+          isAdmin: user.app_metadata?.role === "admin",
+          createdAt: user.created_at,
+          lastSignInAt: user.last_sign_in_at || null,
+          orders: stats.orders,
+          paidOrders: stats.paid,
+          lastOrderAt: stats.last,
+          walletKobo: Number(walletById.get(user.id) || 0),
+        };
+      })
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+
+    res.json({
+      totals: {
+        customers: customers.length,
+        newThisWeek: customers.filter((customer) => Date.parse(customer.createdAt) >= weekAgo).length,
+        ordered: customers.filter((customer) => customer.orders > 0).length,
+        unconfirmed: customers.filter((customer) => !customer.emailConfirmed).length,
+      },
+      customers,
+    });
+  } catch (error) {
+    console.error("Admin customers failed:", error.message);
+    res.status(500).json({ error: "Could not load customers." });
+  }
+});
+
+// For sign-ups stuck waiting on the confirmation email (customers or riders).
+app.post("/api/admin/users/:userId/confirm-email", ...admin, async (req, res) => {
+  if (!isUuid(req.params.userId)) return res.status(400).json({ error: "Invalid account." });
+  try {
+    const { data, error } = await supabase.auth.admin.updateUserById(req.params.userId, { email_confirm: true });
+    if (error) throw error;
+    res.json({ emailConfirmed: Boolean(data?.user?.email_confirmed_at) });
+  } catch (error) {
+    console.error("Could not confirm email:", error.message);
+    res.status(500).json({ error: "Could not approve this account." });
+  }
+});
+
 app.get("/api/admin/me", ...admin, (req, res) => {
   res.json({ admin: true, email: req.customer.email });
 });
@@ -3056,6 +3154,8 @@ app.get("/api/admin/overview", ...admin, async (_req, res) => {
       .select("id", { count: "exact", head: true })
       .in("refund_status", ["failed", "pending"]);
     if (pendingRefunds.error) throw pendingRefunds.error;
+    const customerCount = await supabase.from("customer_profiles").select("id", { count: "exact", head: true });
+    if (customerCount.error) throw customerCount.error;
 
     const attention = new Set([
       ...(active.data || []).filter((d) => adminAttentionReason(d)).map((d) => d.id),
@@ -3073,6 +3173,7 @@ app.get("/api/admin/overview", ...admin, async (_req, res) => {
       ridersApproved: (riders.data || []).filter((r) => r.approval_status === "approved").length,
       ridersWaiting: (riders.data || []).filter((r) => r.approval_status === "pending").length,
       needsAttention: attention.size + (pendingRefunds.count || 0),
+      customers: customerCount.count || 0,
     });
   } catch (error) {
     console.error("Admin overview failed:", error.message);
@@ -3181,9 +3282,12 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
       .select("rider_id, status, submitted_at");
     if (kycError) throw kycError;
     const kycById = new Map((kycRows || []).map((row) => [row.rider_id, row]));
+    const usersById = new Map((await listAllAuthUsers()).map((user) => [user.id, user]));
     res.json({
       riders: (data || []).map((rider) => ({
         ...rider,
+        email: usersById.get(rider.id)?.email || null,
+        email_confirmed: Boolean(usersById.get(rider.id)?.email_confirmed_at),
         kyc_status: kycById.get(rider.id)?.status || "incomplete",
         kyc_submitted_at: kycById.get(rider.id)?.submitted_at || null,
       })),
