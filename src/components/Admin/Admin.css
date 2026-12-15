@@ -734,3 +734,63 @@
 .admin-switch:disabled {
   opacity: 0.6;
 }
+
+/* Admin sign-in */
+.admin-gate-card {
+  width: 100%;
+}
+
+.admin-signin {
+  display: grid;
+  gap: 12px;
+  text-align: left;
+}
+
+.admin-signin label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #374151;
+}
+
+.admin-signin input {
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 15px;
+}
+
+.admin-signin-error {
+  color: #b91c1c !important;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.admin-gate-card .admin-gate-link {
+  color: #1a2f58;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.admin-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.admin-signout {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}

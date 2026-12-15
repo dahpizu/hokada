@@ -1,4 +1,5 @@
-import { createElement, useCallback, useEffect, useMemo, useState } from "react";
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Turnstile } from "@marsidev/react-turnstile";
 import {
   AlertTriangle,
   Bike,
@@ -54,6 +55,82 @@ function whenLabel(value) {
 
 /* ---------------------------------------------------------------- */
 
+function AdminSignIn() {
+  const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
+  const turnstileRef = useRef(null);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function signIn(event) {
+    event.preventDefault();
+    if (!supabase) return;
+    setLoading(true);
+    setError("");
+    const { error: signInError } = await supabase.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+      options: { captchaToken },
+    });
+    if (signInError) {
+      setError(
+        /invalid login/i.test(signInError.message) ? "Wrong email or password." : signInError.message
+      );
+      setCaptchaToken("");
+      turnstileRef.current?.reset();
+      setLoading(false);
+    }
+    // On success onAuthStateChange in AdminApp takes over.
+  }
+
+  return (
+    <form className="admin-signin" onSubmit={signIn}>
+      <label>
+        Email
+        <input
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          autoComplete="username"
+          required
+        />
+      </label>
+      <label>
+        Password
+        <input
+          type="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete="current-password"
+          required
+        />
+      </label>
+      {siteKey && (
+        <Turnstile
+          ref={turnstileRef}
+          siteKey={siteKey}
+          onSuccess={setCaptchaToken}
+          onExpire={() => setCaptchaToken("")}
+          onError={() => {
+            setCaptchaToken("");
+            setError("Security check failed. Reload the page and try again.");
+          }}
+        />
+      )}
+      {error && <p className="admin-signin-error">{error}</p>}
+      <button
+        type="submit"
+        className="primary-button full-width"
+        disabled={loading || !siteKey || !captchaToken}
+      >
+        {loading ? "Signing in…" : "Sign in"}
+      </button>
+    </form>
+  );
+}
+
 export default function AdminApp() {
   const [session, setSession] = useState(undefined);
   const [isAdmin, setIsAdmin] = useState(null);
@@ -95,16 +172,31 @@ export default function AdminApp() {
         <div className="admin-gate-card">
           <h1>HOKADA Admin</h1>
           {!session ? (
-            <p>Sign in to the HOKADA app with your admin account first, then come back to this page.</p>
+            <>
+              <p>Sign in with your admin account.</p>
+              <AdminSignIn />
+            </>
           ) : (
-            <p>
-              You’re signed in as <strong>{session.user.email}</strong>, but this account isn’t an
-              admin.
-            </p>
+            <>
+              <p>
+                You’re signed in as <strong>{session.user.email}</strong>, but this account isn’t an
+                admin.
+              </p>
+              <button
+                type="button"
+                className="primary-button full-width"
+                onClick={() => {
+                  setIsAdmin(null);
+                  supabase.auth.signOut();
+                }}
+              >
+                Sign in with another account
+              </button>
+              <a className="admin-gate-link" href={appHome}>
+                Go to the customer app
+              </a>
+            </>
           )}
-          <a className="primary-button full-width" href={appHome}>
-            Go to the HOKADA app
-          </a>
         </div>
       </main>
     );
@@ -117,7 +209,21 @@ export default function AdminApp() {
           <span className="admin-brand">HOKADA</span>
           <span className="admin-badge">Admin</span>
         </div>
-        <span className="admin-email">{session.user.email}</span>
+        <span className="admin-header-right">
+          <span className="admin-email">{session.user.email}</span>
+          <button
+            type="button"
+            className="admin-signout"
+            onClick={() => {
+              if (window.confirm("Sign out of HOKADA Admin?")) {
+                setIsAdmin(null);
+                supabase.auth.signOut();
+              }
+            }}
+          >
+            Sign out
+          </button>
+        </span>
       </header>
 
       <main className="admin-main">
