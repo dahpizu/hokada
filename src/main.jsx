@@ -3,6 +3,11 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import "./App.css";
 import PullToRefresh from "./components/PullToRefresh";
+import AppFooter from "./components/AppFooter";
+
+// Every page opens at the top; don't let the browser restore an old
+// scroll position on back, forward or reload.
+if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
 
 const App = lazy(() => import("./App.jsx"));
 const RiderApp = lazy(() => import("./components/Rider/RiderApp.jsx"));
@@ -28,6 +33,7 @@ createRoot(document.getElementById("root")).render(
     <PullToRefresh />
     <Suspense fallback={<main className="app-loading">Loading HOKADA…</main>}>
       <RootApp />
+      <AppFooter />
     </Suspense>
   </StrictMode>
 );

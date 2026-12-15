@@ -3,7 +3,7 @@
   min-height: 100vh;
   background: #f4f5f8;
   color: #141210;
-  padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  padding-bottom: 8px;
 }
 
 .admin-header {

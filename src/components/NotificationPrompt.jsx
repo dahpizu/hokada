@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Bell, BellRing, X } from "lucide-react";
-import { enablePush, pushAvailable, pushState, refreshPush } from "../lib/push";
+import { enablePush, pushAvailable, pushState } from "../lib/push";
 
 const COPY = {
   customer: "Know the moment a rider accepts, arrives or delivers.",
@@ -8,11 +8,13 @@ const COPY = {
   admin: "Get new orders, new riders and money tasks straight away.",
 };
 
-// "Turn on notifications" card. Hides itself once notifications are on,
-// when the phone can't do push, or when the person dismisses it.
+// "Turn on notifications" card. It only appears when this phone hasn't
+// allowed notifications yet. If they are already allowed it never shows and
+// quietly keeps this phone registered for the signed-in account.
 export default function NotificationPrompt({ app, apiRequest, className = "" }) {
   const dismissKey = `hokada-push-dismissed-${app}`;
   const [state, setState] = useState(() => pushState());
+  const [ready, setReady] = useState(false);
   const [available, setAvailable] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -21,17 +23,26 @@ export default function NotificationPrompt({ app, apiRequest, className = "" }) 
 
   useEffect(() => {
     let cancelled = false;
-    pushAvailable().then((ok) => !cancelled && setAvailable(ok));
-    // Already allowed on this phone: make sure the server knows this account.
-    refreshPush(app, apiRequest)
-      .then((ok) => !cancelled && ok && setSubscribed(true))
-      .catch(() => {});
+
+    if (pushState() === "granted") {
+      // Already allowed: never show the card. Register this phone (no prompt
+      // appears once permission is granted) so notifications keep arriving.
+      setSubscribed(true);
+      enablePush(app, apiRequest).catch(() => {});
+      return undefined;
+    }
+
+    pushAvailable().then((ok) => {
+      if (cancelled) return;
+      setAvailable(ok);
+      setReady(true);
+    });
     return () => {
       cancelled = true;
     };
   }, [app, apiRequest]);
 
-  if (!available || subscribed || dismissed || state === "unsupported") return null;
+  if (!ready || !available || subscribed || dismissed || state === "unsupported") return null;
 
   function dismiss() {
     localStorage.setItem(dismissKey, "1");

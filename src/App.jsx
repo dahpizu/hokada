@@ -20,6 +20,7 @@ import { WhatsAppIcon } from "./components/WhatsAppButton";
 import { rememberAccount } from "./lib/recentAccounts";
 import CompleteProfile from "./components/CompleteProfile";
 import NotificationPrompt from "./components/NotificationPrompt";
+import { scrollToTop } from "./lib/scrollToTop";
 import OrdersPage from "./components/Orders/OrdersPage";
 import OrderDetailsPage from "./components/Orders/OrderDetailsPage";
 import ErrandSummary from "./components/Errand/ErrandSummary";
@@ -380,10 +381,6 @@ function App() {
       : "home"
   );
 
-  useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-  }, [page]);
-
   const [customerUser, setCustomerUser] = useState(null);
   // Google/Apple accounts arrive without a phone number; ask once.
   const [needsPhone, setNeedsPhone] = useState(false);
@@ -403,6 +400,12 @@ function App() {
 
   const [currentBooking, setCurrentBooking] = useState(null);
   const [selectedDelivery, setSelectedDelivery] = useState(null);
+
+  // Every page (and every order opened) starts at the top.
+  const selectedDeliveryId = selectedDelivery?.id;
+  useEffect(() => {
+    scrollToTop();
+  }, [page, selectedDeliveryId]);
   const [deliveries, setDeliveries] = useState([]);
   const [serverQuote, setServerQuote] = useState(null);
   const [quoteLoading, setQuoteLoading] = useState(false);

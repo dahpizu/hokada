@@ -8,6 +8,7 @@ import RiderAuth from "./RiderAuth";
 import { ErrandJobDetails, ReceiptCapture } from "./ErrandRiderPanel";
 import RiderMoneyCard from "./RiderMoneyCard";
 import RiderProfilePage from "./RiderProfilePage";
+import { scrollToTop } from "../../lib/scrollToTop";
 import NotificationPrompt from "../NotificationPrompt";
 import {
   Bike,
@@ -75,11 +76,14 @@ export default function RiderApp() {
   function setTab(next) {
     setTabState(next);
     window.history.replaceState(null, "", `#/${next}`);
-    window.scrollTo({ top: 0 });
+    scrollToTop();
   }
 
   useEffect(() => {
-    const onHashChange = () => setTabState(tabFromHash());
+    const onHashChange = () => {
+      setTabState(tabFromHash());
+      scrollToTop();
+    };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);

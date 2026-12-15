@@ -10155,3 +10155,46 @@ body {
 .errand-item-choice {
   flex-basis: 100%;
 }
+
+/* Ownership line at the bottom of every page */
+.app-footer {
+  padding: 18px 16px calc(14px + env(safe-area-inset-bottom));
+  color: #9a958f;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+
+/* Keep it above bars fixed to the bottom of the screen. */
+body:has(.rider-tabs) .app-footer,
+body:has(.admin-tabs) .app-footer {
+  padding-bottom: calc(84px + env(safe-area-inset-bottom));
+}
+
+body:has(.wizard-footer) .app-footer {
+  padding-bottom: calc(110px + env(safe-area-inset-bottom));
+}
+
+/* The footer now makes room for the tab bars. */
+.rider-content.rider-tabbed {
+  padding-bottom: 8px;
+}
+
+/* The app fills the screen above the footer, so the footer sits at the
+   bottom of short pages and after the content of long ones. */
+#root {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+#root > * {
+  flex: 1 0 auto;
+  min-height: 0;
+}
+
+#root > .app-footer {
+  flex: none;
+}

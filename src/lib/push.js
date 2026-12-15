@@ -82,15 +82,3 @@ export async function enablePush(app, apiRequest) {
   });
   return subscription;
 }
-
-// Re-send an existing subscription, e.g. after signing in on this phone.
-export async function refreshPush(app, apiRequest) {
-  if (!(await getPublicKey())) return false;
-  const subscription = await existingSubscription();
-  if (!subscription) return false;
-  await apiRequest("/api/push/subscribe", {
-    method: "POST",
-    body: JSON.stringify({ app, subscription: subscription.toJSON() }),
-  });
-  return true;
-}

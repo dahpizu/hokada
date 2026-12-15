@@ -13,6 +13,7 @@ import {
   Wallet,
 } from "lucide-react";
 import NotificationPrompt from "../NotificationPrompt";
+import { scrollToTop } from "../../lib/scrollToTop";
 import { supabase } from "../../lib/supabase";
 import { customerApiRequest } from "../../lib/customerApi";
 import { describeOrder, formatNaira, orderTime, orderTotal } from "../Orders/orderStatus";
@@ -81,6 +82,7 @@ export default function AdminApp() {
 
   useEffect(() => {
     window.history.replaceState(null, "", `#/${tab}`);
+    scrollToTop();
   }, [tab]);
 
   if (session === undefined || (session && isAdmin === null)) {

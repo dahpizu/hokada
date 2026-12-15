@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { scrollToTop } from "../../lib/scrollToTop";
 import {
   ArrowLeft,
   Check,
@@ -85,7 +86,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying }
 
   // Each step starts at the top of the screen.
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    scrollToTop();
   }, [step]);
 
   const { supermarketId, dropoffCoords, packageSize, deliveryType } = errand;
