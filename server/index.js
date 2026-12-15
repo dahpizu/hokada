@@ -389,6 +389,56 @@ async function getDelivery(deliveryId) {
   return data;
 }
 
+// A payment that lands after its order was cancelled (e.g. a late bank
+// transfer) goes straight back to the payer. Returns true when handled.
+async function refundPaymentForCancelledOrder(reference) {
+  const { data: delivery, error } = await supabase
+    .from("deliveries")
+    .select("id, customer_id, status, paid_at, refund_status, payment_amount_kobo")
+    .eq("payment_reference", reference)
+    .maybeSingle();
+  if (error) throw error;
+  if (!delivery || delivery.status !== "cancelled" || delivery.paid_at || delivery.refund_status) {
+    return false;
+  }
+
+  const payment = await paystackRequest(`/transaction/verify/${encodeURIComponent(reference)}`);
+  if (String(payment.status || "").toLowerCase() !== "success") return false;
+  const amountKobo = Number(payment.amount);
+
+  // Claim the refund once, so repeated webhooks can't refund twice.
+  const { data: claimed, error: claimError } = await supabase
+    .from("deliveries")
+    .update({ refund_status: "pending", refund_amount_kobo: amountKobo })
+    .eq("id", delivery.id)
+    .eq("status", "cancelled")
+    .is("refund_status", null)
+    .is("paid_at", null)
+    .select("id")
+    .maybeSingle();
+  if (claimError) throw claimError;
+  if (!claimed) return true;
+
+  const refundStatus = await settleRefund(delivery.id, reference, amountKobo);
+  push.toCustomer(delivery.customer_id, {
+    title: "Payment returned",
+    body: `You paid ${nairaText(amountKobo / 100)} for an order you had cancelled. ${
+      refundStatus === "refunded" ? "It's being sent back to you." : "HOKADA will refund it shortly."
+    }`,
+    url: customerOrderUrl(delivery.id),
+    tag: `order-${delivery.id}`,
+  });
+  if (refundStatus !== "refunded") {
+    push.toAdmins({
+      title: "Refund failed ⚠️",
+      body: `Late payment ${reference} on a cancelled order could not be refunded automatically.`,
+      url: ADMIN_ORDERS_URL,
+      tag: `payment-${reference}`,
+    });
+  }
+  return true;
+}
+
 // Verify directly with Paystack before recording a payment as paid.
 async function verifyAndRecordPayment(reference) {
   const { data: delivery, error } = await supabase
@@ -655,6 +705,9 @@ app.post(
       const event = JSON.parse(req.body.toString("utf8"));
 
       if (event.event === "charge.success" && event.data?.reference) {
+        if (await refundPaymentForCancelledOrder(event.data.reference)) {
+          return res.sendStatus(200);
+        }
         const result = await verifyAndRecordPayment(event.data.reference);
 
         if (!result.verified) {
@@ -1865,7 +1918,10 @@ async function releaseUnfinishedCheckout(delivery) {
       error: "Paystack says this order was paid, so it can't be cancelled here. Message HOKADA support for a refund.",
     };
   }
-  if (!["missing", "abandoned", "failed"].includes(state)) {
+  // "active" = checkout still open (e.g. a bank-transfer account Paystack keeps
+  // open for a while). The customer may still cancel: if money arrives later
+  // for a cancelled order, the webhook refunds it automatically.
+  if (!["missing", "abandoned", "failed", "active"].includes(state)) {
     return { ok: false, error: "Paystack is still processing this payment. Try again in a few minutes." };
   }
 
