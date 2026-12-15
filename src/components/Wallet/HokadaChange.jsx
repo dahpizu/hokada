@@ -65,8 +65,15 @@ export function HokadaChangeCard() {
           {wallet.transactions.map((entry) => (
             <li key={entry.id}>
               <span>
-                {entry.description}
-                <small>{new Date(entry.created_at).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" })}</small>
+                {describeEntry(entry)}
+                <small>
+                  {new Date(entry.created_at).toLocaleString("en-NG", {
+                    day: "numeric",
+                    month: "short",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                </small>
               </span>
               <strong className={entry.amount_kobo > 0 ? "credit" : "debit"}>
                 {entry.amount_kobo > 0 ? "+" : "−"}
@@ -78,4 +85,13 @@ export function HokadaChangeCard() {
       )}
     </section>
   );
+}
+
+// Plain-words labels, so a payment and its refund read as one story.
+function describeEntry(entry) {
+  const order = entry.delivery_id ? ` #${String(entry.delivery_id).slice(0, 8).toUpperCase()}` : "";
+  if (entry.kind === "payment") return `Used to pay for order${order}`;
+  if (entry.kind === "refund") return `Given back: order${order} was cancelled`;
+  if (entry.kind === "errand_change") return `Change from shopping order${order}`;
+  return entry.description;
 }
