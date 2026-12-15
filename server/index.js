@@ -2441,6 +2441,18 @@ async function buildBasket(rawItems) {
 }
 
 // Customers see supermarket names only; branch locations stay server-side.
+// The order customers see: these first, in this order; the rest A–Z.
+const FEATURED_SUPERMARKETS = ["jendol", "bokku", "shoprite", "justrite", "addide"];
+
+function sortSupermarkets(list) {
+  const rank = (name) => {
+    const key = String(name || "").toLowerCase().replace(/[^a-z]/g, "");
+    const index = FEATURED_SUPERMARKETS.findIndex((featured) => key.startsWith(featured));
+    return index === -1 ? FEATURED_SUPERMARKETS.length : index;
+  };
+  return [...list].sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+}
+
 app.get("/api/supermarkets", requireCustomer, async (_req, res) => {
   try {
     const { data, error } = await supabase
@@ -2452,7 +2464,7 @@ app.get("/api/supermarkets", requireCustomer, async (_req, res) => {
 
     if (error) throw error;
     return res.json({
-      supermarkets: (data || []).map(({ id, name }) => ({ id, name })),
+      supermarkets: sortSupermarkets((data || []).map(({ id, name }) => ({ id, name }))),
     });
   } catch (error) {
     console.error("Could not load supermarkets:", error.message);
