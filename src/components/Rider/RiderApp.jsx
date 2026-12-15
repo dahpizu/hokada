@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { SUPPORT_PHONE_DISPLAY, supportWhatsAppLink } from "../../../shared/support.js";
 import RiderLocationBroadcaster from "../RiderLocationBroadcaster";
 import { riderSupabase as supabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
@@ -687,6 +688,15 @@ export default function RiderApp() {
             {riderProfile?.rating != null ? `★ ${riderProfile.rating}` : "Not rated yet"}
           </div>
         </section>
+
+        <a
+          className="rider-support-link"
+          href={supportWhatsAppLink("Hello HOKADA, I'm a rider and I need help.")}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Need help? WhatsApp HOKADA support on {SUPPORT_PHONE_DISPLAY}
+        </a>
 
         {message && <div className="rider-message">{message}</div>}
 

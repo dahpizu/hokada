@@ -15,6 +15,7 @@ import {
 import { canRefundCancelErrand } from "../shared/cancellation.js";
 import ErrandBookingPage from "./components/Errand/ErrandBookingPage";
 import { HokadaChangeBadge, HokadaChangeCard } from "./components/Wallet/HokadaChange";
+import { SUPPORT_PHONE_DISPLAY, supportWhatsAppLink } from "../shared/support.js";
 import { rememberAccount } from "./lib/recentAccounts";
 import CompleteProfile from "./components/CompleteProfile";
 import OrdersPage from "./components/Orders/OrdersPage";
@@ -2477,16 +2478,21 @@ function ProfilePage({ customerUser, onBack, onLogout }) {
           <ChevronRight size={18} />
         </div>
 
-        <div className="profile-menu-item">
+        <a
+          className="profile-menu-item"
+          href={supportWhatsAppLink("Hello HOKADA, I need help with my account.")}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
           <Search size={20} />
 
           <div>
             <strong>Help & support</strong>
-            <span>Get help with your delivery</span>
+            <span>WhatsApp us on {SUPPORT_PHONE_DISPLAY}</span>
           </div>
 
           <ChevronRight size={18} />
-        </div>
+        </a>
       </section>
 
       <button

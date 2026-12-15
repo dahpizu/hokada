@@ -2910,6 +2910,57 @@ app.get("/api/admin/grocery-items", ...admin, async (_req, res) => {
   }
 });
 
+app.post("/api/admin/grocery-items", ...admin, async (req, res) => {
+  const clean = (value, max) =>
+    typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, max) : "";
+  const name = clean(req.body?.name, 120);
+  const size = clean(req.body?.size, 60);
+  const category = clean(req.body?.category, 60);
+  const price = Number(req.body?.estimatedPrice);
+
+  if (!name || !category) {
+    return res.status(400).json({ error: "Enter the item name and choose a category." });
+  }
+  if (!Number.isInteger(price) || price < MIN_CUSTOM_ITEM_PRICE || price > MAX_CUSTOM_ITEM_PRICE) {
+    return res.status(400).json({
+      error: `Price must be a whole number between ₦${MIN_CUSTOM_ITEM_PRICE} and ₦${MAX_CUSTOM_ITEM_PRICE.toLocaleString("en-NG")}.`,
+    });
+  }
+
+  try {
+    // Put the new item at the end of its category.
+    const { data: last, error: lastError } = await supabase
+      .from("grocery_items")
+      .select("sort_order")
+      .eq("category", category)
+      .order("sort_order", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (lastError) throw lastError;
+
+    const { data, error } = await supabase
+      .from("grocery_items")
+      .insert({
+        name,
+        size,
+        category,
+        estimated_price: price,
+        sort_order: (last?.sort_order ?? 0) + 1,
+      })
+      .select("id, name, size, category, estimated_price, is_active, updated_at")
+      .single();
+
+    if (error?.code === "23505") {
+      return res.status(409).json({ error: `${name}${size ? ` (${size})` : ""} is already on the list. Search for it to change its price.` });
+    }
+    if (error) throw error;
+    res.status(201).json({ item: data });
+  } catch (error) {
+    console.error("Admin grocery create failed:", error.message);
+    res.status(500).json({ error: "Could not add this item." });
+  }
+});
+
 app.patch("/api/admin/grocery-items/:itemId", ...admin, async (req, res) => {
   if (!isUuid(req.params.itemId)) return res.status(400).json({ error: "Invalid item." });
   const update = {};

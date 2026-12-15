@@ -5,6 +5,7 @@ import {
   ClipboardList,
   LayoutDashboard,
   Phone,
+  Plus,
   RefreshCw,
   Search,
   ShoppingBasket,
@@ -554,6 +555,8 @@ function Prices() {
   const [drafts, setDrafts] = useState({});
   const [saving, setSaving] = useState(null);
   const [saveError, setSaveError] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState("");
 
   const items = useMemo(() => data?.items || [], [data]);
   const categories = useMemo(() => [...new Set(items.map((item) => item.category))], [items]);
@@ -591,7 +594,24 @@ function Prices() {
 
   return (
     <section>
-      <SectionHeader title="Grocery prices" loading={loading} onReload={reload} />
+      <SectionHeader title="Grocery prices" loading={loading} onReload={reload}>
+        <button type="button" className="admin-add-button" onClick={() => setAdding((open) => !open)}>
+          {adding ? "Close" : <><Plus size={16} /> Add item</>}
+        </button>
+      </SectionHeader>
+      {adding && (
+        <AddItemForm
+          categories={categories}
+          defaultCategory={category === "all" ? "" : category}
+          onAdded={(item) => {
+            setData((previous) => ({ items: [item, ...(previous?.items || [])] }));
+            setAdded(`${item.name}${item.size ? ` (${item.size})` : ""} added to ${item.category}. Customers can see it now.`);
+            setQuery("");
+            setCategory(item.category);
+            setAdding(false);
+          }}
+        />
+      )}
       <div className="admin-search">
         <Search size={17} />
         <input
@@ -615,7 +635,7 @@ function Prices() {
           </option>
         ))}
       </select>
-      <Notice error={error || saveError} />
+      <Notice error={error || saveError} message={added} />
       <p className="admin-footnote">
         Change a price and tap Save. Hidden items don’t show to customers. Prices apply to new orders
         only.
@@ -672,5 +692,90 @@ function Prices() {
       </div>
       {visible.length > 200 && <p className="admin-footnote">Showing 200 of {visible.length}. Search to narrow down.</p>}
     </section>
+  );
+}
+
+const NEW_CATEGORY = "__new__";
+
+function AddItemForm({ categories, defaultCategory, onAdded }) {
+  const [form, setForm] = useState({ name: "", size: "", category: defaultCategory, newCategory: "", price: "" });
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const update = (field) => (event) => setForm((previous) => ({ ...previous, [field]: event.target.value }));
+
+  async function submit(event) {
+    event.preventDefault();
+    const category = form.category === NEW_CATEGORY ? form.newCategory.trim() : form.category;
+    if (!form.name.trim() || !category) {
+      setError("Enter the item name and choose a category.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const result = await customerApiRequest("/api/admin/grocery-items", {
+        method: "POST",
+        body: JSON.stringify({
+          name: form.name,
+          size: form.size,
+          category,
+          estimatedPrice: Number(form.price),
+        }),
+      });
+      onAdded(result.item);
+    } catch (addError) {
+      setError(addError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="admin-card admin-add-form" onSubmit={submit}>
+      <h2>Add a grocery item</h2>
+      <label>
+        Item name
+        <input value={form.name} onChange={update("name")} placeholder="e.g. Mama Gold Rice" maxLength={120} required />
+      </label>
+      <label>
+        Size <span>(optional)</span>
+        <input value={form.size} onChange={update("size")} placeholder="e.g. 5kg, 1 litre, pack of 6" maxLength={60} />
+      </label>
+      <label>
+        Category
+        <select value={form.category} onChange={update("category")} required>
+          <option value="">Choose a category</option>
+          {categories.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+          <option value={NEW_CATEGORY}>＋ New category…</option>
+        </select>
+      </label>
+      {form.category === NEW_CATEGORY && (
+        <label>
+          New category name
+          <input value={form.newCategory} onChange={update("newCategory")} placeholder="e.g. Baby food" maxLength={60} required />
+        </label>
+      )}
+      <label>
+        Estimated price (₦)
+        <input
+          type="number"
+          inputMode="numeric"
+          min="100"
+          step="50"
+          value={form.price}
+          onChange={update("price")}
+          placeholder="e.g. 9500"
+          required
+        />
+      </label>
+      {error && <p className="admin-notice error">{error}</p>}
+      <button type="submit" className="primary-button full-width" disabled={saving}>
+        {saving ? "Adding…" : "Add item"}
+      </button>
+    </form>
   );
 }

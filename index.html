@@ -18,13 +18,21 @@
       (() => {
         const path = window.location.pathname.replace(/^\/hokada/, "") || "/";
         const params = new URLSearchParams(window.location.search);
-        const isRider = path.startsWith("/rider") || params.get("app") === "rider";
+        const isAdmin = params.get("app") === "admin";
+        const isRider = !isAdmin && (path.startsWith("/rider") || params.get("app") === "rider");
         const manifest = document.createElement("link");
         manifest.rel = "manifest";
-        manifest.href = isRider
-          ? "/hokada/rider.webmanifest"
-          : "/hokada/customer.webmanifest";
+        manifest.href = isAdmin
+          ? "/hokada/admin.webmanifest"
+          : isRider
+            ? "/hokada/rider.webmanifest"
+            : "/hokada/customer.webmanifest";
         document.head.appendChild(manifest);
+        if (isAdmin) {
+          document.querySelector('link[rel="apple-touch-icon"]').href =
+            "/hokada/hokada-admin-icon-180.png";
+          document.title = "HOKADA Admin";
+        }
         if (isRider) {
           document.querySelector('link[rel="apple-touch-icon"]').href =
             "/hokada/hokada-rider-icon-180.png";

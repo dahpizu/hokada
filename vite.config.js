@@ -18,7 +18,11 @@ export default defineConfig({
         "hokada-rider-icon.svg",
         "hokada-rider-icon-180.png",
         "hokada-rider-icon-192.png",
-        "hokada-rider-icon-512.png"
+        "hokada-rider-icon-512.png",
+        "hokada-admin-icon.svg",
+        "hokada-admin-icon-180.png",
+        "hokada-admin-icon-192.png",
+        "hokada-admin-icon-512.png"
       ]
     })
   ]
