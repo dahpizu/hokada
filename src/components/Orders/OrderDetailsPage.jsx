@@ -2,6 +2,7 @@ import { ArrowLeft, CreditCard, MapPin, Package, RefreshCw, ShoppingBasket } fro
 import WhatsAppButton from "../WhatsAppButton";
 import RateRider from "./RateRider";
 import { canPayDeliveryFee, isErrand } from "../../../shared/deliveryState.js";
+import { canCustomerCancel } from "../../../shared/cancellation.js";
 import ErrandSummary from "../Errand/ErrandSummary";
 import WalletPayToggle from "../WalletPayToggle";
 import { walletSplit } from "../../lib/walletSplit";
@@ -23,6 +24,7 @@ export default function OrderDetailsPage({
   paymentCheck,
   onCheckPayment,
   wallet,
+  onCancel,
 }) {
   const errand = isErrand(delivery);
   const info = describeOrder(delivery);
@@ -178,6 +180,17 @@ export default function OrderDetailsPage({
                   ? "Pay with Hokada Change"
                   : `Pay ${formatNaira(walletSplit(wallet, amountDue).cardNaira)} by card`
                 : `Pay ${formatNaira(amountDue)}`}
+          </button>
+        )}
+        {onCancel &&
+          canCustomerCancel({
+            status: delivery.status,
+            payment_status: paymentStatus,
+            delivery_kind: delivery.deliveryKind ?? delivery.delivery_kind,
+            rider_id: delivery.rider_id ?? (delivery.riderName ? "assigned" : null),
+          }) && (
+          <button type="button" className="secondary-button danger full-width" onClick={onCancel}>
+            Cancel order
           </button>
         )}
         {info.group === "active" && (

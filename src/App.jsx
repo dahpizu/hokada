@@ -1196,26 +1196,28 @@ function App() {
     setPage("home");
   }
 
-  async function cancelBooking() {
-    if (!supabase || !customerUser?.id || !currentBooking?.id) {
+  // Cancels the order being tracked, or `target` (from the order details page).
+  async function cancelBooking(target) {
+    const order = target?.id ? target : currentBooking;
+    if (!supabase || !customerUser?.id || !order?.id) {
       alert("Unable to cancel this delivery. Please try again.");
       return;
     }
 
-    const refundCancel = canRefundCancelErrand(
-      currentBooking.delivery || currentBooking
-    );
+    const orderData = order.delivery || order;
+    const refundCancel = canRefundCancelErrand(orderData);
+    const usedChange = Number(orderData.wallet_paid_kobo ?? orderData.walletPaidKobo ?? 0) > 0;
     const confirmed = window.confirm(
       refundCancel
-        ? "Cancel this errand? Your full payment will be refunded to your original payment method."
-        : "Are you sure you want to cancel this delivery? This is only allowed while payment is unpaid."
+        ? "Cancel this errand? Your payment will be refunded (card payments to your card, Hokada Change to your wallet)."
+        : `Cancel this order? Nothing will be charged.${usedChange ? " The Hokada Change you used goes back to your wallet." : ""}`
     );
 
     if (!confirmed) return;
 
     try {
       const { delivery, refundStatus } = await paymentApiRequest(
-        `/api/deliveries/${encodeURIComponent(currentBooking.id)}/cancel`,
+        `/api/deliveries/${encodeURIComponent(order.id)}/cancel`,
         { method: "POST", body: "{}" }
       );
 
@@ -1239,7 +1241,8 @@ function App() {
       setAssignedRider(null);
       setIsMatching(false);
       setIsPaying(false);
-      setPage("home");
+      refreshWallet();
+      setPage(target?.id ? "deliveries" : "home");
     } catch (error) {
       console.error("Could not cancel delivery:", error);
       alert(`Could not cancel delivery: ${error.message}`);
@@ -1452,6 +1455,7 @@ function App() {
             onPay={() => payForDelivery(selectedDelivery.id)}
             isPaying={isPaying}
             wallet={walletPay}
+            onCancel={() => cancelBooking(selectedDelivery)}
             onTrack={() => {
               setCurrentBooking(selectedDelivery);
               setPage("tracking");

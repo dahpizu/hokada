@@ -659,6 +659,12 @@ app.post(
 
         if (!result.verified) {
           console.error("Payment webhook not matched:", result.message);
+          push.toAdmins({
+            title: "Payment needs checking ⚠️",
+            body: `Paystack payment ${event.data.reference} could not be matched to an open order. It may need a refund.`,
+            url: ADMIN_ORDERS_URL,
+            tag: `payment-${event.data.reference}`,
+          });
           return res.sendStatus(400);
         }
       }
@@ -1838,6 +1844,44 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
   }
 });
 
+// A card checkout the customer opened and then closed. Ask Paystack first:
+// only if it was never paid is the order put back to unpaid (keeping the
+// reference, so a very late payment can still be traced by admins).
+async function releaseUnfinishedCheckout(delivery) {
+  if (
+    delivery.payment_status !== "pending" ||
+    delivery.payment_provider !== "paystack" ||
+    !delivery.payment_reference ||
+    delivery.paid_at
+  ) {
+    return { ok: false, error: "This order's payment needs checking before it can be cancelled." };
+  }
+
+  const state = await inspectPaystackReference(delivery.payment_reference);
+  if (state === "success") {
+    await verifyAndRecordPayment(delivery.payment_reference).catch(() => null);
+    return {
+      ok: false,
+      error: "Paystack says this order was paid, so it can't be cancelled here. Message HOKADA support for a refund.",
+    };
+  }
+  if (!["missing", "abandoned", "failed"].includes(state)) {
+    return { ok: false, error: "Paystack is still processing this payment. Try again in a few minutes." };
+  }
+
+  const { data, error } = await supabase
+    .from("deliveries")
+    .update({ payment_status: "unpaid", updated_at: new Date().toISOString() })
+    .eq("id", delivery.id)
+    .eq("payment_status", "pending")
+    .eq("payment_reference", delivery.payment_reference)
+    .is("paid_at", null)
+    .select("id")
+    .maybeSingle();
+  if (error) throw error;
+  return data ? { ok: true } : { ok: false, error: "The payment changed while being checked. Refresh and try again." };
+}
+
 app.post("/api/deliveries/:deliveryId/cancel", requireCustomer, async (req, res) => {
   if (!supabase) {
     return res.status(500).json({ error: "Delivery service configuration is incomplete." });
@@ -1850,6 +1894,14 @@ app.post("/api/deliveries/:deliveryId/cancel", requireCustomer, async (req, res)
     const existing = await getDelivery(req.params.deliveryId);
     if (existing?.customer_id === req.customer.id && canRefundCancelErrand(existing)) {
       return cancelPrepaidErrand(existing, res);
+    }
+    if (
+      existing?.customer_id === req.customer.id &&
+      existing.payment_status === "pending" &&
+      CUSTOMER_CANCELLABLE_STATUSES.includes(existing.status)
+    ) {
+      const released = await releaseUnfinishedCheckout(existing);
+      if (!released.ok) return res.status(409).json({ error: released.error });
     }
 
     const { data, error } = await supabase
@@ -3336,6 +3388,10 @@ app.post("/api/admin/deliveries/:deliveryId/cancel", ...admin, async (req, res) 
     const existing = await getDelivery(req.params.deliveryId);
     if (!existing) return res.status(404).json({ error: "Delivery not found." });
     if (canRefundCancelErrand(existing)) return cancelPrepaidErrand(existing, res);
+    if (existing.payment_status === "pending" && CUSTOMER_CANCELLABLE_STATUSES.includes(existing.status)) {
+      const released = await releaseUnfinishedCheckout(existing);
+      if (!released.ok) return res.status(409).json({ error: released.error });
+    }
 
     const { data, error } = await supabase
       .from("deliveries")

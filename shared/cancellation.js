@@ -1,5 +1,5 @@
-// Customers may cancel an unpaid delivery only before the package is
-// collected. This mirrors the enforce_delivery_status_transitions DB trigger.
+// Customers may cancel an unpaid delivery (or one whose card checkout was
+// abandoned) only before the package is collected. This mirrors the enforce_delivery_status_transitions DB trigger.
 export const CUSTOMER_CANCELLABLE_STATUSES = Object.freeze([
   "awaiting_payment",
   "searching",
@@ -28,6 +28,8 @@ export function canCustomerCancel(delivery) {
   if (canRefundCancelErrand(delivery)) return true;
   return (
     CUSTOMER_CANCELLABLE_STATUSES.includes(delivery?.status) &&
-    paymentStatusOf(delivery) === "unpaid"
+    // "pending" = a card checkout was opened; the server checks with
+    // Paystack that it was never paid before cancelling.
+    ["unpaid", "pending"].includes(paymentStatusOf(delivery))
   );
 }

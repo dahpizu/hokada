@@ -14,7 +14,11 @@ test("deliveries cannot be cancelled once the package is collected", () => {
   }
 });
 
-test("paid or pending-payment deliveries cannot be cancelled", () => {
+test("paid deliveries cannot be cancelled", () => {
   assert.equal(canCustomerCancel({ status: "searching", payment_status: "paid" }), false);
-  assert.equal(canCustomerCancel({ status: "searching", payment_status: "pending" }), false);
+});
+
+test("an abandoned card checkout can be cancelled (the server checks Paystack first)", () => {
+  assert.equal(canCustomerCancel({ status: "awaiting_payment", payment_status: "pending" }), true);
+  assert.equal(canCustomerCancel({ status: "collected", payment_status: "pending" }), false);
 });
