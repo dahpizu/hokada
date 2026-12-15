@@ -620,3 +620,47 @@
   color: #4b5563;
   font-size: 13px;
 }
+
+/* Rider ID check */
+.admin-kyc {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed #e4e0db;
+}
+
+.admin-kyc-photos {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.admin-kyc-photos a {
+  display: grid;
+  gap: 4px;
+  color: inherit;
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.admin-kyc-photos img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #f4f3f2;
+}
+
+.admin-kyc-tip {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.admin-card > .kyc-status { margin-top: 8px; }

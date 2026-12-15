@@ -503,10 +503,136 @@ const RIDER_GROUPS = [
   { id: "rejected", label: "Rejected" },
 ];
 
+const KYC_LABELS = {
+  incomplete: "ID not sent",
+  submitted: "ID to check",
+  verified: "ID verified",
+  rejected: "ID sent back",
+};
+
+function KycRow({ label, children }) {
+  if (!children) return null;
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function CallLink({ phone }) {
+  if (!phone) return null;
+  return (
+    <a href={`tel:${phone}`} className="admin-call">
+      <Phone size={13} /> {phone}
+    </a>
+  );
+}
+
+function KycReview({ rider, onDone }) {
+  const [kyc, setKyc] = useState(null);
+  const [loadError, setLoadError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    customerApiRequest(`/api/admin/riders/${rider.id}/kyc`)
+      .then((result) => active && setKyc(result.kyc || false))
+      .catch((error) => active && setLoadError(error.message));
+    return () => {
+      active = false;
+    };
+  }, [rider.id]);
+
+  async function decide(decision) {
+    let note = null;
+    if (decision === "rejected") {
+      note = window.prompt("What should the rider fix? (They will see this.)", "Your ID photo is not clear. Please retake it.");
+      if (!note?.trim()) return;
+    } else if (!window.confirm(`Verify ${kyc.legalName} and approve them as a rider?`)) {
+      return;
+    }
+    setSaving(true);
+    setLoadError("");
+    try {
+      await customerApiRequest(`/api/admin/riders/${rider.id}/kyc`, {
+        method: "POST",
+        body: JSON.stringify({ decision, note }),
+      });
+      onDone();
+    } catch (error) {
+      setLoadError(error.message);
+      setSaving(false);
+    }
+  }
+
+  if (loadError && !kyc) return <Notice error={loadError} />;
+  if (kyc === null) return <p className="admin-empty">Loading verification…</p>;
+  if (kyc === false) return <p className="admin-empty">This rider hasn't sent their ID yet.</p>;
+
+  const photoLabels = { selfie: "Selfie", id_front: "ID", vehicle: "Vehicle" };
+  return (
+    <div className="admin-kyc">
+      <div className="admin-kyc-photos">
+        {Object.entries(photoLabels).map(([kind, label]) =>
+          kyc.photos?.[kind] ? (
+            <a key={kind} href={kyc.photos[kind]} target="_blank" rel="noreferrer">
+              <img src={kyc.photos[kind]} alt={label} />
+              <span>{label}</span>
+            </a>
+          ) : null
+        )}
+      </div>
+      <p className="admin-kyc-tip">
+        Check: the selfie matches the ID photo, the name matches, the NIN is on the ID. Then call the guarantor.
+      </p>
+      <dl className="admin-facts">
+        <KycRow label="Legal name">{kyc.legalName}</KycRow>
+        <KycRow label="Date of birth">{kyc.dateOfBirth}</KycRow>
+        <KycRow label="NIN">{kyc.nin}</KycRow>
+        <KycRow label="ID type">{kyc.idType}</KycRow>
+        <KycRow label="Licence no.">{kyc.licenceNumber}</KycRow>
+        <KycRow label="Phone"><CallLink phone={kyc.phone} /></KycRow>
+        <KycRow label="Home">{kyc.homeAddress}</KycRow>
+        <KycRow label="Guarantor">
+          {kyc.guarantorName && (
+            <>
+              {kyc.guarantorName} ({kyc.guarantorRelationship}) <CallLink phone={kyc.guarantorPhone} />
+              <br />
+              {kyc.guarantorAddress}
+            </>
+          )}
+        </KycRow>
+        <KycRow label="Emergency">
+          {kyc.emergencyName && (
+            <>
+              {kyc.emergencyName} <CallLink phone={kyc.emergencyPhone} />
+            </>
+          )}
+        </KycRow>
+        <KycRow label="Sent">{whenLabel(kyc.submittedAt)}</KycRow>
+        <KycRow label="Last note">{kyc.reviewNote}</KycRow>
+      </dl>
+      <Notice error={loadError} />
+      <div className="admin-actions">
+        {kyc.status !== "verified" && (
+          <button type="button" className="primary-button" disabled={saving} onClick={() => decide("verified")}>
+            Verify &amp; approve
+          </button>
+        )}
+        <button type="button" className="secondary-button danger" disabled={saving} onClick={() => decide("rejected")}>
+          Send back
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Riders() {
   const { data, setData, error, loading, reload } = useAdminData("/api/admin/riders");
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState("");
+  const [reviewing, setReviewing] = useState(null);
 
   async function setApproval(rider, status) {
     if (status === "rejected" && !window.confirm(`Reject ${rider.full_name || "this rider"}? They will go offline.`)) {
@@ -559,6 +685,9 @@ function Riders() {
                         {vehicle?.emoji} {vehicle?.label || rider.vehicle_type}
                       </span>
                     </div>
+                    <span className={`kyc-status ${rider.kyc_status}`}>
+                      {KYC_LABELS[rider.kyc_status] || rider.kyc_status}
+                    </span>
                     <dl className="admin-facts">
                       <div>
                         <dt>Phone</dt>
@@ -594,8 +723,26 @@ function Riders() {
                         <dd>{whenLabel(rider.created_at)}</dd>
                       </div>
                     </dl>
+                    {reviewing === rider.id && (
+                      <KycReview
+                        rider={rider}
+                        onDone={() => {
+                          setReviewing(null);
+                          reload();
+                        }}
+                      />
+                    )}
                     <div className="admin-actions">
-                      {rider.approval_status !== "approved" && (
+                      {rider.kyc_status !== "incomplete" && (
+                        <button
+                          type="button"
+                          className={rider.kyc_status === "submitted" ? "primary-button" : "secondary-button"}
+                          onClick={() => setReviewing(reviewing === rider.id ? null : rider.id)}
+                        >
+                          {reviewing === rider.id ? "Hide ID" : rider.kyc_status === "submitted" ? "Check ID" : "View ID"}
+                        </button>
+                      )}
+                      {rider.approval_status !== "approved" && rider.kyc_status === "verified" && (
                         <button
                           type="button"
                           className="primary-button"

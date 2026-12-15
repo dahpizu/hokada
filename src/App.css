@@ -10660,3 +10660,213 @@ body:has(.customer-tabs) .app-footer {
   font-size: 12px;
   font-weight: 700;
 }
+
+/* Rider identity verification */
+.kyc-form {
+  display: grid;
+  gap: 14px;
+}
+
+.kyc-loading {
+  color: #807b75;
+  font-weight: 700;
+}
+
+.kyc-back {
+  margin-bottom: 12px;
+  padding: 0 16px;
+  min-height: 40px;
+}
+
+.kyc-intro {
+  display: flex;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px;
+  background: #1d3564;
+  color: #fff;
+}
+
+.kyc-intro div {
+  display: grid;
+  gap: 4px;
+}
+
+.kyc-intro strong {
+  font-size: 18px;
+}
+
+.kyc-intro span {
+  font-size: 13px;
+  line-height: 1.45;
+  opacity: 0.88;
+}
+
+.kyc-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #ece9e5;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.kyc-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+}
+
+.kyc-card label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #3d3934;
+}
+
+.kyc-card label span {
+  font-weight: 600;
+  color: #8a857f;
+}
+
+.kyc-card input,
+.kyc-card select {
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid #ddd9d4;
+  border-radius: 12px;
+  background: #fbfaf9;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: #141210;
+}
+
+.kyc-hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #736f69;
+}
+
+.kyc-photos {
+  display: grid;
+  gap: 10px;
+}
+
+.kyc-card label.kyc-photo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1.5px dashed #cfcac4;
+  border-radius: 14px;
+  background: #fbfaf9;
+  cursor: pointer;
+}
+
+.kyc-photo > svg,
+.kyc-photo img {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.kyc-photo > svg {
+  padding: 16px;
+  background: #fff1e6;
+  color: #c2410c;
+}
+
+.kyc-card label.kyc-photo span {
+  display: grid;
+  gap: 2px;
+  font-size: 12.5px;
+}
+
+.kyc-photo strong {
+  font-size: 14px;
+  color: #141210;
+}
+
+.kyc-card label.kyc-photo.done {
+  border-style: solid;
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+
+.kyc-consent {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #3d3934;
+}
+
+.kyc-consent input {
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  flex: 0 0 auto;
+}
+
+.kyc-rejected,
+.kyc-error {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.kyc-submit {
+  width: 100%;
+  font-size: 15px;
+}
+
+.kyc-state {
+  justify-items: center;
+  text-align: center;
+  padding: 26px 18px;
+}
+
+.kyc-state span {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #736f69;
+}
+
+.kyc-state.waiting > svg {
+  color: #c2410c;
+}
+
+.kyc-state.verified > svg {
+  color: #16a34a;
+}
+
+.kyc-state .rider-secondary-button {
+  padding: 0 18px;
+}
+
+.kyc-status {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: #f4f3f2;
+  color: #736f69;
+}
+
+.kyc-status.submitted { background: #fff7ed; color: #c2410c; }
+.kyc-status.verified { background: #dcfce7; color: #166534; }
+.kyc-status.rejected { background: #fef2f2; color: #991b1b; }
+.kyc-intro > svg { flex: 0 0 26px; }

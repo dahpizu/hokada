@@ -10,6 +10,7 @@ import { isChatAvailableStatus } from "../shared/deliveryState.js";
 import { computeRiderBalance } from "../shared/riderMoney.js";
 import { CUSTOMER_CHOICES, itemsLeftToCheck, lineLabel, markLine } from "../shared/errandItems.js";
 import { canRateDelivery, parseRating } from "../shared/ratings.js";
+import { ID_TYPES, KYC_DOCUMENTS, maskNin, normalizeNigerianPhone, parseKyc } from "../shared/riderKyc.js";
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
 import {
   CUSTOMER_CANCELLABLE_STATUSES,
@@ -216,7 +217,7 @@ async function requireCustomer(req, res, next) {
 }
 
 const RIDER_PROFILE_COLUMNS =
-  "id, full_name, approval_status, is_online, rating, rating_count, vehicle_type, phone, bike_model, plate_number, total_deliveries, created_at";
+  "id, full_name, approval_status, is_online, rating, rating_count, vehicle_type, phone, bike_model, plate_number, total_deliveries, created_at, identity_verified";
 
 async function requireRider(req, res, next) {
   const authorization = req.headers.authorization || "";
@@ -846,6 +847,8 @@ function deliveryDistanceKm(delivery) {
 }
 
 function riderCanTake(riderProfile, delivery) {
+  // Shopping means holding the customer's money: verified riders only.
+  if (delivery.delivery_kind === "errand" && !riderProfile.identity_verified) return false;
   return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
 }
 
@@ -1024,13 +1027,6 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
   }
 });
 
-// Nigerian mobile number → 0XXXXXXXXXX, or null if it isn't one.
-function normalizeNigerianPhone(value) {
-  const digits = String(value || "").replace(/[\s()-]/g, "").replace(/^\+/, "");
-  if (/^234[789][01]\d{8}$/.test(digits)) return `0${digits.slice(3)}`;
-  if (/^0[789][01]\d{8}$/.test(digits)) return digits;
-  return null;
-}
 
 // Riders keep their own name, phone and bike details up to date. The
 // vehicle type is not editable here because it decides which jobs they get.
@@ -1261,11 +1257,14 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
 
     const { data: offered, error: offeredError } = await supabase
       .from("deliveries")
-      .select("id, package_type, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng")
+      .select("id, delivery_kind, package_type, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng")
       .eq("id", req.params.deliveryId)
       .maybeSingle();
     if (offeredError) throw offeredError;
     if (!offered) return res.status(404).json({ error: "This delivery no longer exists." });
+    if (offered.delivery_kind === "errand" && !req.riderProfile.identity_verified) {
+      return res.status(403).json({ error: "Shopping jobs are only for riders with a verified identity." });
+    }
     if (!riderCanTake(req.riderProfile, offered)) {
       const vehicle = VEHICLE_TYPES[req.riderProfile.vehicle_type] || VEHICLE_TYPES[DEFAULT_VEHICLE_TYPE];
       return res.status(409).json({
@@ -3141,10 +3140,21 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
   try {
     const { data, error } = await supabase
       .from("rider_profiles")
-      .select("id, full_name, phone, bike_model, plate_number, vehicle_type, approval_status, is_online, rating, rating_count, total_deliveries, total_earnings, created_at")
+      .select("id, full_name, phone, bike_model, plate_number, vehicle_type, approval_status, is_online, rating, rating_count, total_deliveries, total_earnings, created_at, identity_verified")
       .order("created_at", { ascending: false });
     if (error) throw error;
-    res.json({ riders: data || [] });
+    const { data: kycRows, error: kycError } = await supabase
+      .from("rider_kyc")
+      .select("rider_id, status, submitted_at");
+    if (kycError) throw kycError;
+    const kycById = new Map((kycRows || []).map((row) => [row.rider_id, row]));
+    res.json({
+      riders: (data || []).map((rider) => ({
+        ...rider,
+        kyc_status: kycById.get(rider.id)?.status || "incomplete",
+        kyc_submitted_at: kycById.get(rider.id)?.submitted_at || null,
+      })),
+    });
   } catch (error) {
     console.error("Admin riders failed:", error.message);
     res.status(500).json({ error: "Could not load riders." });
@@ -3157,6 +3167,19 @@ app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
     return res.status(400).json({ error: "Choose approve or reject." });
   }
   try {
+    if (status === "approved") {
+      const { data: kyc, error: kycError } = await supabase
+        .from("rider_kyc")
+        .select("status")
+        .eq("rider_id", req.params.riderId)
+        .maybeSingle();
+      if (kycError) throw kycError;
+      if (kyc?.status !== "verified") {
+        return res.status(409).json({
+          error: "Check and verify this rider's ID, photo and guarantor first (View verification).",
+        });
+      }
+    }
     const update = { approval_status: status, updated_at: new Date().toISOString() };
     if (status !== "approved") update.is_online = false;
     const { data, error } = await supabase
@@ -3810,6 +3833,256 @@ app.get("/api/rider/ratings", requireRider, async (req, res) => {
   } catch (error) {
     console.error("Could not load rider ratings:", error.message);
     res.status(500).json({ error: "Could not load your reviews." });
+  }
+});
+
+/*
+ * =========================================================
+ * RIDER VERIFICATION (KYC)
+ * =========================================================
+ * Riders send a selfie, an ID photo with their NIN, a vehicle photo, a
+ * guarantor and an emergency contact. HOKADA checks them by hand (and calls
+ * the guarantor) before approval. Only admins ever see these details.
+ */
+const RIDER_DOCUMENTS_BUCKET = "rider-documents";
+const KYC_PATH_PATTERN = /^[0-9a-f-]{36}\/(selfie|id_front|vehicle)-[0-9a-f-]{36}\.(jpg|png|webp)$/i;
+const KYC_EDITABLE = ["incomplete", "rejected", "submitted"];
+
+async function loadKyc(riderId) {
+  const { data, error } = await supabase.from("rider_kyc").select("*").eq("rider_id", riderId).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+app.get("/api/rider/kyc", requireRider, async (req, res) => {
+  try {
+    const kyc = await loadKyc(req.rider.id);
+    res.json({
+      status: kyc?.status || "incomplete",
+      reviewNote: kyc?.review_note || null,
+      submittedAt: kyc?.submitted_at || null,
+      details: kyc
+        ? {
+            legalName: kyc.legal_name,
+            dateOfBirth: kyc.date_of_birth,
+            phone: kyc.phone,
+            homeAddress: kyc.home_address,
+            ninMasked: maskNin(kyc.nin),
+            idType: kyc.id_type,
+            licenceNumber: kyc.licence_number,
+            guarantorName: kyc.guarantor_name,
+            guarantorPhone: kyc.guarantor_phone,
+            guarantorRelationship: kyc.guarantor_relationship,
+            guarantorAddress: kyc.guarantor_address,
+            emergencyName: kyc.emergency_name,
+            emergencyPhone: kyc.emergency_phone,
+            plateNumber: req.riderProfile?.plate_number || "",
+          }
+        : null,
+      documents: {
+        selfie: Boolean(kyc?.selfie_path),
+        id_front: Boolean(kyc?.id_front_path),
+        vehicle: Boolean(kyc?.vehicle_path),
+      },
+    });
+  } catch (error) {
+    console.error("Could not load rider verification:", error.message);
+    res.status(500).json({ error: "Could not load your verification." });
+  }
+});
+
+app.post("/api/rider/kyc/upload", chatLimiter, requireRider, async (req, res) => {
+  const kind = req.body?.kind;
+  const extensions = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+  const extension = extensions[req.body?.contentType];
+  if (!KYC_DOCUMENTS.includes(kind) || !extension) {
+    return res.status(400).json({ error: "Upload a JPEG, PNG or WebP photo." });
+  }
+  try {
+    const kyc = await loadKyc(req.rider.id);
+    if (kyc && !KYC_EDITABLE.includes(kyc.status)) {
+      return res.status(409).json({ error: "Your identity is already verified. Message support to change it." });
+    }
+    const path = `${req.rider.id}/${kind}-${crypto.randomUUID()}.${extension}`;
+    const { data, error } = await supabase.storage.from(RIDER_DOCUMENTS_BUCKET).createSignedUploadUrl(path);
+    if (error) throw error;
+    res.json({ path: data.path, token: data.token });
+  } catch (error) {
+    console.error("Could not prepare verification upload:", error.message);
+    res.status(500).json({ error: "Could not prepare the photo upload." });
+  }
+});
+
+app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
+  const parsed = parseKyc(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  const details = parsed.value;
+
+  try {
+    const existing = await loadKyc(req.rider.id);
+    if (existing && !KYC_EDITABLE.includes(existing.status)) {
+      return res.status(409).json({ error: "Your identity is already verified. Message support to change it." });
+    }
+
+    // New photos must be this rider's own uploads; otherwise keep the old ones.
+    const paths = {};
+    for (const kind of KYC_DOCUMENTS) {
+      const sent = req.body?.photos?.[kind];
+      if (sent) {
+        if (typeof sent !== "string" || !KYC_PATH_PATTERN.test(sent) || !sent.startsWith(`${req.rider.id}/${kind}-`)) {
+          return res.status(400).json({ error: "One of the photos is invalid. Take it again." });
+        }
+        const [folder, fileName] = sent.split("/");
+        const { data: files, error: listError } = await supabase.storage
+          .from(RIDER_DOCUMENTS_BUCKET)
+          .list(folder, { search: fileName });
+        if (listError) throw listError;
+        if (!files?.some((file) => file.name === fileName)) {
+          return res.status(400).json({ error: "A photo didn't finish uploading. Take it again." });
+        }
+        paths[kind] = sent;
+      } else {
+        paths[kind] = existing?.[`${kind}_path`] || null;
+      }
+    }
+    const missing = { selfie: "a selfie", id_front: "a photo of your ID", vehicle: "a photo of your vehicle" };
+    for (const kind of KYC_DOCUMENTS) {
+      if (!paths[kind]) return res.status(400).json({ error: `Add ${missing[kind]}.` });
+    }
+
+    const now = new Date().toISOString();
+    const { error } = await supabase.from("rider_kyc").upsert({
+      rider_id: req.rider.id,
+      status: "submitted",
+      legal_name: details.legalName,
+      date_of_birth: details.dateOfBirth,
+      phone: details.phone,
+      home_address: details.homeAddress,
+      nin: details.nin,
+      id_type: details.idType,
+      licence_number: details.licenceNumber,
+      selfie_path: paths.selfie,
+      id_front_path: paths.id_front,
+      vehicle_path: paths.vehicle,
+      guarantor_name: details.guarantorName,
+      guarantor_phone: details.guarantorPhone,
+      guarantor_relationship: details.guarantorRelationship,
+      guarantor_address: details.guarantorAddress,
+      emergency_name: details.emergencyName,
+      emergency_phone: details.emergencyPhone,
+      review_note: null,
+      submitted_at: now,
+      updated_at: now,
+    });
+    if (error?.code === "23505") {
+      return res.status(409).json({ error: "This NIN is already registered to another rider account." });
+    }
+    if (error) throw error;
+
+    await supabase
+      .from("rider_profiles")
+      .update({
+        phone: details.phone,
+        ...(details.plateNumber ? { plate_number: details.plateNumber } : {}),
+        updated_at: now,
+      })
+      .eq("id", req.rider.id);
+
+    push.toAdmins({
+      title: "Rider verification to review 🪪",
+      body: `${details.legalName} sent their ID, selfie and guarantor. Check and approve.`,
+      url: ADMIN_RIDERS_URL,
+      tag: `kyc-${req.rider.id}`,
+    });
+    res.json({ status: "submitted" });
+  } catch (error) {
+    console.error("Could not save rider verification:", error.message);
+    res.status(500).json({ error: "Could not send your verification." });
+  }
+});
+
+app.get("/api/admin/riders/:riderId/kyc", ...admin, async (req, res) => {
+  if (!isUuid(req.params.riderId)) return res.status(400).json({ error: "Invalid rider." });
+  try {
+    const kyc = await loadKyc(req.params.riderId);
+    if (!kyc) return res.json({ kyc: null });
+
+    const photos = {};
+    for (const kind of KYC_DOCUMENTS) {
+      const path = kyc[`${kind}_path`];
+      if (!path) continue;
+      const { data, error } = await supabase.storage.from(RIDER_DOCUMENTS_BUCKET).createSignedUrl(path, 600);
+      if (!error) photos[kind] = data.signedUrl;
+    }
+
+    res.json({
+      kyc: {
+        status: kyc.status,
+        legalName: kyc.legal_name,
+        dateOfBirth: kyc.date_of_birth,
+        phone: kyc.phone,
+        homeAddress: kyc.home_address,
+        nin: kyc.nin,
+        idType: ID_TYPES[kyc.id_type] || kyc.id_type,
+        licenceNumber: kyc.licence_number,
+        guarantorName: kyc.guarantor_name,
+        guarantorPhone: kyc.guarantor_phone,
+        guarantorRelationship: kyc.guarantor_relationship,
+        guarantorAddress: kyc.guarantor_address,
+        emergencyName: kyc.emergency_name,
+        emergencyPhone: kyc.emergency_phone,
+        reviewNote: kyc.review_note,
+        submittedAt: kyc.submitted_at,
+        reviewedAt: kyc.reviewed_at,
+        photos,
+      },
+    });
+  } catch (error) {
+    console.error("Could not load rider verification for admin:", error.message);
+    res.status(500).json({ error: "Could not load this rider's verification." });
+  }
+});
+
+// Verify (and approve) or send back with a note saying what to fix.
+app.post("/api/admin/riders/:riderId/kyc", ...admin, async (req, res) => {
+  const decision = req.body?.decision;
+  const note = cleanText(req.body?.note, 300) || null;
+  if (!isUuid(req.params.riderId) || !["verified", "rejected"].includes(decision)) {
+    return res.status(400).json({ error: "Choose verify or send back." });
+  }
+  if (decision === "rejected" && !note) {
+    return res.status(400).json({ error: "Tell the rider what to fix." });
+  }
+
+  try {
+    const now = new Date().toISOString();
+    const { data, error } = await supabase
+      .from("rider_kyc")
+      .update({ status: decision, review_note: note, reviewed_at: now, reviewed_by: req.customer.id, updated_at: now })
+      .eq("rider_id", req.params.riderId)
+      .in("status", ["submitted", "verified", "rejected"])
+      .select("rider_id, status")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(409).json({ error: "This rider hasn't sent their verification yet." });
+
+    const profileUpdate =
+      decision === "verified"
+        ? { identity_verified: true, approval_status: "approved", updated_at: now }
+        : { identity_verified: false, approval_status: "pending", is_online: false, updated_at: now };
+    const { error: profileError } = await supabase
+      .from("rider_profiles")
+      .update(profileUpdate)
+      .eq("id", req.params.riderId);
+    if (profileError) throw profileError;
+
+    push.toRiders([req.params.riderId], decision === "verified"
+      ? { title: "You're verified and approved ✅", body: "Welcome to HOKADA! Go online to start getting jobs.", url: RIDER_APP_URL, tag: "approval" }
+      : { title: "Please update your verification", body: note, url: RIDER_APP_URL, tag: "approval" });
+    res.json({ status: decision });
+  } catch (error) {
+    console.error("Could not review rider verification:", error.message);
+    res.status(500).json({ error: "Could not save the review." });
   }
 });
 

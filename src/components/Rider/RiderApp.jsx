@@ -8,6 +8,7 @@ import RiderAuth from "./RiderAuth";
 import { ErrandJobDetails, ReceiptCapture } from "./ErrandRiderPanel";
 import RiderMoneyCard from "./RiderMoneyCard";
 import RiderProfilePage from "./RiderProfilePage";
+import RiderVerification from "./RiderVerification";
 import { scrollToTop } from "../../lib/scrollToTop";
 import NotificationPrompt from "../NotificationPrompt";
 import {
@@ -72,6 +73,7 @@ export default function RiderApp() {
   const [actionLoading, setActionLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [tab, setTabState] = useState(tabFromHash);
+  const [showVerification, setShowVerification] = useState(false);
 
   function setTab(next) {
     setTabState(next);
@@ -122,7 +124,7 @@ export default function RiderApp() {
       setIsOnline(approved && Boolean(data?.is_online));
 
       if (!approved) {
-        setMessage("Your rider account is awaiting approval.");
+        setMessage("");
       }
 
       return data;
@@ -694,8 +696,35 @@ export default function RiderApp() {
       </button>
 
       <main className="rider-content rider-tabbed">
-        {tab === "jobs" && (
+        {tab === "jobs" && riderProfile && (riderProfile.approval_status !== "approved" || showVerification) && (
           <>
+            {riderProfile.approval_status === "approved" && (
+              <button type="button" className="rider-secondary-button kyc-back" onClick={() => setShowVerification(false)}>
+                ← Back to jobs
+              </button>
+            )}
+            {riderProfile.approval_status === "rejected" ? (
+              <div className="rider-empty-card">
+                <XCircle size={28} />
+                <strong>Your rider account was not approved</strong>
+                <span>Please contact HOKADA support.</span>
+              </div>
+            ) : (
+              <RiderVerification
+                vehicleType={riderProfile.vehicle_type}
+                onSubmitted={() => loadRiderProfile(session.user.id)}
+              />
+            )}
+          </>
+        )}
+
+        {tab === "jobs" && !(riderProfile && (riderProfile.approval_status !== "approved" || showVerification)) && (
+          <>
+        {riderProfile?.approval_status === "approved" && !riderProfile.identity_verified && (
+          <button type="button" className="rider-profile-alert kyc-banner" onClick={() => setShowVerification(true)}>
+            Verify your identity to get shopping jobs →
+          </button>
+        )}
         {riderProfile && !riderProfile.phone && (
           <button type="button" className="rider-profile-alert" onClick={() => setTab("profile")}>
             Add your phone number in Profile so customers and HOKADA can reach you →

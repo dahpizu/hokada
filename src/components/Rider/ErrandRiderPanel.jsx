@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { compressPhoto } from "../../lib/compressPhoto";
 import { Camera, Receipt, ShoppingBasket } from "lucide-react";
 import { riderSupabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
@@ -6,30 +7,11 @@ import ErrandItemList from "../Errand/ErrandItemList";
 import { itemsLeftToCheck } from "../../../shared/errandItems.js";
 
 const RECEIPT_BUCKET = "errand-receipts";
-const MAX_RECEIPT_EDGE = 1600;
 
 function formatNaira(amount) {
   return `₦${Number(amount || 0).toLocaleString("en-NG")}`;
 }
 
-// Phone photos are often 5–10 MB; shrink to a legible JPEG before upload.
-async function compressReceipt(file) {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, MAX_RECEIPT_EDGE / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close?.();
-
-  return new Promise((resolve, reject) =>
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error("Could not process the photo."))),
-      "image/jpeg",
-      0.8
-    )
-  );
-}
 
 // Shopping list and budget, shown on both the job offer and the active job.
 export function ErrandJobDetails({ delivery, onUpdated }) {
@@ -235,7 +217,7 @@ export function ReceiptCapture({ delivery, onSaved }) {
 
     try {
       setSaving(true);
-      const photo = await compressReceipt(file);
+      const photo = await compressPhoto(file);
 
       const { path, token } = await riderApiRequest(
         `/api/rider/deliveries/${encodeURIComponent(delivery.id)}/receipt-upload`,
