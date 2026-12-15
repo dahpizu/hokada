@@ -2292,6 +2292,81 @@ app.get("/api/deliveries/:deliveryId/receipt", requireCustomer, async (req, res)
   }
 });
 
+// Settles a payment left "pending" (the customer closed Paystack before
+// returning, or the webhook never arrived). Paystack decides:
+// success → recorded as paid; abandoned/failed/missing → released so the
+// customer can pay again; anything else → still pending.
+app.post(
+  "/api/deliveries/:deliveryId/check-payment",
+  paymentLimiter,
+  requireConfiguration,
+  requireCustomer,
+  async (req, res) => {
+    if (!isUuid(req.params.deliveryId)) {
+      return res.status(400).json({ error: "Invalid delivery ID." });
+    }
+
+    try {
+      const { data: delivery, error } = await supabase
+        .from("deliveries")
+        .select("id, customer_id, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, updated_at")
+        .eq("id", req.params.deliveryId)
+        .eq("customer_id", req.customer.id)
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!delivery) return res.status(404).json({ error: "Delivery not found." });
+      if (delivery.payment_status !== "pending" || !delivery.payment_reference) {
+        return res.json({ paymentStatus: delivery.payment_status });
+      }
+
+      const reference = delivery.payment_reference;
+      const referenceStatus = await inspectPaystackReference(reference);
+
+      if (referenceStatus === "success") {
+        const verification = await verifyAndRecordPayment(reference);
+        if (verification.verified) return res.json({ paymentStatus: "paid" });
+        return res.json({
+          paymentStatus: "pending",
+          message: "Paystack shows a payment we could not match to this delivery. Do not pay again; contact support.",
+        });
+      }
+
+      const age = Date.now() - Date.parse(delivery.updated_at || "");
+      const settled = ["missing", "abandoned", "failed"].includes(referenceStatus);
+      if (settled && (!Number.isFinite(age) || age >= PAYMENT_RESERVATION_GRACE_MS) && !delivery.paid_at) {
+        const { data: released, error: releaseError } = await supabase
+          .from("deliveries")
+          .update({
+            payment_status: "unpaid",
+            payment_provider: null,
+            payment_reference: null,
+            payment_amount_kobo: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", delivery.id)
+          .eq("customer_id", req.customer.id)
+          .eq("payment_status", "pending")
+          .eq("payment_reference", reference)
+          .is("paid_at", null)
+          .select("id")
+          .maybeSingle();
+
+        if (releaseError) throw releaseError;
+        if (released) return res.json({ paymentStatus: "unpaid" });
+      }
+
+      return res.json({
+        paymentStatus: "pending",
+        message: "Your last payment is still being processed. Check again in a few minutes.",
+      });
+    } catch (checkError) {
+      console.error("Payment check failed:", checkError.message);
+      return res.status(502).json({ error: "Could not check the payment right now. Please try again." });
+    }
+  }
+);
+
 // Initialize payment for the authenticated owner of the delivery.
 app.post(
   "/api/payments/initialize",

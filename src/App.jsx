@@ -1091,6 +1091,68 @@ function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [routeReady, openRoute]);
 
+  /*
+   * =========================================================
+   * SETTLE "PENDING" PAYMENTS
+   * A payment stays "pending" if the customer left Paystack before coming
+   * back. Ask the server to check with Paystack: it records a successful
+   * payment, or releases a failed one so the Pay button returns.
+   * =========================================================
+   */
+  const [paymentCheck, setPaymentCheck] = useState({ id: null, checking: false, message: "" });
+  const checkedPaymentsRef = useRef(new Set());
+
+  const checkPayment = useCallback(
+    async (deliveryId) => {
+      if (!supabase || !customerUser?.id || !deliveryId) return;
+      setPaymentCheck({ id: deliveryId, checking: true, message: "" });
+      try {
+        const result = await paymentApiRequest(
+          `/api/deliveries/${encodeURIComponent(deliveryId)}/check-payment`,
+          { method: "POST" }
+        );
+        const { data } = await supabase
+          .from("deliveries")
+          .select(CUSTOMER_DELIVERY_COLUMNS)
+          .eq("id", deliveryId)
+          .eq("customer_id", customerUser.id)
+          .single();
+        if (data) {
+          const latest = mapDeliveryHistory(data);
+          setDeliveries((previous) => previous.map((item) => (item.id === latest.id ? latest : item)));
+          setSelectedDelivery((previous) => (previous?.id === latest.id ? latest : previous));
+          setCurrentBooking((previous) =>
+            previous?.id === latest.id
+              ? {
+                  ...previous,
+                  status: latest.status,
+                  delivery: { ...previous.delivery, status: data.status, payment_status: data.payment_status },
+                }
+              : previous
+          );
+        }
+        setPaymentCheck({
+          id: deliveryId,
+          checking: false,
+          message: result.paymentStatus === "pending" ? result.message || "" : "",
+        });
+      } catch (error) {
+        setPaymentCheck({ id: deliveryId, checking: false, message: error.message });
+      }
+    },
+    [customerUser?.id]
+  );
+
+  // Check automatically, once per order, when a pending order is opened.
+  useEffect(() => {
+    const target =
+      page === "delivery-details" ? selectedDelivery : page === "tracking" ? currentBooking?.delivery : null;
+    const pending = (target?.payment_status ?? target?.paymentStatus) === "pending";
+    if (!target?.id || !pending || checkedPaymentsRef.current.has(target.id)) return;
+    checkedPaymentsRef.current.add(target.id);
+    checkPayment(target.id);
+  }, [page, selectedDelivery, currentBooking, checkPayment]);
+
   function returnHomeFromPayment() {
     window.history.replaceState({}, "", APP_HOME_PATH);
     setIsPaying(false);
@@ -1361,6 +1423,8 @@ function App() {
         {page === "delivery-details" && selectedDelivery && (
           <OrderDetailsPage
             delivery={selectedDelivery}
+            paymentCheck={paymentCheck.id === selectedDelivery?.id ? paymentCheck : null}
+            onCheckPayment={() => checkPayment(selectedDelivery.id)}
             onBack={() => setPage("deliveries")}
             onPay={() => payForDelivery(selectedDelivery.id)}
             isPaying={isPaying}

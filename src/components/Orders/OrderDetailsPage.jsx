@@ -1,4 +1,4 @@
-import { ArrowLeft, CreditCard, MapPin, Package, ShoppingBasket } from "lucide-react";
+import { ArrowLeft, CreditCard, MapPin, Package, RefreshCw, ShoppingBasket } from "lucide-react";
 import { canPayDeliveryFee, isErrand } from "../../../shared/deliveryState.js";
 import ErrandSummary from "../Errand/ErrandSummary";
 import { describeOrder, formatNaira, orderDayLabel, orderTime, orderTotal, storeName } from "./orderStatus";
@@ -9,7 +9,15 @@ const PAYMENT_LABELS = {
   unpaid: "Not paid yet",
 };
 
-export default function OrderDetailsPage({ delivery, onBack, onTrack, onPay, isPaying }) {
+export default function OrderDetailsPage({
+  delivery,
+  onBack,
+  onTrack,
+  onPay,
+  isPaying,
+  paymentCheck,
+  onCheckPayment,
+}) {
   const errand = isErrand(delivery);
   const info = describeOrder(delivery);
   const paymentStatus = delivery.paymentStatus ?? delivery.payment_status;
@@ -121,6 +129,25 @@ export default function OrderDetailsPage({ delivery, onBack, onTrack, onPay, isP
           </div>
         </dl>
       </section>
+
+      {paymentStatus === "pending" && (
+        <section className="order-payment-check" aria-live="polite">
+          <strong>{paymentCheck?.checking ? "Checking your payment with Paystack…" : "We’re confirming your last payment"}</strong>
+          <p>
+            {paymentCheck?.message ||
+              "If you already paid, it will be confirmed here. If the payment didn’t go through, the Pay button will come back."}
+          </p>
+          <button
+            type="button"
+            className="secondary-button full-width"
+            onClick={onCheckPayment}
+            disabled={paymentCheck?.checking}
+          >
+            <RefreshCw size={17} />
+            {paymentCheck?.checking ? "Checking…" : "Check payment again"}
+          </button>
+        </section>
+      )}
 
       <div className="order-actions">
         {canPayDeliveryFee(delivery) && (
