@@ -9829,3 +9829,39 @@ a.profile-menu-item {
   font-weight: 800;
   cursor: pointer;
 }
+
+/* Pull down to update (all apps). The browser's own pull-to-refresh is
+   turned off so it doesn't fire twice. */
+html,
+body {
+  overscroll-behavior-y: contain;
+}
+
+.pull-refresh {
+  position: fixed;
+  top: 6px;
+  left: 50%;
+  z-index: 1000;
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #807b75;
+  box-shadow: 0 4px 16px rgba(10, 15, 26, 0.18);
+  pointer-events: none;
+}
+
+.pull-refresh.ready,
+.pull-refresh.refreshing {
+  color: #f97316;
+}
+
+.pull-refresh.refreshing svg {
+  animation: pull-refresh-spin 0.8s linear infinite;
+}
+
+@keyframes pull-refresh-spin {
+  to { transform: rotate(360deg); }
+}

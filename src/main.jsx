@@ -2,6 +2,7 @@ import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import "./App.css";
+import PullToRefresh from "./components/PullToRefresh";
 
 const App = lazy(() => import("./App.jsx"));
 const RiderApp = lazy(() => import("./components/Rider/RiderApp.jsx"));
@@ -24,6 +25,7 @@ const RootApp = isAdminApp ? AdminApp : isRiderApp ? RiderApp : App;
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
+    <PullToRefresh />
     <Suspense fallback={<main className="app-loading">Loading HOKADA…</main>}>
       <RootApp />
     </Suspense>
