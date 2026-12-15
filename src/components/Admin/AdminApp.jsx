@@ -628,11 +628,69 @@ function KycReview({ rider, onDone }) {
   );
 }
 
+function VerificationSwitch({ value, onChange }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function toggle() {
+    const next = !value;
+    const question = next
+      ? "Turn ON rider ID checks?\n\nNew riders must send their NIN, selfie, ID and guarantor before you can approve them, and only verified riders get shopping jobs."
+      : "Turn OFF rider ID checks?\n\nYou can approve riders without an ID check, and any approved rider can take shopping jobs.";
+    if (!window.confirm(question)) return;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await customerApiRequest("/api/admin/settings", {
+        method: "POST",
+        body: JSON.stringify({ riderVerificationRequired: next }),
+      });
+      onChange(result.riderVerificationRequired);
+    } catch (saveError) {
+      setError(saveError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className={`admin-switch-card ${value ? "on" : "off"}`}>
+      <div>
+        <strong>Rider ID check {value ? "is ON" : "is OFF"}</strong>
+        <span>
+          {value
+            ? "Riders must be ID-verified before approval. Only verified riders get shopping jobs."
+            : "Testing mode: you can approve riders without checking their ID."}
+        </span>
+        <Notice error={error} />
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={value}
+        aria-label="Rider ID check"
+        className="admin-switch"
+        disabled={saving || value == null}
+        onClick={toggle}
+      >
+        <span />
+      </button>
+    </div>
+  );
+}
+
 function Riders() {
   const { data, setData, error, loading, reload } = useAdminData("/api/admin/riders");
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState("");
   const [reviewing, setReviewing] = useState(null);
+  const [verificationRequired, setVerificationRequired] = useState(null);
+
+  useEffect(() => {
+    customerApiRequest("/api/admin/settings")
+      .then((result) => setVerificationRequired(result.riderVerificationRequired))
+      .catch(() => setVerificationRequired(false));
+  }, []);
 
   async function setApproval(rider, status) {
     if (status === "rejected" && !window.confirm(`Reject ${rider.full_name || "this rider"}? They will go offline.`)) {
@@ -660,6 +718,7 @@ function Riders() {
   return (
     <section>
       <SectionHeader title="Riders" loading={loading} onReload={reload} />
+      <VerificationSwitch value={verificationRequired} onChange={setVerificationRequired} />
       <Notice error={error || actionError} />
       {!loading && riders.length === 0 && <p className="admin-empty">No riders have signed up yet.</p>}
 
@@ -742,7 +801,7 @@ function Riders() {
                           {reviewing === rider.id ? "Hide ID" : rider.kyc_status === "submitted" ? "Check ID" : "View ID"}
                         </button>
                       )}
-                      {rider.approval_status !== "approved" && rider.kyc_status === "verified" && (
+                      {rider.approval_status !== "approved" && (rider.kyc_status === "verified" || verificationRequired === false) && (
                         <button
                           type="button"
                           className="primary-button"

@@ -846,9 +846,38 @@ function deliveryDistanceKm(delivery) {
   return null;
 }
 
+/*
+ * Admin switches (app_settings). Cached briefly; if the table can't be read
+ * the last known value is kept, and the ID check defaults to off.
+ */
+const settings = { riderVerificationRequired: false, loadedAt: 0 };
+const SETTINGS_TTL_MS = 15_000;
+
+async function refreshSettings(force = false) {
+  if (!force && Date.now() - settings.loadedAt < SETTINGS_TTL_MS) return settings;
+  try {
+    const { data, error } = await supabase.from("app_settings").select("key, value");
+    if (error) throw error;
+    const byKey = new Map((data || []).map((row) => [row.key, row.value]));
+    settings.riderVerificationRequired = byKey.get("rider_verification_required") === true;
+    settings.loadedAt = Date.now();
+  } catch (error) {
+    console.error("Could not load app settings:", error.message);
+  }
+  return settings;
+}
+
+function needsVerifiedIdentity(riderProfile, delivery) {
+  return (
+    settings.riderVerificationRequired &&
+    delivery.delivery_kind === "errand" &&
+    !riderProfile.identity_verified
+  );
+}
+
 function riderCanTake(riderProfile, delivery) {
-  // Shopping means holding the customer's money: verified riders only.
-  if (delivery.delivery_kind === "errand" && !riderProfile.identity_verified) return false;
+  // With the ID check on, shopping (holding the customer's money) is for verified riders only.
+  if (needsVerifiedIdentity(riderProfile, delivery)) return false;
   return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
 }
 
@@ -898,6 +927,7 @@ async function announceNewOrder(deliveryId) {
       tag: `order-${delivery.id}`,
     });
 
+    await refreshSettings();
     const { data: riders, error: ridersError } = await supabase
       .from("rider_profiles")
       .select(RIDER_PROFILE_COLUMNS)
@@ -1009,6 +1039,7 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
       .limit(50);
 
     if (availableError) throw availableError;
+    await refreshSettings();
     const oldestParcel = Date.now() - PARCEL_REQUEST_MAX_AGE_MS;
     const availableDelivery = (availableRows || []).find(
       (delivery) =>
@@ -1060,8 +1091,9 @@ app.post("/api/rider/profile/details", requireRider, async (req, res) => {
   }
 });
 
-app.get("/api/rider/profile", requireRider, (req, res) => {
-  res.json({ profile: req.riderProfile });
+app.get("/api/rider/profile", requireRider, async (req, res) => {
+  const { riderVerificationRequired } = await refreshSettings();
+  res.json({ profile: { ...req.riderProfile, verification_required: riderVerificationRequired } });
 });
 
 app.get("/api/rider/history", requireRider, async (req, res) => {
@@ -1262,7 +1294,8 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
       .maybeSingle();
     if (offeredError) throw offeredError;
     if (!offered) return res.status(404).json({ error: "This delivery no longer exists." });
-    if (offered.delivery_kind === "errand" && !req.riderProfile.identity_verified) {
+    await refreshSettings();
+    if (needsVerifiedIdentity(req.riderProfile, offered)) {
       return res.status(403).json({ error: "Shopping jobs are only for riders with a verified identity." });
     }
     if (!riderCanTake(req.riderProfile, offered)) {
@@ -3167,7 +3200,8 @@ app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
     return res.status(400).json({ error: "Choose approve or reject." });
   }
   try {
-    if (status === "approved") {
+    const { riderVerificationRequired } = await refreshSettings(true);
+    if (status === "approved" && riderVerificationRequired) {
       const { data: kyc, error: kycError } = await supabase
         .from("rider_kyc")
         .select("status")
@@ -4001,6 +4035,30 @@ app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
   }
 });
 
+app.get("/api/admin/settings", ...admin, async (_req, res) => {
+  const { riderVerificationRequired } = await refreshSettings(true);
+  res.json({ riderVerificationRequired });
+});
+
+app.post("/api/admin/settings", ...admin, async (req, res) => {
+  const value = req.body?.riderVerificationRequired;
+  if (typeof value !== "boolean") return res.status(400).json({ error: "Choose on or off." });
+  try {
+    const { error } = await supabase.from("app_settings").upsert({
+      key: "rider_verification_required",
+      value,
+      updated_at: new Date().toISOString(),
+      updated_by: req.customer.id,
+    });
+    if (error) throw error;
+    const { riderVerificationRequired } = await refreshSettings(true);
+    res.json({ riderVerificationRequired });
+  } catch (error) {
+    console.error("Could not save app settings:", error.message);
+    res.status(500).json({ error: "Could not save the setting." });
+  }
+});
+
 app.get("/api/admin/riders/:riderId/kyc", ...admin, async (req, res) => {
   if (!isUuid(req.params.riderId)) return res.status(400).json({ error: "Invalid rider." });
   try {
@@ -4066,10 +4124,14 @@ app.post("/api/admin/riders/:riderId/kyc", ...admin, async (req, res) => {
     if (error) throw error;
     if (!data) return res.status(409).json({ error: "This rider hasn't sent their verification yet." });
 
+    // With the ID check off, sending back doesn't take away an approval.
+    const { riderVerificationRequired } = await refreshSettings(true);
     const profileUpdate =
       decision === "verified"
         ? { identity_verified: true, approval_status: "approved", updated_at: now }
-        : { identity_verified: false, approval_status: "pending", is_online: false, updated_at: now };
+        : riderVerificationRequired
+          ? { identity_verified: false, approval_status: "pending", is_online: false, updated_at: now }
+          : { identity_verified: false, updated_at: now };
     const { error: profileError } = await supabase
       .from("rider_profiles")
       .update(profileUpdate)

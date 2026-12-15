@@ -123,8 +123,8 @@ export default function RiderApp() {
       const approved = data?.approval_status === "approved";
       setIsOnline(approved && Boolean(data?.is_online));
 
-      if (!approved) {
-        setMessage("");
+      if (!approved && !data?.verification_required) {
+        setMessage("Your rider account is awaiting approval.");
       }
 
       return data;
@@ -696,9 +696,9 @@ export default function RiderApp() {
       </button>
 
       <main className="rider-content rider-tabbed">
-        {tab === "jobs" && riderProfile && (riderProfile.approval_status !== "approved" || showVerification) && (
+        {tab === "jobs" && riderProfile && ((riderProfile.verification_required && riderProfile.approval_status !== "approved") || showVerification) && (
           <>
-            {riderProfile.approval_status === "approved" && (
+            {showVerification && (
               <button type="button" className="rider-secondary-button kyc-back" onClick={() => setShowVerification(false)}>
                 ← Back to jobs
               </button>
@@ -718,9 +718,9 @@ export default function RiderApp() {
           </>
         )}
 
-        {tab === "jobs" && !(riderProfile && (riderProfile.approval_status !== "approved" || showVerification)) && (
+        {tab === "jobs" && !(riderProfile && ((riderProfile.verification_required && riderProfile.approval_status !== "approved") || showVerification)) && (
           <>
-        {riderProfile?.approval_status === "approved" && !riderProfile.identity_verified && (
+        {riderProfile?.verification_required && riderProfile.approval_status === "approved" && !riderProfile.identity_verified && (
           <button type="button" className="rider-profile-alert kyc-banner" onClick={() => setShowVerification(true)}>
             Verify your identity to get shopping jobs →
           </button>
