@@ -3,6 +3,7 @@ import { Camera, Receipt, ShoppingBasket } from "lucide-react";
 import { riderSupabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
 import ErrandItemList from "../Errand/ErrandItemList";
+import { itemsLeftToCheck } from "../../../shared/errandItems.js";
 
 const RECEIPT_BUCKET = "errand-receipts";
 const MAX_RECEIPT_EDGE = 1600;
@@ -31,14 +32,18 @@ async function compressReceipt(file) {
 }
 
 // Shopping list and budget, shown on both the job offer and the active job.
-export function ErrandJobDetails({ delivery }) {
+export function ErrandJobDetails({ delivery, onUpdated }) {
+  const hasItems = Array.isArray(delivery.errand_items) && delivery.errand_items.length > 0;
+  const shopping = Boolean(onUpdated) && delivery.status === "arrived" && delivery.goods_spent == null;
   return (
     <div className="rider-errand-details">
       <div className="rider-errand-badge">
         <ShoppingBasket size={16} />
         GROCERY ERRAND
       </div>
-      {Array.isArray(delivery.errand_items) && delivery.errand_items.length ? (
+      {hasItems && shopping ? (
+        <ShoppingChecklist delivery={delivery} onUpdated={onUpdated} />
+      ) : hasItems ? (
         <ErrandItemList items={delivery.errand_items} />
       ) : (
         <pre className="rider-errand-list">{delivery.shopping_list}</pre>
@@ -54,6 +59,133 @@ export function ErrandJobDetails({ delivery }) {
         </div>
       )}
       <GroceryMoneyNote delivery={delivery} />
+    </div>
+  );
+}
+
+// At the shop: mark each item found or not found. A missing item asks the
+// customer (in chat and by notification) whether to get a similar one.
+function ShoppingChecklist({ delivery, onUpdated }) {
+  const [busy, setBusy] = useState(null);
+  const [replacing, setReplacing] = useState(null);
+  const [replacement, setReplacement] = useState("");
+  const [error, setError] = useState("");
+  const items = delivery.errand_items;
+  const left = itemsLeftToCheck(delivery);
+
+  async function mark(index, status, extra = {}) {
+    setBusy(index);
+    setError("");
+    try {
+      const result = await riderApiRequest(
+        `/api/rider/deliveries/${encodeURIComponent(delivery.id)}/items/${index}`,
+        { method: "POST", body: JSON.stringify({ status, ...extra }) }
+      );
+      onUpdated(result.delivery);
+      setReplacing(null);
+      setReplacement("");
+    } catch (markError) {
+      setError(markError.message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="rider-checklist">
+      <div className="rider-checklist-head">
+        <strong>Shopping list</strong>
+        <span>{left === 0 ? "All items checked ✓" : `${items.length - left} of ${items.length} checked`}</span>
+      </div>
+
+      <ul>
+        {items.map((line, index) => {
+          const status = line.shopStatus;
+          const isBusy = busy === index;
+          return (
+            <li key={`${line.itemId || line.name}-${index}`} className={status ? `is-${status}` : ""}>
+              <div className="rider-checklist-item">
+                <span className="rider-checklist-qty">{line.quantity}×</span>
+                <span className="rider-checklist-name">
+                  {line.name}
+                  {line.size && <small>{line.size}</small>}
+                  <small>about {formatNaira(Number(line.unitPrice) * Number(line.quantity))}</small>
+                </span>
+              </div>
+
+              {!status && (
+                <div className="rider-checklist-actions">
+                  <button type="button" className="found" disabled={isBusy} onClick={() => mark(index, "found")}>
+                    ✓ Found
+                  </button>
+                  <button type="button" className="missing" disabled={isBusy} onClick={() => mark(index, "not_found")}>
+                    ✕ Not found
+                  </button>
+                </div>
+              )}
+
+              {status === "found" && (
+                <div className="rider-checklist-done">
+                  <span className="found">✓ Found</span>
+                  <button type="button" disabled={isBusy} onClick={() => mark(index, null)}>Undo</button>
+                </div>
+              )}
+
+              {status === "not_found" && (
+                <div className="rider-checklist-missing">
+                  <p>
+                    {line.customerChoice === "similar"
+                      ? "👍 Customer says: get a similar one."
+                      : line.customerChoice === "skip"
+                        ? "🚫 Customer says: skip it. Don't buy it."
+                        : "⏳ Asked the customer in chat. Wait for their answer, or skip it if they don't reply."}
+                  </p>
+                  {replacing === index ? (
+                    <form
+                      className="rider-replace-form"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        mark(index, "replaced", { replacement });
+                      }}
+                    >
+                      <input
+                        value={replacement}
+                        onChange={(event) => setReplacement(event.target.value)}
+                        placeholder="What did you buy instead? e.g. Royal Stallion 5kg"
+                        maxLength={80}
+                        autoFocus
+                      />
+                      <button type="submit" disabled={isBusy}>Save</button>
+                    </form>
+                  ) : (
+                    <div className="rider-checklist-done">
+                      <span className="missing">✕ Not found</span>
+                      {line.customerChoice !== "skip" && (
+                        <button type="button" disabled={isBusy} onClick={() => setReplacing(index)}>
+                          I got a similar one
+                        </button>
+                      )}
+                      <button type="button" disabled={isBusy} onClick={() => mark(index, null)}>Undo</button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {status === "replaced" && (
+                <div className="rider-checklist-done">
+                  <span className="replaced">⇄ {line.replacement}</span>
+                  <button type="button" disabled={isBusy} onClick={() => mark(index, null)}>Undo</button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {error && <p className="rider-checklist-error">{error}</p>}
+      <p className="rider-checklist-note">
+        Only pay for what you put in the basket. Whatever you don’t spend goes back to the customer as Hokada
+        Change automatically.
+      </p>
     </div>
   );
 }
@@ -86,6 +218,7 @@ function GroceryMoneyNote({ delivery }) {
 
 // Receipt photo + total. Required before the groceries count as bought.
 export function ReceiptCapture({ delivery, onSaved }) {
+  const left = itemsLeftToCheck(delivery);
   const [file, setFile] = useState(null);
   const [total, setTotal] = useState("");
   const [saving, setSaving] = useState(false);
@@ -124,6 +257,20 @@ export function ReceiptCapture({ delivery, onSaved }) {
     } finally {
       setSaving(false);
     }
+  }
+
+  if (left > 0) {
+    return (
+      <div className="rider-receipt-capture rider-receipt-locked">
+        <strong>
+          <Receipt size={18} /> Upload the store receipt
+        </strong>
+        <p>
+          Mark every item on the list as found or not found first ({left} left). Then pay and upload the
+          receipt.
+        </p>
+      </div>
+    );
   }
 
   return (

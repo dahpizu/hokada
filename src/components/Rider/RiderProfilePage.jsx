@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Bike, FileText, LogOut, MessageCircle, Pencil, Phone, ShieldCheck, Star, User } from "lucide-react";
+import { Bike, FileText, LogOut, Pencil, Phone, ShieldCheck, Star, User } from "lucide-react";
 import { riderApiRequest } from "../../lib/riderApi";
-import { SUPPORT_PHONE_DISPLAY, supportWhatsAppLink } from "../../../shared/support.js";
+import { supportWhatsAppLink } from "../../../shared/support.js";
+import { WhatsAppIcon } from "../WhatsAppButton";
 import NotificationPrompt from "../NotificationPrompt";
 
 const APPROVAL_LABELS = {
@@ -177,10 +178,12 @@ export default function RiderProfilePage({ profile, vehicle, email, onSaved, onL
 
       <section className="rider-panel rider-links">
         <a href={supportWhatsAppLink("Hello HOKADA, I'm a rider and I need help.")} target="_blank" rel="noopener noreferrer">
-          <MessageCircle size={18} />
+          <span className="whatsapp-inline">
+            <WhatsAppIcon size={18} />
+          </span>
           <span>
             <strong>Help & support</strong>
-            WhatsApp {SUPPORT_PHONE_DISPLAY}
+            Chat with HOKADA on WhatsApp
           </span>
         </a>
         <a href={`${legalBase}terms.html`} target="_blank" rel="noopener noreferrer">

@@ -8,6 +8,7 @@ import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import { isChatAvailableStatus } from "../shared/deliveryState.js";
 import { computeRiderBalance } from "../shared/riderMoney.js";
+import { CUSTOMER_CHOICES, itemsLeftToCheck, lineLabel, markLine } from "../shared/errandItems.js";
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
 import {
   CUSTOMER_CANCELLABLE_STATUSES,
@@ -2352,7 +2353,7 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
 async function getRiderErrandAtStore(deliveryId, riderId) {
   const { data, error } = await supabase
     .from("deliveries")
-    .select("id, status, delivery_kind, goods_budget")
+    .select("id, status, delivery_kind, goods_budget, errand_items")
     .eq("id", deliveryId)
     .eq("rider_id", riderId)
     .eq("delivery_kind", "errand")
@@ -2427,6 +2428,12 @@ app.post("/api/rider/deliveries/:deliveryId/receipt", requireRider, async (req, 
     if (spent > Number(errand.goods_budget)) {
       return res.status(400).json({
         error: "The receipt total is above what the customer paid for groceries. Ask the customer in chat what to remove.",
+      });
+    }
+    const unchecked = itemsLeftToCheck(errand);
+    if (unchecked > 0) {
+      return res.status(409).json({
+        error: `Mark every item as found or not found first (${unchecked} left).`,
       });
     }
 
@@ -3498,6 +3505,152 @@ app.post("/api/admin/deliveries/:deliveryId/float", ...admin, async (req, res) =
   } catch (error) {
     console.error("Could not record grocery money:", error.message);
     res.status(500).json({ error: "Could not record the grocery money." });
+  }
+});
+
+/*
+ * =========================================================
+ * SHOPPING CHECKLIST
+ * =========================================================
+ * At the shop the rider marks each item found, not found or replaced. A
+ * missing item posts a chat message and asks the customer to choose
+ * "get a similar one" or "skip it". Anything not bought comes back to the
+ * customer as Hokada Change once the receipt is in.
+ */
+const ITEM_SELECT = "id, customer_id, rider_id, status, delivery_kind, errand_items, goods_spent, updated_at";
+
+// Read-modify-write one line of errand_items. updated_at guards against two
+// people changing the list at the same moment; we retry once.
+async function updateErrandLine(match, index, change) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let query = supabase.from("deliveries").select(ITEM_SELECT).eq("id", match.id);
+    if (match.riderId) query = query.eq("rider_id", match.riderId);
+    if (match.customerId) query = query.eq("customer_id", match.customerId);
+    const { data: errand, error } = await query.maybeSingle();
+    if (error) throw error;
+    if (!errand || errand.delivery_kind !== "errand") return { status: 404, error: "Shopping order not found." };
+    if (errand.status !== "arrived" || errand.goods_spent != null) {
+      return { status: 409, error: "The shopping list can only change while the rider is shopping." };
+    }
+    const items = Array.isArray(errand.errand_items) ? errand.errand_items : [];
+    if (!Number.isInteger(index) || index < 0 || index >= items.length) {
+      return { status: 404, error: "That item isn't on the list." };
+    }
+
+    const result = change(items[index], errand);
+    if (!result.ok) return { status: result.status || 400, error: result.error };
+
+    const nextItems = items.map((line, position) => (position === index ? result.line : line));
+    const now = new Date().toISOString();
+    const { data: updated, error: updateError } = await supabase
+      .from("deliveries")
+      .update({ errand_items: nextItems, updated_at: now })
+      .eq("id", errand.id)
+      .eq("updated_at", errand.updated_at)
+      .select(DELIVERY_SELECT)
+      .maybeSingle();
+    if (updateError) throw updateError;
+    if (updated) return { errand, delivery: updated, before: items[index], line: result.line };
+  }
+  return { status: 409, error: "The list changed at the same time. Try again." };
+}
+
+async function postShoppingMessage(deliveryId, senderId, senderType, message) {
+  const { error } = await supabase
+    .from("delivery_messages")
+    .insert({ delivery_id: deliveryId, sender_id: senderId, sender_type: senderType, message });
+  if (error) console.error("Could not post shopping message:", error.message);
+}
+
+app.post("/api/rider/deliveries/:deliveryId/items/:index", chatLimiter, requireRider, async (req, res) => {
+  if (req.riderProfile.approval_status !== "approved") {
+    return res.status(403).json({ error: "Your rider account is not approved." });
+  }
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  const index = Number(req.params.index);
+  const status = req.body?.status ?? null;
+
+  try {
+    const result = await updateErrandLine(
+      { id: req.params.deliveryId, riderId: req.rider.id },
+      index,
+      (line) => markLine(line, status, req.body?.replacement)
+    );
+    if (result.error) return res.status(result.status).json({ error: result.error });
+
+    const { delivery, before, line } = result;
+    const label = lineLabel(line);
+    if (line.shopStatus === "not_found" && before.shopStatus !== "not_found") {
+      await postShoppingMessage(
+        delivery.id,
+        req.rider.id,
+        "rider",
+        `❌ ${label} is not available here. Should I get a similar one or skip it? Tap your choice under the shopping list.`
+      );
+      push.toCustomer(delivery.customer_id, {
+        title: "An item isn't available 🛒",
+        body: `${label} is out of stock. Choose: get a similar one or skip it.`,
+        url: customerOrderUrl(delivery.id),
+        tag: `item-${delivery.id}-${index}`,
+      });
+    } else if (line.shopStatus === "replaced" && (before.shopStatus !== "replaced" || before.replacement !== line.replacement)) {
+      await postShoppingMessage(
+        delivery.id,
+        req.rider.id,
+        "rider",
+        `🔄 Instead of ${label}, I got: ${line.replacement}.`
+      );
+      push.toCustomer(delivery.customer_id, {
+        title: "Item replaced 🔄",
+        body: `Instead of ${label}: ${line.replacement}`,
+        url: customerOrderUrl(delivery.id),
+        tag: `item-${delivery.id}-${index}`,
+      });
+    }
+    res.json({ delivery });
+  } catch (error) {
+    console.error("Could not update shopping item:", error.message);
+    res.status(500).json({ error: "Could not update this item." });
+  }
+});
+
+app.post("/api/deliveries/:deliveryId/items/:index/choice", chatLimiter, requireCustomer, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  const choice = req.body?.choice;
+  if (!CUSTOMER_CHOICES.includes(choice)) return res.status(400).json({ error: "Choose similar or skip." });
+  const index = Number(req.params.index);
+
+  try {
+    const result = await updateErrandLine(
+      { id: req.params.deliveryId, customerId: req.customer.id },
+      index,
+      (line) =>
+        line.shopStatus === "not_found"
+          ? { ok: true, line: { ...line, customerChoice: choice } }
+          : { ok: false, status: 409, error: "The rider has already updated this item." }
+    );
+    if (result.error) return res.status(result.status).json({ error: result.error });
+
+    const { delivery, before, line } = result;
+    if (before.customerChoice !== choice) {
+      const label = lineLabel(line);
+      const text =
+        choice === "similar"
+          ? `👍 Please get a similar item instead of ${label}.`
+          : `🚫 Please skip ${label}.`;
+      await postShoppingMessage(delivery.id, req.customer.id, "customer", text);
+      push.toRiders([delivery.rider_id], {
+        title: choice === "similar" ? "Customer wants a similar item" : "Customer says skip it",
+        body: text,
+        url: RIDER_APP_URL,
+        tag: `item-${delivery.id}-${index}`,
+      });
+    }
+    // Customers only get the list back, not internal fields.
+    res.json({ delivery: { id: delivery.id, errand_items: delivery.errand_items } });
+  } catch (error) {
+    console.error("Could not save item choice:", error.message);
+    res.status(500).json({ error: "Could not save your choice." });
   }
 });
 

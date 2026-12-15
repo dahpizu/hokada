@@ -27,7 +27,29 @@ export default function ErrandSummary({ delivery, onCancel }) {
   const refundStatus = delivery.refund_status ?? delivery.refundStatus;
   const refundKobo = delivery.refund_amount_kobo ?? delivery.refundAmountKobo;
   const shoppingList = delivery.shopping_list ?? delivery.shoppingList ?? "";
-  const items = delivery.errand_items ?? delivery.errandItems;
+  const propItems = delivery.errand_items ?? delivery.errandItems;
+  // The answer's response is newer than the props until the next update.
+  const [answered, setAnswered] = useState(null);
+  const items = answered?.source === propItems ? answered.items : propItems;
+  const [choosing, setChoosing] = useState(null);
+  const [choiceError, setChoiceError] = useState("");
+  const shopping = delivery.status === "arrived" && spentValue == null;
+
+  async function chooseForItem(index, choice) {
+    setChoosing(index);
+    setChoiceError("");
+    try {
+      const result = await customerApiRequest(
+        `/api/deliveries/${encodeURIComponent(delivery.id)}/items/${index}/choice`,
+        { method: "POST", body: JSON.stringify({ choice }) }
+      );
+      setAnswered({ source: propItems, items: result.delivery.errand_items });
+    } catch (error) {
+      setChoiceError(error.message);
+    } finally {
+      setChoosing(null);
+    }
+  }
 
   async function openReceipt() {
     // Open the tab synchronously so pop-up blockers allow it.
@@ -56,7 +78,10 @@ export default function ErrandSummary({ delivery, onCancel }) {
       </div>
 
       {Array.isArray(items) && items.length ? (
-        <ErrandItemList items={items} />
+        <>
+          <ErrandItemList items={items} canChoose={shopping} onChoose={chooseForItem} choosing={choosing} />
+          {choiceError && <p className="errand-choice-error">{choiceError}</p>}
+        </>
       ) : (
         <pre className="errand-list">{shoppingList}</pre>
       )}

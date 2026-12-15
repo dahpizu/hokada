@@ -15,7 +15,8 @@ import {
 import { canRefundCancelErrand } from "../shared/cancellation.js";
 import ErrandBookingPage from "./components/Errand/ErrandBookingPage";
 import { HokadaChangeBadge, HokadaChangeCard } from "./components/Wallet/HokadaChange";
-import { SUPPORT_PHONE_DISPLAY, supportWhatsAppLink } from "../shared/support.js";
+import { supportWhatsAppLink } from "../shared/support.js";
+import { WhatsAppIcon } from "./components/WhatsAppButton";
 import { rememberAccount } from "./lib/recentAccounts";
 import CompleteProfile from "./components/CompleteProfile";
 import NotificationPrompt from "./components/NotificationPrompt";
@@ -39,7 +40,6 @@ import {
   MapPin,
   Package,
   Phone,
-  Search,
   User,
   Wallet,
   ShoppingBasket,
@@ -2486,11 +2486,13 @@ function ProfilePage({ customerUser, onBack, onLogout }) {
           target="_blank"
           rel="noopener noreferrer"
         >
-          <Search size={20} />
+          <span className="whatsapp-inline">
+            <WhatsAppIcon size={20} />
+          </span>
 
           <div>
             <strong>Help & support</strong>
-            <span>WhatsApp us on {SUPPORT_PHONE_DISPLAY}</span>
+            <span>Chat with us on WhatsApp</span>
           </div>
 
           <ChevronRight size={18} />

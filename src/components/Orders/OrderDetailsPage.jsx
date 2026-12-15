@@ -1,5 +1,5 @@
-import { ArrowLeft, CreditCard, MapPin, MessageCircle, Package, RefreshCw, ShoppingBasket } from "lucide-react";
-import { SUPPORT_PHONE_DISPLAY, supportWhatsAppLink } from "../../../shared/support.js";
+import { ArrowLeft, CreditCard, MapPin, Package, RefreshCw, ShoppingBasket } from "lucide-react";
+import WhatsAppButton from "../WhatsAppButton";
 import { canPayDeliveryFee, isErrand } from "../../../shared/deliveryState.js";
 import ErrandSummary from "../Errand/ErrandSummary";
 import { describeOrder, formatNaira, orderDayLabel, orderTime, orderTotal, storeName } from "./orderStatus";
@@ -37,6 +37,11 @@ export default function OrderDetailsPage({
             {orderDayLabel(delivery.createdAt)} · {orderTime(delivery.createdAt)}
           </p>
         </div>
+        <WhatsAppButton
+          className="page-header-whatsapp"
+          label="Get help with this order on WhatsApp"
+          message={`Hello HOKADA, I need help with order ${String(delivery.id).slice(0, 8).toUpperCase()}.`}
+        />
       </div>
 
       <section className={`order-status-card tone-${info.tone}`}>
@@ -163,17 +168,6 @@ export default function OrderDetailsPage({
             Track order
           </button>
         )}
-        <a
-          className="order-help-link"
-          href={supportWhatsAppLink(
-            `Hello HOKADA, I need help with order ${String(delivery.id).slice(0, 8).toUpperCase()}.`
-          )}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <MessageCircle size={17} />
-          Need help with this order? WhatsApp {SUPPORT_PHONE_DISPLAY}
-        </a>
       </div>
     </div>
   );

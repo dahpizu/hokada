@@ -9865,3 +9865,293 @@ body {
 @keyframes pull-refresh-spin {
   to { transform: rotate(360deg); }
 }
+
+/* WhatsApp support (icon only, no number on screen) */
+.whatsapp-button {
+  display: grid;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 50%;
+  background: #25d366;
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(37, 211, 102, 0.3);
+  text-decoration: none;
+}
+
+.whatsapp-button:active {
+  transform: scale(0.95);
+}
+
+.page-header .page-header-whatsapp {
+  margin-left: auto;
+}
+
+.whatsapp-inline {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 50%;
+  background: #25d366;
+  color: #ffffff;
+}
+
+/* Shopping checklist: item status for customers */
+.errand-items li.is-missing .errand-items-name {
+  color: #9ca3af;
+  text-decoration: line-through;
+}
+
+.errand-items-row {
+  display: contents;
+}
+
+.errand-item-status {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.errand-item-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 800;
+}
+
+.errand-item-badge.found { background: #dcfce7; color: #166534; }
+.errand-item-badge.missing { background: #fee2e2; color: #991b1b; }
+.errand-item-badge.replaced { background: #e0e7ff; color: #3730a3; }
+
+.errand-item-note {
+  color: #4b5563;
+}
+
+.errand-item-choice {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #fff7ed;
+  font-size: 13px;
+}
+
+.errand-item-choice span {
+  flex-basis: 100%;
+  color: #9a3412;
+  font-weight: 800;
+}
+
+.errand-item-choice button {
+  flex: 1;
+  min-height: 40px;
+  border: 1px solid #fed7aa;
+  border-radius: 10px;
+  background: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.errand-item-choice button.chosen {
+  border-color: #f97316;
+  background: #f97316;
+  color: #ffffff;
+}
+
+.errand-choice-error {
+  margin: 6px 0 0;
+  color: #b91c1c;
+  font-size: 13px;
+}
+
+/* Shopping checklist: rider */
+.rider-checklist {
+  display: grid;
+  gap: 10px;
+}
+
+.rider-checklist-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.rider-checklist-head span {
+  color: #c2410c;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.rider-checklist ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rider-checklist li {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #e9e7e4;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #171512;
+}
+
+.rider-checklist li.is-found { border-color: #bbf7d0; background: #f0fdf4; }
+.rider-checklist li.is-not_found { border-color: #fecaca; background: #fef2f2; }
+.rider-checklist li.is-replaced { border-color: #c7d2fe; background: #eef2ff; }
+
+.rider-checklist-item {
+  display: flex;
+  gap: 10px;
+}
+
+.rider-checklist-qty {
+  min-width: 30px;
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.rider-checklist-name {
+  display: grid;
+  gap: 2px;
+  font-weight: 800;
+}
+
+.rider-checklist-name small {
+  color: #807b75;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rider-checklist-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.rider-checklist-actions button {
+  min-height: 46px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.rider-checklist-actions .found {
+  border: 0;
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.rider-checklist-actions .missing {
+  border: 1px solid #fecaca;
+  background: #ffffff;
+  color: #b91c1c;
+}
+
+.rider-checklist-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.rider-checklist-done span {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.rider-checklist-done .found { color: #15803d; }
+.rider-checklist-done .missing { color: #b91c1c; }
+.rider-checklist-done .replaced { color: #3730a3; }
+
+.rider-checklist-done button {
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid #e9e7e4;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #374151;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.rider-checklist-missing {
+  display: grid;
+  gap: 8px;
+}
+
+.rider-checklist-missing p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.rider-replace-form {
+  display: flex;
+  gap: 6px;
+}
+
+.rider-replace-form input {
+  flex: 1;
+  min-height: 42px;
+  padding: 0 10px;
+  border: 1px solid #c7d2fe;
+  border-radius: 10px;
+  font-size: 16px;
+}
+
+.rider-replace-form button {
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #3730a3;
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.rider-checklist-error {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.rider-checklist-note {
+  margin: 0;
+  color: #807b75;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.rider-receipt-locked p {
+  margin: 8px 0 0;
+  color: #807b75;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.errand-items li {
+  flex-wrap: wrap;
+}
+
+.errand-item-status,
+.errand-item-choice {
+  flex-basis: 100%;
+}
