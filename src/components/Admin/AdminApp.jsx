@@ -1,0 +1,676 @@
+import { createElement, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  Bike,
+  ClipboardList,
+  LayoutDashboard,
+  Phone,
+  RefreshCw,
+  Search,
+  ShoppingBasket,
+  Tag,
+} from "lucide-react";
+import { supabase } from "../../lib/supabase";
+import { customerApiRequest } from "../../lib/customerApi";
+import { describeOrder, formatNaira, orderTime, orderTotal } from "../Orders/orderStatus";
+import { VEHICLE_TYPES } from "../../../shared/vehicles.js";
+import "./Admin.css";
+
+const TABS = [
+  { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "orders", label: "Orders", icon: ClipboardList },
+  { id: "riders", label: "Riders", icon: Bike },
+  { id: "prices", label: "Prices", icon: Tag },
+];
+
+const ORDER_FILTERS = [
+  { id: "attention", label: "Needs attention" },
+  { id: "active", label: "Active" },
+  { id: "today", label: "Today" },
+  { id: "all", label: "Recent" },
+];
+
+const PAYMENT_LABELS = { paid: "Paid", pending: "Payment pending", unpaid: "Unpaid" };
+const appHome = import.meta.env.BASE_URL;
+
+function shortId(id) {
+  return String(id || "").slice(0, 8).toUpperCase();
+}
+
+function whenLabel(value) {
+  const date = new Date(value);
+  const today = new Date();
+  const sameDay = date.toDateString() === today.toDateString();
+  const day = sameDay
+    ? "Today"
+    : date.toLocaleDateString("en-NG", { day: "numeric", month: "short" });
+  return `${day}, ${orderTime(value)}`;
+}
+
+/* ---------------------------------------------------------------- */
+
+export default function AdminApp() {
+  const [session, setSession] = useState(undefined);
+  const [isAdmin, setIsAdmin] = useState(null);
+  const [tab, setTab] = useState(() => {
+    const saved = window.location.hash.replace("#/", "");
+    return TABS.some((item) => item.id === saved) ? saved : "overview";
+  });
+
+  useEffect(() => {
+    document.title = "HOKADA Admin";
+    if (!supabase) {
+      setSession(null);
+      return undefined;
+    }
+    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    customerApiRequest("/api/admin/me")
+      .then(() => setIsAdmin(true))
+      .catch(() => setIsAdmin(false));
+  }, [session]);
+
+  useEffect(() => {
+    window.history.replaceState(null, "", `#/${tab}`);
+  }, [tab]);
+
+  if (session === undefined || (session && isAdmin === null)) {
+    return <main className="app-loading">Loading admin…</main>;
+  }
+
+  if (!session || !isAdmin) {
+    return (
+      <main className="admin-gate">
+        <div className="admin-gate-card">
+          <h1>HOKADA Admin</h1>
+          {!session ? (
+            <p>Sign in to the HOKADA app with your admin account first, then come back to this page.</p>
+          ) : (
+            <p>
+              You’re signed in as <strong>{session.user.email}</strong>, but this account isn’t an
+              admin.
+            </p>
+          )}
+          <a className="primary-button full-width" href={appHome}>
+            Go to the HOKADA app
+          </a>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <div className="admin-shell">
+      <header className="admin-header">
+        <div>
+          <span className="admin-brand">HOKADA</span>
+          <span className="admin-badge">Admin</span>
+        </div>
+        <span className="admin-email">{session.user.email}</span>
+      </header>
+
+      <main className="admin-main">
+        {tab === "overview" && <Overview onOpen={setTab} />}
+        {tab === "orders" && <Orders />}
+        {tab === "riders" && <Riders />}
+        {tab === "prices" && <Prices />}
+      </main>
+
+      <nav className="admin-tabs" aria-label="Admin sections">
+        {TABS.map(({ id, label, icon }) => (
+          <button
+            key={id}
+            type="button"
+            className={tab === id ? "active" : ""}
+            aria-current={tab === id ? "page" : undefined}
+            onClick={() => setTab(id)}
+          >
+            {createElement(icon, { size: 20 })}
+            {label}
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- */
+
+function useAdminData(path) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setData(await customerApiRequest(path));
+    } catch (loadError) {
+      setError(loadError.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [path]);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  return { data, setData, error, loading, reload };
+}
+
+function SectionHeader({ title, loading, onReload, children }) {
+  return (
+    <div className="admin-section-header">
+      <h1>{title}</h1>
+      {children}
+      <button type="button" className="admin-icon-button" onClick={onReload} aria-label="Refresh">
+        <RefreshCw size={18} className={loading ? "spinning" : ""} />
+      </button>
+    </div>
+  );
+}
+
+function Notice({ error, message }) {
+  if (error) return <p className="admin-notice error">{error}</p>;
+  if (message) return <p className="admin-notice">{message}</p>;
+  return null;
+}
+
+/* ---------------------------------------------------------------- */
+
+function Overview({ onOpen }) {
+  const { data, error, loading, reload } = useAdminData("/api/admin/overview");
+
+  useEffect(() => {
+    const timer = setInterval(reload, 60000);
+    return () => clearInterval(timer);
+  }, [reload]);
+
+  return (
+    <section>
+      <SectionHeader title="Today" loading={loading} onReload={reload} />
+      <Notice error={error} />
+
+      {data && (
+        <>
+          {data.needsAttention > 0 && (
+            <button type="button" className="admin-alert" onClick={() => onOpen("orders")}>
+              <AlertTriangle size={20} />
+              <span>
+                <strong>
+                  {data.needsAttention} order{data.needsAttention === 1 ? "" : "s"} need
+                  {data.needsAttention === 1 ? "s" : ""} attention
+                </strong>
+                Tap to see them
+              </span>
+            </button>
+          )}
+          {data.ridersWaiting > 0 && (
+            <button type="button" className="admin-alert info" onClick={() => onOpen("riders")}>
+              <Bike size={20} />
+              <span>
+                <strong>
+                  {data.ridersWaiting} rider{data.ridersWaiting === 1 ? "" : "s"} waiting for approval
+                </strong>
+                Tap to review
+              </span>
+            </button>
+          )}
+
+          <div className="admin-stats">
+            <Stat label="Orders today" value={data.ordersToday} />
+            <Stat label="Delivered today" value={data.deliveredToday} />
+            <Stat label="Active now" value={data.activeOrders} />
+            <Stat label="Riders online" value={`${data.ridersOnline} / ${data.ridersApproved}`} />
+            <Stat label="Delivery fees today" value={formatNaira(data.feesToday)} wide />
+            <Stat label="Grocery money taken today" value={formatNaira(data.groceriesToday)} wide />
+          </div>
+          <p className="admin-footnote">
+            Fees and grocery money count paid orders placed since midnight (Lagos time). Updates every
+            minute.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Stat({ label, value, wide }) {
+  return (
+    <div className={`admin-stat ${wide ? "wide" : ""}`}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- */
+
+function Orders() {
+  const [filter, setFilter] = useState("attention");
+  const { data, error, loading, reload } = useAdminData(`/api/admin/deliveries?filter=${filter}`);
+  const [busy, setBusy] = useState(null);
+  const [notice, setNotice] = useState({ error: "", message: "" });
+
+  async function act(delivery, action) {
+    if (
+      action === "cancel" &&
+      !window.confirm(
+        `Cancel order ${shortId(delivery.id)}?` +
+          (delivery.payment_status === "paid" ? " The customer will be refunded in full." : "")
+      )
+    ) {
+      return;
+    }
+    setBusy(`${delivery.id}:${action}`);
+    setNotice({ error: "", message: "" });
+    try {
+      const result = await customerApiRequest(`/api/admin/deliveries/${delivery.id}/${action}`, {
+        method: "POST",
+      });
+      const message =
+        action === "check-payment"
+          ? result.message || `Payment is now: ${PAYMENT_LABELS[result.paymentStatus] || result.paymentStatus}.`
+          : action === "retry-refund"
+            ? `Refund ${result.refundStatus}.`
+            : `Order ${shortId(delivery.id)} cancelled${result.refundStatus ? `, refund ${result.refundStatus}` : ""}.`;
+      setNotice({ error: "", message });
+      await reload();
+    } catch (actionError) {
+      setNotice({ error: actionError.message, message: "" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const deliveries = data?.deliveries || [];
+
+  return (
+    <section>
+      <SectionHeader title="Orders" loading={loading} onReload={reload} />
+      <div className="admin-chips" role="tablist">
+        {ORDER_FILTERS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={filter === item.id}
+            className={filter === item.id ? "active" : ""}
+            onClick={() => setFilter(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <Notice error={error || notice.error} message={notice.message} />
+
+      {!loading && deliveries.length === 0 && !error && (
+        <p className="admin-empty">
+          {filter === "attention" ? "Nothing needs your attention. 🎉" : "No orders here."}
+        </p>
+      )}
+
+      <div className="admin-list">
+        {deliveries.map((delivery) => (
+          <OrderRow key={delivery.id} delivery={delivery} busy={busy} onAct={act} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function OrderRow({ delivery, busy, onAct }) {
+  const status = describeOrder(delivery);
+  const errand = delivery.delivery_kind === "errand";
+  const isBusy = (action) => busy === `${delivery.id}:${action}`;
+  const canCancel =
+    delivery.status !== "cancelled" &&
+    delivery.status !== "delivered" &&
+    (delivery.payment_status === "unpaid" ||
+      (errand && delivery.payment_status === "paid" && delivery.status === "searching" && !delivery.rider_id));
+
+  return (
+    <article className="admin-card">
+      <div className="admin-card-top">
+        <span className="admin-kind">
+          {errand ? <ShoppingBasket size={15} /> : "📦"} {errand ? "Shopping" : "Parcel"} ·{" "}
+          {shortId(delivery.id)}
+        </span>
+        <span className={`admin-pill tone-${status.tone}`}>{status.label}</span>
+      </div>
+
+      {delivery.attention && (
+        <p className="admin-attention">
+          <AlertTriangle size={15} /> {delivery.attention}
+        </p>
+      )}
+
+      <dl className="admin-facts">
+        <div>
+          <dt>Customer</dt>
+          <dd>
+            {delivery.customer_full_name || "Unknown"}
+            {delivery.customer_phone && (
+              <a href={`tel:${delivery.customer_phone}`} className="admin-call">
+                <Phone size={13} /> {delivery.customer_phone}
+              </a>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>Rider</dt>
+          <dd>{delivery.rider_name || "Not assigned"}</dd>
+        </div>
+        <div>
+          <dt>From</dt>
+          <dd>{delivery.pickup_address}</dd>
+        </div>
+        <div>
+          <dt>To</dt>
+          <dd>{delivery.dropoff_address}</dd>
+        </div>
+        <div>
+          <dt>Amount</dt>
+          <dd>
+            {formatNaira(orderTotal(delivery))} ·{" "}
+            <span className={delivery.payment_status === "paid" ? "admin-paid" : "admin-unpaid"}>
+              {PAYMENT_LABELS[delivery.payment_status] || delivery.payment_status}
+            </span>
+            {delivery.refund_status && delivery.refund_status !== "none" && ` · Refund ${delivery.refund_status}`}
+          </dd>
+        </div>
+        <div>
+          <dt>Placed</dt>
+          <dd>{whenLabel(delivery.created_at)}</dd>
+        </div>
+      </dl>
+
+      {(delivery.payment_status === "pending" ||
+        ["failed", "pending"].includes(delivery.refund_status) ||
+        canCancel) && (
+        <div className="admin-actions">
+          {delivery.payment_status === "pending" && (
+            <button type="button" className="secondary-button" disabled={!!busy} onClick={() => onAct(delivery, "check-payment")}>
+              {isBusy("check-payment") ? "Checking…" : "Check with Paystack"}
+            </button>
+          )}
+          {["failed", "pending"].includes(delivery.refund_status) && (
+            <button type="button" className="secondary-button" disabled={!!busy} onClick={() => onAct(delivery, "retry-refund")}>
+              {isBusy("retry-refund") ? "Retrying…" : "Retry refund"}
+            </button>
+          )}
+          {canCancel && (
+            <button type="button" className="secondary-button danger" disabled={!!busy} onClick={() => onAct(delivery, "cancel")}>
+              {isBusy("cancel") ? "Cancelling…" : "Cancel order"}
+            </button>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+/* ---------------------------------------------------------------- */
+
+const RIDER_GROUPS = [
+  { id: "pending", label: "Waiting for approval" },
+  { id: "approved", label: "Approved" },
+  { id: "rejected", label: "Rejected" },
+];
+
+function Riders() {
+  const { data, setData, error, loading, reload } = useAdminData("/api/admin/riders");
+  const [busy, setBusy] = useState(null);
+  const [actionError, setActionError] = useState("");
+
+  async function setApproval(rider, status) {
+    if (status === "rejected" && !window.confirm(`Reject ${rider.full_name || "this rider"}? They will go offline.`)) {
+      return;
+    }
+    setBusy(rider.id);
+    setActionError("");
+    try {
+      const result = await customerApiRequest(`/api/admin/riders/${rider.id}/approval`, {
+        method: "POST",
+        body: JSON.stringify({ status }),
+      });
+      setData((previous) => ({
+        riders: previous.riders.map((item) => (item.id === rider.id ? { ...item, ...result.rider } : item)),
+      }));
+    } catch (approvalError) {
+      setActionError(approvalError.message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const riders = data?.riders || [];
+
+  return (
+    <section>
+      <SectionHeader title="Riders" loading={loading} onReload={reload} />
+      <Notice error={error || actionError} />
+      {!loading && riders.length === 0 && <p className="admin-empty">No riders have signed up yet.</p>}
+
+      {RIDER_GROUPS.map((group) => {
+        const list = riders.filter((rider) => rider.approval_status === group.id);
+        if (list.length === 0) return null;
+        return (
+          <div key={group.id} className="admin-group">
+            <h2>
+              {group.label} <span>{list.length}</span>
+            </h2>
+            <div className="admin-list">
+              {list.map((rider) => {
+                const vehicle = VEHICLE_TYPES[rider.vehicle_type];
+                return (
+                  <article key={rider.id} className="admin-card">
+                    <div className="admin-card-top">
+                      <strong className="admin-rider-name">
+                        {rider.full_name || "No name"}
+                        {rider.is_online && <span className="admin-online">● Online</span>}
+                      </strong>
+                      <span className="admin-kind">
+                        {vehicle?.emoji} {vehicle?.label || rider.vehicle_type}
+                      </span>
+                    </div>
+                    <dl className="admin-facts">
+                      <div>
+                        <dt>Phone</dt>
+                        <dd>
+                          {rider.phone ? (
+                            <a href={`tel:${rider.phone}`} className="admin-call">
+                              <Phone size={13} /> {rider.phone}
+                            </a>
+                          ) : (
+                            "Not given"
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Vehicle</dt>
+                        <dd>
+                          {[rider.bike_model, rider.plate_number].filter(Boolean).join(" · ") || "No details"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Record</dt>
+                        <dd>
+                          {rider.total_deliveries || 0} deliveries · ⭐ {Number(rider.rating || 5).toFixed(1)} ·{" "}
+                          {formatNaira(rider.total_earnings || 0)} earned
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Joined</dt>
+                        <dd>{whenLabel(rider.created_at)}</dd>
+                      </div>
+                    </dl>
+                    <div className="admin-actions">
+                      {rider.approval_status !== "approved" && (
+                        <button
+                          type="button"
+                          className="primary-button"
+                          disabled={busy === rider.id}
+                          onClick={() => setApproval(rider, "approved")}
+                        >
+                          Approve
+                        </button>
+                      )}
+                      {rider.approval_status !== "rejected" && (
+                        <button
+                          type="button"
+                          className="secondary-button danger"
+                          disabled={busy === rider.id}
+                          onClick={() => setApproval(rider, "rejected")}
+                        >
+                          {rider.approval_status === "approved" ? "Suspend" : "Reject"}
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------- */
+
+function Prices() {
+  const { data, setData, error, loading, reload } = useAdminData("/api/admin/grocery-items");
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("all");
+  const [drafts, setDrafts] = useState({});
+  const [saving, setSaving] = useState(null);
+  const [saveError, setSaveError] = useState("");
+
+  const items = useMemo(() => data?.items || [], [data]);
+  const categories = useMemo(() => [...new Set(items.map((item) => item.category))], [items]);
+  const visible = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return items.filter(
+      (item) =>
+        (category === "all" || item.category === category) &&
+        words.every((word) => `${item.name} ${item.size} ${item.category}`.toLowerCase().includes(word))
+    );
+  }, [items, query, category]);
+
+  async function save(item, change) {
+    setSaving(item.id);
+    setSaveError("");
+    try {
+      const result = await customerApiRequest(`/api/admin/grocery-items/${item.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(change),
+      });
+      setData((previous) => ({
+        items: previous.items.map((entry) => (entry.id === item.id ? result.item : entry)),
+      }));
+      setDrafts((previous) => {
+        const next = { ...previous };
+        delete next[item.id];
+        return next;
+      });
+    } catch (updateError) {
+      setSaveError(`${item.name}: ${updateError.message}`);
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return (
+    <section>
+      <SectionHeader title="Grocery prices" loading={loading} onReload={reload} />
+      <div className="admin-search">
+        <Search size={17} />
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search e.g. rice, Indomie"
+          aria-label="Search grocery items"
+        />
+      </div>
+      <select
+        className="admin-select"
+        value={category}
+        onChange={(event) => setCategory(event.target.value)}
+        aria-label="Category"
+      >
+        <option value="all">All categories ({items.length})</option>
+        {categories.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <Notice error={error || saveError} />
+      <p className="admin-footnote">
+        Change a price and tap Save. Hidden items don’t show to customers. Prices apply to new orders
+        only.
+      </p>
+
+      <div className="admin-price-list">
+        {visible.slice(0, 200).map((item) => {
+          const draft = drafts[item.id];
+          const changed = draft !== undefined && Number(draft) !== Number(item.estimated_price);
+          return (
+            <div key={item.id} className={`admin-price-row ${item.is_active ? "" : "hidden-item"}`}>
+              <div className="admin-price-name">
+                <strong>{item.name}</strong>
+                <span>
+                  {item.size} · {item.category}
+                </span>
+              </div>
+              <label className="admin-price-input">
+                ₦
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="100"
+                  step="50"
+                  value={draft ?? item.estimated_price}
+                  onChange={(event) => setDrafts((previous) => ({ ...previous, [item.id]: event.target.value }))}
+                  aria-label={`Price of ${item.name} ${item.size}`}
+                />
+              </label>
+              <div className="admin-price-actions">
+                {changed ? (
+                  <button
+                    type="button"
+                    className="admin-save"
+                    disabled={saving === item.id}
+                    onClick={() => save(item, { estimatedPrice: Number(draft) })}
+                  >
+                    {saving === item.id ? "…" : "Save"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="admin-toggle"
+                    disabled={saving === item.id}
+                    onClick={() => save(item, { isActive: !item.is_active })}
+                  >
+                    {item.is_active ? "Hide" : "Show"}
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {visible.length > 200 && <p className="admin-footnote">Showing 200 of {visible.length}. Search to narrow down.</p>}
+    </section>
+  );
+}

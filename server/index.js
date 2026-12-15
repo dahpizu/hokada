@@ -2296,6 +2296,55 @@ app.get("/api/deliveries/:deliveryId/receipt", requireCustomer, async (req, res)
 // returning, or the webhook never arrived). Paystack decides:
 // success → recorded as paid; abandoned/failed/missing → released so the
 // customer can pay again; anything else → still pending.
+// Settle a delivery stuck on "pending" by asking Paystack what happened:
+// record a successful payment, or release an abandoned one so it can be paid
+// again. Used by the customer's order page and the admin page.
+async function settlePendingPayment(delivery) {
+  if (delivery.payment_status !== "pending" || !delivery.payment_reference) {
+    return { paymentStatus: delivery.payment_status };
+  }
+
+  const reference = delivery.payment_reference;
+  const referenceStatus = await inspectPaystackReference(reference);
+
+  if (referenceStatus === "success") {
+    const verification = await verifyAndRecordPayment(reference);
+    if (verification.verified) return { paymentStatus: "paid" };
+    return {
+      paymentStatus: "pending",
+      message: "Paystack shows a payment we could not match to this delivery. Do not pay again; contact support.",
+    };
+  }
+
+  const age = Date.now() - Date.parse(delivery.updated_at || "");
+  const settled = ["missing", "abandoned", "failed"].includes(referenceStatus);
+  if (settled && (!Number.isFinite(age) || age >= PAYMENT_RESERVATION_GRACE_MS) && !delivery.paid_at) {
+    const { data: released, error: releaseError } = await supabase
+      .from("deliveries")
+      .update({
+        payment_status: "unpaid",
+        payment_provider: null,
+        payment_reference: null,
+        payment_amount_kobo: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", delivery.id)
+      .eq("payment_status", "pending")
+      .eq("payment_reference", reference)
+      .is("paid_at", null)
+      .select("id")
+      .maybeSingle();
+
+    if (releaseError) throw releaseError;
+    if (released) return { paymentStatus: "unpaid" };
+  }
+
+  return {
+    paymentStatus: "pending",
+    message: "Your last payment is still being processed. Check again in a few minutes.",
+  };
+}
+
 app.post(
   "/api/deliveries/:deliveryId/check-payment",
   paymentLimiter,
@@ -2316,50 +2365,7 @@ app.post(
 
       if (error) throw error;
       if (!delivery) return res.status(404).json({ error: "Delivery not found." });
-      if (delivery.payment_status !== "pending" || !delivery.payment_reference) {
-        return res.json({ paymentStatus: delivery.payment_status });
-      }
-
-      const reference = delivery.payment_reference;
-      const referenceStatus = await inspectPaystackReference(reference);
-
-      if (referenceStatus === "success") {
-        const verification = await verifyAndRecordPayment(reference);
-        if (verification.verified) return res.json({ paymentStatus: "paid" });
-        return res.json({
-          paymentStatus: "pending",
-          message: "Paystack shows a payment we could not match to this delivery. Do not pay again; contact support.",
-        });
-      }
-
-      const age = Date.now() - Date.parse(delivery.updated_at || "");
-      const settled = ["missing", "abandoned", "failed"].includes(referenceStatus);
-      if (settled && (!Number.isFinite(age) || age >= PAYMENT_RESERVATION_GRACE_MS) && !delivery.paid_at) {
-        const { data: released, error: releaseError } = await supabase
-          .from("deliveries")
-          .update({
-            payment_status: "unpaid",
-            payment_provider: null,
-            payment_reference: null,
-            payment_amount_kobo: null,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", delivery.id)
-          .eq("customer_id", req.customer.id)
-          .eq("payment_status", "pending")
-          .eq("payment_reference", reference)
-          .is("paid_at", null)
-          .select("id")
-          .maybeSingle();
-
-        if (releaseError) throw releaseError;
-        if (released) return res.json({ paymentStatus: "unpaid" });
-      }
-
-      return res.json({
-        paymentStatus: "pending",
-        message: "Your last payment is still being processed. Check again in a few minutes.",
-      });
+      return res.json(await settlePendingPayment(delivery));
     } catch (checkError) {
       console.error("Payment check failed:", checkError.message);
       return res.status(502).json({ error: "Could not check the payment right now. Please try again." });
@@ -2644,6 +2650,299 @@ app.get(
     }
   }
 );
+
+/*
+ * =========================================================
+ * ADMIN
+ * =========================================================
+ * Only accounts whose Supabase app_metadata.role is "admin" may use these
+ * routes. app_metadata can only be changed with the service-role key, so a
+ * user can never make themselves an admin.
+ */
+const adminLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many admin requests. Please wait a moment." },
+});
+
+function requireAdmin(req, res, next) {
+  if (req.customer?.app_metadata?.role !== "admin") {
+    return res.status(403).json({ error: "This account is not an admin." });
+  }
+  return next();
+}
+
+const admin = [adminLimiter, requireCustomer, requireAdmin];
+
+const ADMIN_DELIVERY_COLUMNS = `${DELIVERY_SELECT}, payment_reference, payment_amount_kobo, paid_at, refund_status, refund_amount_kobo`;
+const ACTIVE_DELIVERY_STATUSES = [
+  "awaiting_payment", "searching", "pending", "accepted", "in_transit", "arrived",
+  "collected", "going_to_dropoff", "arrived_at_dropoff",
+];
+const ADMIN_STALE_SEARCH_MS = 30 * 60 * 1000;
+
+function startOfLagosDay() {
+  // Lagos is UTC+1 all year.
+  const now = new Date(Date.now() + 60 * 60 * 1000);
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 60 * 60 * 1000);
+}
+
+// Why an order needs a human to look at it, or null.
+function adminAttentionReason(delivery) {
+  if (delivery.payment_status === "pending") return "Payment stuck on pending";
+  if (delivery.refund_status === "failed") return "Refund failed";
+  if (delivery.refund_status === "pending") return "Refund not confirmed";
+  const age = Date.now() - Date.parse(delivery.created_at);
+  if (delivery.status === "searching" && age > ADMIN_STALE_SEARCH_MS) return "No rider for 30+ minutes";
+  if (
+    delivery.status === "arrived_at_dropoff" && delivery.payment_status === "unpaid" &&
+    Date.now() - Date.parse(delivery.updated_at || delivery.created_at) > ADMIN_STALE_SEARCH_MS
+  ) {
+    return "Delivered but not paid";
+  }
+  return null;
+}
+
+async function attachPeople(deliveries) {
+  const customerIds = [...new Set(deliveries.map((d) => d.customer_id).filter(Boolean))];
+  if (customerIds.length === 0) return deliveries;
+  const { data, error } = await supabase
+    .from("customer_profiles")
+    .select("id, full_name, phone")
+    .in("id", customerIds);
+  if (error) throw error;
+  const byId = new Map((data || []).map((profile) => [profile.id, profile]));
+  return deliveries.map((delivery) => {
+    const profile = byId.get(delivery.customer_id);
+    return {
+      ...delivery,
+      customer_full_name: profile?.full_name || delivery.customer_name || null,
+      customer_phone: profile?.phone || null,
+      attention: adminAttentionReason(delivery),
+    };
+  });
+}
+
+app.get("/api/admin/me", ...admin, (req, res) => {
+  res.json({ admin: true, email: req.customer.email });
+});
+
+app.get("/api/admin/overview", ...admin, async (_req, res) => {
+  try {
+    const since = startOfLagosDay().toISOString();
+    const [today, active, riders] = await Promise.all([
+      supabase.from("deliveries").select(ADMIN_DELIVERY_COLUMNS).gte("created_at", since),
+      supabase.from("deliveries").select(ADMIN_DELIVERY_COLUMNS).in("status", ACTIVE_DELIVERY_STATUSES),
+      supabase.from("rider_profiles").select("approval_status, is_online"),
+    ]);
+    for (const result of [today, active, riders]) if (result.error) throw result.error;
+
+    const paidToday = (today.data || []).filter((d) => d.payment_status === "paid");
+    const pendingRefunds = await supabase
+      .from("deliveries")
+      .select("id", { count: "exact", head: true })
+      .in("refund_status", ["failed", "pending"]);
+    if (pendingRefunds.error) throw pendingRefunds.error;
+
+    const attention = new Set([
+      ...(active.data || []).filter((d) => adminAttentionReason(d)).map((d) => d.id),
+    ]);
+
+    res.json({
+      ordersToday: (today.data || []).length,
+      deliveredToday: (today.data || []).filter((d) => d.status === "delivered").length,
+      activeOrders: (active.data || []).length,
+      feesToday: paidToday.reduce((sum, d) => sum + Number(d.delivery_fee || 0), 0),
+      groceriesToday: paidToday
+        .filter((d) => d.delivery_kind === "errand")
+        .reduce((sum, d) => sum + Number(d.goods_budget || 0), 0),
+      ridersOnline: (riders.data || []).filter((r) => r.is_online && r.approval_status === "approved").length,
+      ridersApproved: (riders.data || []).filter((r) => r.approval_status === "approved").length,
+      ridersWaiting: (riders.data || []).filter((r) => r.approval_status === "pending").length,
+      needsAttention: attention.size + (pendingRefunds.count || 0),
+    });
+  } catch (error) {
+    console.error("Admin overview failed:", error.message);
+    res.status(500).json({ error: "Could not load the overview." });
+  }
+});
+
+app.get("/api/admin/deliveries", ...admin, async (req, res) => {
+  const filter = String(req.query.filter || "attention");
+  try {
+    let query = supabase
+      .from("deliveries")
+      .select(ADMIN_DELIVERY_COLUMNS)
+      .order("created_at", { ascending: false })
+      .limit(150);
+
+    if (filter === "active") query = query.in("status", ACTIVE_DELIVERY_STATUSES);
+    else if (filter === "today") query = query.gte("created_at", startOfLagosDay().toISOString());
+    else if (filter === "attention") {
+      query = query.or(
+        `status.in.(${ACTIVE_DELIVERY_STATUSES.join(",")}),payment_status.eq.pending,refund_status.in.(failed,pending)`
+      );
+    }
+
+    const { data, error } = await query;
+    if (error) throw error;
+    let deliveries = await attachPeople(data || []);
+    if (filter === "attention") deliveries = deliveries.filter((d) => d.attention);
+    res.json({ deliveries });
+  } catch (error) {
+    console.error("Admin deliveries failed:", error.message);
+    res.status(500).json({ error: "Could not load orders." });
+  }
+});
+
+app.post("/api/admin/deliveries/:deliveryId/check-payment", requireConfiguration, ...admin, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  try {
+    const delivery = await getDelivery(req.params.deliveryId);
+    if (!delivery) return res.status(404).json({ error: "Delivery not found." });
+    res.json(await settlePendingPayment(delivery));
+  } catch (error) {
+    console.error("Admin payment check failed:", error.message);
+    res.status(502).json({ error: "Could not reach Paystack. Try again." });
+  }
+});
+
+app.post("/api/admin/deliveries/:deliveryId/cancel", ...admin, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  try {
+    const existing = await getDelivery(req.params.deliveryId);
+    if (!existing) return res.status(404).json({ error: "Delivery not found." });
+    if (canRefundCancelErrand(existing)) return cancelPrepaidErrand(existing, res);
+
+    const { data, error } = await supabase
+      .from("deliveries")
+      .update({ status: "cancelled", updated_at: new Date().toISOString() })
+      .eq("id", existing.id)
+      .eq("payment_status", "unpaid")
+      .in("status", CUSTOMER_CANCELLABLE_STATUSES)
+      .select("id, status")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      return res.status(409).json({
+        error: "Only unpaid orders that haven't been picked up, or paid errands with no rider yet, can be cancelled here.",
+      });
+    }
+    res.json({ delivery: data });
+  } catch (error) {
+    console.error("Admin cancel failed:", error.message);
+    res.status(500).json({ error: "Could not cancel this order." });
+  }
+});
+
+app.post("/api/admin/deliveries/:deliveryId/retry-refund", requireConfiguration, ...admin, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  try {
+    const { data: delivery, error } = await supabase
+      .from("deliveries")
+      .select("id, payment_reference, refund_status, refund_amount_kobo")
+      .eq("id", req.params.deliveryId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!delivery) return res.status(404).json({ error: "Delivery not found." });
+    if (!["failed", "pending"].includes(delivery.refund_status) || !delivery.payment_reference) {
+      return res.status(409).json({ error: "This order has no failed refund to retry." });
+    }
+    const refundStatus = await settleRefund(delivery.id, delivery.payment_reference, Number(delivery.refund_amount_kobo));
+    res.json({ refundStatus });
+  } catch (error) {
+    console.error("Admin refund retry failed:", error.message);
+    res.status(500).json({ error: "Could not retry the refund." });
+  }
+});
+
+app.get("/api/admin/riders", ...admin, async (_req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from("rider_profiles")
+      .select("id, full_name, phone, bike_model, plate_number, vehicle_type, approval_status, is_online, rating, total_deliveries, total_earnings, created_at")
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    res.json({ riders: data || [] });
+  } catch (error) {
+    console.error("Admin riders failed:", error.message);
+    res.status(500).json({ error: "Could not load riders." });
+  }
+});
+
+app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
+  const status = req.body?.status;
+  if (!isUuid(req.params.riderId) || !["approved", "rejected", "pending"].includes(status)) {
+    return res.status(400).json({ error: "Choose approve or reject." });
+  }
+  try {
+    const update = { approval_status: status, updated_at: new Date().toISOString() };
+    if (status !== "approved") update.is_online = false;
+    const { data, error } = await supabase
+      .from("rider_profiles")
+      .update(update)
+      .eq("id", req.params.riderId)
+      .select("id, approval_status, is_online")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(404).json({ error: "Rider not found." });
+    res.json({ rider: data });
+  } catch (error) {
+    console.error("Admin rider approval failed:", error.message);
+    res.status(500).json({ error: "Could not update this rider." });
+  }
+});
+
+app.get("/api/admin/grocery-items", ...admin, async (_req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from("grocery_items")
+      .select("id, name, size, category, estimated_price, is_active, updated_at")
+      .order("category")
+      .order("name");
+    if (error) throw error;
+    res.json({ items: data || [] });
+  } catch (error) {
+    console.error("Admin grocery list failed:", error.message);
+    res.status(500).json({ error: "Could not load the price list." });
+  }
+});
+
+app.patch("/api/admin/grocery-items/:itemId", ...admin, async (req, res) => {
+  if (!isUuid(req.params.itemId)) return res.status(400).json({ error: "Invalid item." });
+  const update = {};
+  if (req.body?.estimatedPrice !== undefined) {
+    const price = Number(req.body.estimatedPrice);
+    if (!Number.isInteger(price) || price < MIN_CUSTOM_ITEM_PRICE || price > MAX_CUSTOM_ITEM_PRICE) {
+      return res.status(400).json({
+        error: `Price must be a whole number between ₦${MIN_CUSTOM_ITEM_PRICE} and ₦${MAX_CUSTOM_ITEM_PRICE.toLocaleString("en-NG")}.`,
+      });
+    }
+    update.estimated_price = price;
+  }
+  if (req.body?.isActive !== undefined) {
+    if (typeof req.body.isActive !== "boolean") return res.status(400).json({ error: "Invalid visibility." });
+    update.is_active = req.body.isActive;
+  }
+  if (Object.keys(update).length === 0) return res.status(400).json({ error: "Nothing to change." });
+
+  try {
+    const { data, error } = await supabase
+      .from("grocery_items")
+      .update(update)
+      .eq("id", req.params.itemId)
+      .select("id, name, size, category, estimated_price, is_active, updated_at")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(404).json({ error: "Item not found." });
+    res.json({ item: data });
+  } catch (error) {
+    console.error("Admin grocery update failed:", error.message);
+    res.status(500).json({ error: "Could not save this price." });
+  }
+});
 
 app.listen(PORT, () => {
   console.log(`HOKADA payment API listening on port ${PORT}`);

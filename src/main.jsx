@@ -5,6 +5,7 @@ import "./App.css";
 
 const App = lazy(() => import("./App.jsx"));
 const RiderApp = lazy(() => import("./components/Rider/RiderApp.jsx"));
+const AdminApp = lazy(() => import("./components/Admin/AdminApp.jsx"));
 
 const appBasePath = import.meta.env.BASE_URL.replace(/\/+$/, "");
 const currentPath = window.location.pathname;
@@ -15,7 +16,11 @@ const params = new URLSearchParams(window.location.search);
 
 const isRiderApp = path.startsWith("/rider") || params.get("app") === "rider";
 
-const RootApp = isRiderApp ? RiderApp : App;
+// The admin page lives at ?app=admin so it works on GitHub Pages without
+// server-side routes. The server checks every admin request.
+const isAdminApp = params.get("app") === "admin";
+
+const RootApp = isAdminApp ? AdminApp : isRiderApp ? RiderApp : App;
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
