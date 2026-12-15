@@ -1755,6 +1755,47 @@ app.post("/api/deliveries/:deliveryId/cancel", requireCustomer, async (req, res)
   }
 });
 
+// The rider on a customer's order: what the customer needs to recognise
+// them and see their record. Bank details and earnings stay private.
+app.get("/api/deliveries/:deliveryId/rider", requireCustomer, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  try {
+    const { data: delivery, error } = await supabase
+      .from("deliveries")
+      .select("rider_id, status")
+      .eq("id", req.params.deliveryId)
+      .eq("customer_id", req.customer.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!delivery?.rider_id) return res.json({ rider: null });
+
+    const { data: rider, error: riderError } = await supabase
+      .from("rider_profiles")
+      .select("full_name, phone, vehicle_type, bike_model, plate_number, rating, total_deliveries, created_at, approval_status")
+      .eq("id", delivery.rider_id)
+      .maybeSingle();
+    if (riderError) throw riderError;
+    if (!rider || rider.approval_status !== "approved") return res.json({ rider: null });
+
+    res.json({
+      rider: {
+        name: rider.full_name,
+        // Only while the trip is on, so customers can call if chat isn't enough.
+        phone: isChatAvailableStatus(delivery.status) ? rider.phone : null,
+        vehicleType: rider.vehicle_type,
+        bike: rider.bike_model,
+        plate: rider.plate_number,
+        rating: rider.rating,
+        totalDeliveries: rider.total_deliveries,
+        joinedAt: rider.created_at,
+      },
+    });
+  } catch (error) {
+    console.error("Could not load the order's rider:", error.message);
+    res.status(500).json({ error: "Could not load your rider." });
+  }
+});
+
 app.get("/api/deliveries/:deliveryId/messages", chatLimiter, requireCustomer, async (req, res) => {
   if (!isUuid(req.params.deliveryId)) {
     return res.status(400).json({ error: "Invalid delivery ID." });

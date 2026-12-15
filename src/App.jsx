@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { createElement, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import GoogleAddressInput from "./components/GoogleAddressInput";
 import TrackingChat from "./components/TrackingChat";
@@ -9,9 +9,11 @@ import {
   canPayDeliveryFee,
   getDeliveryPaymentStatus,
   getDisplayDeliveryStatus,
+  isChatAvailableStatus,
   isDeliveryComplete,
   isErrand,
 } from "../shared/deliveryState.js";
+import { VEHICLE_TYPES } from "../shared/vehicles.js";
 import { canRefundCancelErrand } from "../shared/cancellation.js";
 import ErrandBookingPage from "./components/Errand/ErrandBookingPage";
 import { HokadaChangeBadge, HokadaChangeCard } from "./components/Wallet/HokadaChange";
@@ -22,6 +24,7 @@ import CompleteProfile from "./components/CompleteProfile";
 import NotificationPrompt from "./components/NotificationPrompt";
 import { scrollToTop } from "./lib/scrollToTop";
 import OrdersPage from "./components/Orders/OrdersPage";
+import { describeOrder } from "./components/Orders/orderStatus";
 import OrderDetailsPage from "./components/Orders/OrderDetailsPage";
 import ErrandSummary from "./components/Errand/ErrandSummary";
 import {
@@ -46,7 +49,9 @@ import {
   ShoppingBasket,
   Navigation,
   Flag,
+  Home,
   LoaderCircle,
+  MessageCircle,
   XCircle,
 } from "lucide-react";
 
@@ -171,27 +176,15 @@ function mapDeliveryHistory(delivery) {
 async function fetchAssignedRiderProfile(deliveryId) {
   if (!supabase || !deliveryId) return null;
 
-  const { data, error } = await supabase.rpc(
-    "get_delivery_rider_profile",
-    { p_delivery_id: deliveryId }
-  );
-
-  if (error) {
+  try {
+    const { rider } = await paymentApiRequest(
+      `/api/deliveries/${encodeURIComponent(deliveryId)}/rider`
+    );
+    return rider || null;
+  } catch (error) {
     console.error("Could not load assigned rider profile:", error);
     return null;
   }
-
-  const profile = Array.isArray(data) ? data[0] : data;
-
-  if (!profile) return null;
-
-  return {
-    name: profile.full_name || null,
-    phone: profile.phone || null,
-    bike: profile.bike_model || null,
-    plate: profile.plate_number || null,
-    rating: profile.rating ?? null,
-  };
 }
 
 /*
@@ -1025,6 +1018,7 @@ function App() {
   } else if (page === "tracking" || page === "matching") {
     currentRoute = currentBooking?.id ? `#/track/${currentBooking.id}` : "#/";
   } else if (page === "profile") currentRoute = "#/profile";
+  else if (page === "wallet") currentRoute = "#/wallet";
 
   const openRoute = useCallback(
     async (hash) => {
@@ -1035,6 +1029,7 @@ function App() {
         if (section === "send") return setPage("booking");
         if (section === "shop") return setPage("errand");
         if (section === "profile") return setPage("profile");
+        if (section === "wallet") return setPage("wallet");
         if (section === "track" && validId) {
           return await handlePaymentVerified(validId, { requirePaid: false });
         }
@@ -1290,6 +1285,8 @@ function App() {
    * =========================================================
    */
 
+  const hasActiveOrder = deliveries.some((item) => describeOrder(item).group === "active");
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -1303,30 +1300,12 @@ function App() {
           </div>
         </button>
 
-        <nav className="topbar-actions" aria-label="Account">
-          <button
-            className={`topbar-link ${["deliveries", "delivery-details"].includes(page) ? "active" : ""}`}
-            onClick={() => setPage("deliveries")}
-          >
-            <Package size={18} />
-            <span>My orders</span>
-          </button>
-
-          <button
-            className={`profile-button ${page === "profile" ? "active" : ""}`}
-            onClick={() => setPage("profile")}
-            aria-label="My profile"
-            title="My profile"
-          >
-            <User size={19} />
-          </button>
-        </nav>
       </header>
 
       <main className="main-content">
         {page === "home" && (
           <HomePage
-            onWallet={() => setPage("profile")}
+            onWallet={() => setPage("wallet")}
             onShop={() => setPage("errand")}
             onBook={openBooking}
           />
@@ -1440,6 +1419,8 @@ function App() {
           />
         )}
 
+        {page === "wallet" && <WalletPage onBack={goHome} />}
+
         {page === "profile" && (
           <ProfilePage
             customerUser={customerUser}
@@ -1461,6 +1442,30 @@ function App() {
         )}
       </main>
 
+      {CUSTOMER_TAB_PAGES.includes(page) && (
+        <nav className="customer-tabs" aria-label="Main">
+          {CUSTOMER_TABS.map(({ id, label, icon, pages }) => {
+            const active = pages.includes(page);
+            return (
+              <button
+                key={id}
+                type="button"
+                className={active ? "active" : ""}
+                aria-current={active ? "page" : undefined}
+                onClick={() => (id === "home" ? goHome() : setPage(id === "orders" ? "deliveries" : id))}
+              >
+                <span className="customer-tab-icon">
+                  {createElement(icon, { size: 21 })}
+                  {id === "orders" && hasActiveOrder && !active && (
+                    <span className="customer-tab-dot" aria-label="Order in progress" />
+                  )}
+                </span>
+                {label}
+              </button>
+            );
+          })}
+        </nav>
+      )}
     </div>
   );
 }
@@ -2340,46 +2345,16 @@ function TrackingPage({
           </div>
         </div>
 
-        <div className="rider-card">
-          <div className="rider-avatar">
-            <Bike size={24} />
+        {rider && <AssignedRiderCard rider={rider} chatAvailable={isChatAvailableStatus(status)} />}
+
+        {isChatAvailableStatus(status) && (
+          <div id="order-chat">
+            <TrackingChat
+              deliveryId={delivery?.id}
+              status={status}
+              paymentStatus={trackingPaymentStatus}
+            />
           </div>
-
-          <div className="rider-details">
-            <span>Your rider</span>
-            <strong>{rider?.name || "HOKADA rider"}</strong>
-
-            <small>
-              {[rider?.bike, rider?.plate].filter(Boolean).join(" • ") ||
-                "Vehicle details unavailable"}
-            </small>
-          </div>
-
-          {rider?.phone ? (
-            <a
-              className="call-rider-button"
-              href={`tel:${rider.phone}`}
-              aria-label="Call rider"
-            >
-              <Phone size={18} />
-            </a>
-          ) : (
-            <span
-              className="call-rider-button"
-              aria-label="Rider phone number unavailable"
-              title="Rider phone number unavailable"
-            >
-              <Phone size={18} />
-            </span>
-          )}
-        </div>
-
-        {liveTrackingActive && (
-          <TrackingChat
-            deliveryId={delivery?.id}
-            status={status}
-            paymentStatus={trackingPaymentStatus}
-          />
         )}
 
         <div className="tracking-actions">
@@ -2402,6 +2377,100 @@ function TrackingPage({
  * PROFILE PAGE
  * =========================================================
  */
+
+/*
+ * =========================================================
+ * BOTTOM TABS
+ * =========================================================
+ */
+
+const CUSTOMER_TABS = [
+  { id: "home", label: "Home", icon: Home, pages: ["home"] },
+  { id: "orders", label: "Orders", icon: Package, pages: ["deliveries", "delivery-details", "tracking"] },
+  { id: "wallet", label: "Wallet", icon: Wallet, pages: ["wallet"] },
+  { id: "profile", label: "Profile", icon: User, pages: ["profile"] },
+];
+
+// Booking and checkout have their own buttons at the bottom; tabs hide there.
+const CUSTOMER_TAB_PAGES = CUSTOMER_TABS.flatMap((tab) => tab.pages);
+
+function WalletPage({ onBack }) {
+  return (
+    <div className="page wallet-page">
+      <PageHeader title="Wallet" subtitle="Your Hokada Change balance." onBack={onBack} />
+      <HokadaChangeCard />
+      <section className="wallet-explainer">
+        <h2>How Hokada Change works</h2>
+        <ol>
+          <li>You pay an estimate for your shopping before the rider goes to the shop.</li>
+          <li>The rider uploads the receipt, so you see exactly what was spent.</li>
+          <li>Anything not spent, including items that weren’t available, comes back here as Hokada Change.</li>
+        </ol>
+      </section>
+    </div>
+  );
+}
+
+/*
+ * =========================================================
+ * YOUR RIDER (tracking page)
+ * =========================================================
+ */
+
+function AssignedRiderCard({ rider, chatAvailable }) {
+  const vehicle = VEHICLE_TYPES[rider.vehicleType];
+  const joined = rider.joinedAt
+    ? new Date(rider.joinedAt).toLocaleDateString("en-NG", { month: "short", year: "numeric" })
+    : null;
+
+  function openChat() {
+    const chat = document.getElementById("order-chat");
+    chat?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (chat && !chat.querySelector(".hokada-chat-box")) {
+      chat.querySelector(".hokada-chat-open-button")?.click();
+    }
+  }
+
+  return (
+    <section className="assigned-rider">
+      <div className="assigned-rider-top">
+        <div className="assigned-rider-avatar" aria-hidden="true">
+          {(rider.name || "H").trim().charAt(0).toUpperCase()}
+        </div>
+        <div className="assigned-rider-name">
+          <span>Your rider</span>
+          <strong>{rider.name || "HOKADA rider"}</strong>
+          <small>
+            ⭐ {rider.rating != null ? Number(rider.rating).toFixed(1) : "New"} ·{" "}
+            {rider.totalDeliveries || 0} deliveries{joined ? ` · since ${joined}` : ""}
+          </small>
+        </div>
+      </div>
+
+      <div className="assigned-rider-vehicle">
+        <span>
+          {vehicle?.emoji || "🏍️"} {vehicle?.label || "Motorcycle"}
+          {rider.bike ? ` · ${rider.bike}` : ""}
+        </span>
+        {rider.plate && <strong className="assigned-rider-plate">{rider.plate}</strong>}
+      </div>
+
+      {chatAvailable && (
+        <div className="assigned-rider-actions">
+          <button type="button" className="primary-button" onClick={openChat}>
+            <MessageCircle size={18} />
+            Chat with rider
+          </button>
+          {rider.phone && (
+            <a className="assigned-rider-call" href={`tel:${rider.phone}`} aria-label="Call rider" title="Call rider">
+              <Phone size={18} />
+            </a>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
 
 function ProfilePage({ customerUser, onBack, onLogout }) {
   const [profile, setProfile] = useState(null);
@@ -2459,8 +2528,6 @@ function ProfilePage({ customerUser, onBack, onLogout }) {
           <p>{customerUser?.email}</p>
         </div>
       </section>
-
-      <HokadaChangeCard />
 
       <section className="profile-menu">
         <div className="profile-menu-item">

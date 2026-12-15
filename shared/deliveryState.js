@@ -35,6 +35,17 @@ export function canPayDeliveryFee(delivery) {
   );
 }
 
+// Customer and rider can chat for the whole trip, from the moment a rider
+// accepts until the order is delivered.
+export const CHAT_STATUSES = Object.freeze([
+  "accepted",
+  "in_transit",
+  "arrived",
+  "collected",
+  "going_to_dropoff",
+  "arrived_at_dropoff",
+]);
+
 export function isChatAvailableStatus(status) {
-  return ["arrived", "collected"].includes(status);
+  return CHAT_STATUSES.includes(status);
 }

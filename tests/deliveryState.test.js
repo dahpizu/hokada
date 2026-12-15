@@ -31,11 +31,13 @@ test("unpaid arrival remains at drop-off and can be paid only with a valid fee",
   assert.equal(canPayDeliveryFee({ ...payable, payment_status: "pending" }), false);
 });
 
-test("chat is available only during pickup and package collection stages", () => {
-  assert.equal(isChatAvailableStatus("arrived"), true);
-  assert.equal(isChatAvailableStatus("collected"), true);
-  assert.equal(isChatAvailableStatus("arrived_at_dropoff"), false);
-  assert.equal(isChatAvailableStatus("delivered"), false);
+test("chat is available for the whole trip once a rider accepts", () => {
+  for (const status of ["accepted", "in_transit", "arrived", "collected", "going_to_dropoff", "arrived_at_dropoff"]) {
+    assert.equal(isChatAvailableStatus(status), true, status);
+  }
+  for (const status of ["awaiting_payment", "searching", "pending", "delivered", "cancelled"]) {
+    assert.equal(isChatAvailableStatus(status), false, status);
+  }
 });
 
 test("delivered status remains complete", () => {

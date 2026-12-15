@@ -9,7 +9,9 @@ export default function TrackingChat({ deliveryId, status, paymentStatus }) {
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const chatEnabled = isChatAvailableStatus(status) && paymentStatus !== "paid";
+  // paymentStatus is accepted for compatibility; chat follows the trip.
+  void paymentStatus;
+  const chatEnabled = isChatAvailableStatus(status);
 
   useEffect(() => {
     if (!deliveryId || !chatEnabled || !isOpen) {
@@ -102,8 +104,8 @@ export default function TrackingChat({ deliveryId, status, paymentStatus }) {
             <strong>Chat is temporarily unavailable</strong>
 
             <span>
-              Chat becomes available when the rider arrives at pickup, after the
-              package is collected, and when the rider arrives at drop-off.
+              Chat opens as soon as a rider accepts your order and stays open
+              until it is delivered.
             </span>
           </div>
         </div>

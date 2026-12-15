@@ -660,7 +660,7 @@ export default function RiderApp() {
    */
 
   return (
-    <div className="rider-app">
+    <div className={`rider-app ${isOnline ? "is-online" : "is-offline"}`}>
       <header className="rider-header">
         <div>
           <div className="rider-brand">
@@ -680,6 +680,18 @@ export default function RiderApp() {
 
         </div>
       </header>
+
+      <button
+        type="button"
+        className="rider-status-strip"
+        onClick={() => updateOnlineStatus(!isOnline)}
+        aria-label={isOnline ? "You are online. Tap to go offline." : "You are offline. Tap to go online."}
+      >
+        <span className="rider-status-dot" aria-hidden="true" />
+        {isOnline
+          ? "You're online — new jobs will reach you"
+          : "You're offline — tap here to go online and get jobs"}
+      </button>
 
       <main className="rider-content rider-tabbed">
         {tab === "jobs" && (

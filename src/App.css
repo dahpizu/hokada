@@ -10198,3 +10198,305 @@ body:has(.wizard-footer) .app-footer {
 #root > .app-footer {
   flex: none;
 }
+
+/* =========================================================
+   Rider app: online / offline look
+   ========================================================= */
+.rider-app {
+  transition: background-color 0.5s ease;
+}
+
+.rider-app .rider-header {
+  transition: background 0.5s ease, border-color 0.5s ease;
+}
+
+.rider-app.is-online {
+  background: linear-gradient(180deg, #ecfdf5 0%, #f7fdf9 260px, #f7f6f4 100%);
+}
+
+.rider-app.is-online .rider-header {
+  border-bottom-color: transparent;
+  background: linear-gradient(120deg, #047857, #10b981 55%, #34d399);
+  background-size: 200% 200%;
+  animation: rider-online-glow 8s ease infinite;
+}
+
+.rider-app.is-online .rider-brand,
+.rider-app.is-online .rider-brand span,
+.rider-app.is-online .rider-subtitle {
+  color: #ffffff;
+}
+
+.rider-app.is-online .rider-online-toggle.online {
+  background: #ffffff;
+  color: #047857;
+  box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.6);
+  animation: rider-online-pulse 2.2s ease-out infinite;
+}
+
+.rider-app.is-offline {
+  background: #eceef2;
+}
+
+.rider-app.is-offline .rider-header {
+  border-bottom-color: transparent;
+  background: linear-gradient(120deg, #334155, #475569);
+}
+
+.rider-app.is-offline .rider-brand,
+.rider-app.is-offline .rider-brand span,
+.rider-app.is-offline .rider-subtitle {
+  color: #e2e8f0;
+}
+
+.rider-app.is-offline .rider-online-toggle.offline {
+  background: #f97316;
+  color: #ffffff;
+}
+
+.rider-status-strip {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: 0;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.rider-app.is-online .rider-status-strip {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.rider-app.is-offline .rider-status-strip {
+  background: #cbd5e1;
+  color: #334155;
+}
+
+.rider-status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.rider-app.is-online .rider-status-dot {
+  background: #10b981;
+  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+  animation: rider-dot-pulse 1.6s ease-out infinite;
+}
+
+.rider-app.is-offline .rider-status-dot {
+  background: #64748b;
+}
+
+.rider-app.is-offline .rider-content {
+  filter: saturate(0.85);
+}
+
+@keyframes rider-online-glow {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+@keyframes rider-online-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.6); }
+  70% { box-shadow: 0 0 0 10px rgba(255, 255, 255, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+}
+
+@keyframes rider-dot-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+  70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rider-app.is-online .rider-header,
+  .rider-app.is-online .rider-online-toggle.online,
+  .rider-app.is-online .rider-status-dot {
+    animation: none;
+  }
+}
+
+/* =========================================================
+   Customer: your rider card
+   ========================================================= */
+.assigned-rider {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0;
+  padding: 16px;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(10, 15, 26, 0.08);
+}
+
+.assigned-rider-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.assigned-rider-avatar {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #1d3564, #14213d);
+  color: #ffffff;
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.assigned-rider-name {
+  display: grid;
+  gap: 2px;
+}
+
+.assigned-rider-name span {
+  color: #807b75;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.assigned-rider-name strong {
+  color: #14213d;
+  font-size: 18px;
+}
+
+.assigned-rider-name small {
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.assigned-rider-vehicle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f4f5f8;
+  color: #374151;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.assigned-rider-plate {
+  padding: 4px 8px;
+  border: 2px solid #14213d;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #14213d;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.assigned-rider-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.assigned-rider-actions .primary-button {
+  flex: 1;
+}
+
+.assigned-rider-call {
+  display: grid;
+  width: 54px;
+  flex: none;
+  place-items: center;
+  border: 1px solid rgba(10, 15, 26, 0.1);
+  border-radius: 16px;
+  background: #ffffff;
+  color: #14213d;
+}
+
+/* =========================================================
+   Customer app: bottom tabs and wallet page
+   ========================================================= */
+.customer-tabs {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  border-top: 1px solid #e9e7e4;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+}
+
+.customer-tabs button {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: #807b75;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.customer-tabs button.active {
+  background: #fff1e6;
+  color: #c2410c;
+}
+
+.customer-tab-icon {
+  position: relative;
+  display: inline-grid;
+}
+
+.customer-tab-dot {
+  position: absolute;
+  top: -2px;
+  right: -5px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: #f97316;
+  animation: rider-dot-pulse 1.6s ease-out infinite;
+}
+
+body:has(.customer-tabs) .app-footer {
+  padding-bottom: calc(84px + env(safe-area-inset-bottom));
+}
+
+.wallet-explainer {
+  margin-top: 14px;
+  padding: 18px;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(10, 15, 26, 0.08);
+}
+
+.wallet-explainer h2 {
+  margin: 0 0 10px;
+  color: #14213d;
+  font-size: 17px;
+}
+
+.wallet-explainer ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+  color: #4b5563;
+  font-size: 14px;
+  line-height: 1.5;
+}
