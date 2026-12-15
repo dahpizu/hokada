@@ -11100,3 +11100,15 @@ body:has(.customer-tabs) .app-footer {
 .errand-price-change strong {
   color: #16a34a;
 }
+
+.tracking-map-hidden {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: #f8f7f6;
+  color: #706d68;
+  font-size: 14px;
+  font-weight: 600;
+}

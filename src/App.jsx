@@ -2018,6 +2018,9 @@ function TrackingPage({
   const paymentIsPending = paymentStatus === "pending";
   const isMatchingRider = ["searching", "pending"].includes(status) && !rider;
   const liveTrackingActive = !riderAtDestination && !isDelivered;
+  // Customers only see the rider on the map once the rider is at the
+  // store / pickup or carrying the order to them (the database enforces this too).
+  const riderMapVisible = liveTrackingActive && ["arrived", "collected", "going_to_dropoff"].includes(status);
   // Errands are prepaid, so payment must not switch off chat or the map.
   const trackingPaymentStatus = errand ? null : paymentStatus;
   const paymentIsAvailable = canPayDeliveryFee(delivery);
@@ -2265,7 +2268,18 @@ function TrackingPage({
         </div>
 
 
-        {delivery?.id && liveTrackingActive && (
+        {delivery?.id && liveTrackingActive && !riderMapVisible && !isMatchingRider && (
+          <div className="tracking-map-hidden">
+            <MapPin size={20} />
+            <span>
+              {errand
+                ? "You’ll see your rider on the map once they reach the store."
+                : "You’ll see your rider on the map once they reach the pickup point."}
+            </span>
+          </div>
+        )}
+
+        {delivery?.id && riderMapVisible && (
           <Suspense fallback={<div className="tracking-map-loading">Loading map…</div>}>
           <TrackingMap
             deliveryId={delivery.id}
