@@ -9,6 +9,7 @@ import { rateLimit } from "express-rate-limit";
 import { isChatAvailableStatus } from "../shared/deliveryState.js";
 import { computeRiderBalance } from "../shared/riderMoney.js";
 import { CUSTOMER_CHOICES, itemsLeftToCheck, lineLabel, markLine } from "../shared/errandItems.js";
+import { canRateDelivery, parseRating } from "../shared/ratings.js";
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
 import {
   CUSTOMER_CANCELLABLE_STATUSES,
@@ -215,7 +216,7 @@ async function requireCustomer(req, res, next) {
 }
 
 const RIDER_PROFILE_COLUMNS =
-  "id, full_name, approval_status, is_online, rating, vehicle_type, phone, bike_model, plate_number, total_deliveries, created_at";
+  "id, full_name, approval_status, is_online, rating, rating_count, vehicle_type, phone, bike_model, plate_number, total_deliveries, created_at";
 
 async function requireRider(req, res, next) {
   const authorization = req.headers.authorization || "";
@@ -943,10 +944,10 @@ function customerStatusMessage(delivery) {
             title: "Delivered ✅",
             body:
               Number(delivery.refund_amount_kobo) > 0
-                ? `Enjoy your shopping! ${nairaText(Number(delivery.refund_amount_kobo) / 100)} change was added to your Hokada Change.`
-                : "Enjoy your shopping! Thanks for using HOKADA.",
+                ? `${nairaText(Number(delivery.refund_amount_kobo) / 100)} change was added to your Hokada Change. Tap to rate your rider.`
+                : "Enjoy your shopping! Tap to rate your rider.",
           }
-        : { title: "Delivered ✅", body: "Your package was delivered. Thanks for using HOKADA." };
+        : { title: "Delivered ✅", body: "Your package was delivered. Tap to rate your rider." };
     default:
       return null;
   }
@@ -1771,7 +1772,7 @@ app.get("/api/deliveries/:deliveryId/rider", requireCustomer, async (req, res) =
 
     const { data: rider, error: riderError } = await supabase
       .from("rider_profiles")
-      .select("full_name, phone, vehicle_type, bike_model, plate_number, rating, total_deliveries, created_at, approval_status")
+      .select("full_name, phone, vehicle_type, bike_model, plate_number, rating, rating_count, total_deliveries, created_at, approval_status")
       .eq("id", delivery.rider_id)
       .maybeSingle();
     if (riderError) throw riderError;
@@ -1785,7 +1786,8 @@ app.get("/api/deliveries/:deliveryId/rider", requireCustomer, async (req, res) =
         vehicleType: rider.vehicle_type,
         bike: rider.bike_model,
         plate: rider.plate_number,
-        rating: rider.rating,
+        rating: rider.rating_count > 0 ? rider.rating : null,
+        ratingCount: rider.rating_count,
         totalDeliveries: rider.total_deliveries,
         joinedAt: rider.created_at,
       },
@@ -3139,7 +3141,7 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
   try {
     const { data, error } = await supabase
       .from("rider_profiles")
-      .select("id, full_name, phone, bike_model, plate_number, vehicle_type, approval_status, is_online, rating, total_deliveries, total_earnings, created_at")
+      .select("id, full_name, phone, bike_model, plate_number, vehicle_type, approval_status, is_online, rating, rating_count, total_deliveries, total_earnings, created_at")
       .order("created_at", { ascending: false });
     if (error) throw error;
     res.json({ riders: data || [] });
@@ -3692,6 +3694,122 @@ app.post("/api/deliveries/:deliveryId/items/:index/choice", chatLimiter, require
   } catch (error) {
     console.error("Could not save item choice:", error.message);
     res.status(500).json({ error: "Could not save your choice." });
+  }
+});
+
+/*
+ * =========================================================
+ * RIDER RATINGS
+ * =========================================================
+ */
+const ADMIN_LOW_RATING = 2;
+
+app.get("/api/deliveries/:deliveryId/rating", requireCustomer, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  try {
+    const { data: delivery, error } = await supabase
+      .from("deliveries")
+      .select("id, status, rider_id, rider_name, paid_at, updated_at")
+      .eq("id", req.params.deliveryId)
+      .eq("customer_id", req.customer.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!delivery) return res.status(404).json({ error: "Order not found." });
+
+    const { data: rating, error: ratingError } = await supabase
+      .from("delivery_ratings")
+      .select("stars, tags, comment, created_at")
+      .eq("delivery_id", delivery.id)
+      .maybeSingle();
+    if (ratingError) throw ratingError;
+
+    res.json({
+      rating: rating || null,
+      canRate: !rating && canRateDelivery(delivery),
+      riderName: delivery.rider_name,
+    });
+  } catch (error) {
+    console.error("Could not load rating:", error.message);
+    res.status(500).json({ error: "Could not load your rating." });
+  }
+});
+
+app.post("/api/deliveries/:deliveryId/rating", chatLimiter, requireCustomer, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  const parsed = parseRating(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+
+  try {
+    const { data: delivery, error } = await supabase
+      .from("deliveries")
+      .select("id, status, rider_id, rider_name, paid_at, updated_at")
+      .eq("id", req.params.deliveryId)
+      .eq("customer_id", req.customer.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!delivery) return res.status(404).json({ error: "Order not found." });
+    if (!canRateDelivery(delivery)) {
+      return res.status(409).json({ error: "You can rate a rider within 14 days of delivery." });
+    }
+
+    const { stars, tags, comment } = parsed.value;
+    const { data: rating, error: insertError } = await supabase
+      .from("delivery_ratings")
+      .insert({
+        delivery_id: delivery.id,
+        rider_id: delivery.rider_id,
+        customer_id: req.customer.id,
+        stars,
+        tags,
+        comment,
+      })
+      .select("stars, tags, comment, created_at")
+      .single();
+    if (insertError?.code === "23505") {
+      return res.status(409).json({ error: "You've already rated this delivery." });
+    }
+    if (insertError) throw insertError;
+
+    const summary = [tags.join(", "), comment].filter(Boolean).join(" · ");
+    push.toRiders([delivery.rider_id], {
+      title: `New rating: ${"⭐".repeat(stars)}`,
+      body: summary || "A customer rated your delivery.",
+      url: `${RIDER_APP_URL}#/profile`,
+      tag: `rating-${delivery.id}`,
+    });
+    if (stars <= ADMIN_LOW_RATING) {
+      push.toAdmins({
+        title: `Low rating for ${delivery.rider_name || "a rider"}: ${stars}⭐`,
+        body: summary || "No comment given.",
+        url: ADMIN_RIDERS_URL,
+        tag: `rating-${delivery.id}`,
+      });
+    }
+    res.status(201).json({ rating });
+  } catch (error) {
+    console.error("Could not save rating:", error.message);
+    res.status(500).json({ error: "Could not save your rating." });
+  }
+});
+
+// A rider's own reviews. Customers stay anonymous.
+app.get("/api/rider/ratings", requireRider, async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from("delivery_ratings")
+      .select("stars, tags, comment, created_at")
+      .eq("rider_id", req.rider.id)
+      .order("created_at", { ascending: false })
+      .limit(20);
+    if (error) throw error;
+    res.json({
+      average: req.riderProfile.rating_count > 0 ? req.riderProfile.rating : null,
+      count: req.riderProfile.rating_count || 0,
+      recent: data || [],
+    });
+  } catch (error) {
+    console.error("Could not load rider ratings:", error.message);
+    res.status(500).json({ error: "Could not load your reviews." });
   }
 });
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bike, FileText, LogOut, Pencil, Phone, ShieldCheck, Star, User } from "lucide-react";
 import { riderApiRequest } from "../../lib/riderApi";
 import { supportWhatsAppLink } from "../../../shared/support.js";
@@ -72,7 +72,10 @@ export default function RiderProfilePage({ profile, vehicle, email, onSaved, onL
             <ShieldCheck size={14} /> {approval.label}
           </span>
           <span className="rider-approval neutral">
-            <Star size={14} /> {profile?.rating != null ? Number(profile.rating).toFixed(1) : "New"}
+            <Star size={14} />{" "}
+            {profile?.rating_count > 0
+              ? `${Number(profile.rating).toFixed(1)} · ${profile.rating_count} rating${profile.rating_count === 1 ? "" : "s"}`
+              : "No ratings yet"}
           </span>
         </div>
         <div className="rider-profile-numbers">
@@ -174,6 +177,8 @@ export default function RiderProfilePage({ profile, vehicle, email, onSaved, onL
         </p>
       </section>
 
+      <RiderReviews />
+
       <NotificationPrompt app="rider" apiRequest={riderApiRequest} />
 
       <section className="rider-panel rider-links">
@@ -207,5 +212,72 @@ export default function RiderProfilePage({ profile, vehicle, email, onSaved, onL
         Log out
       </button>
     </div>
+  );
+}
+
+function ReviewStars({ value }) {
+  return (
+    <span className="rate-stars-static" aria-label={`${value} out of 5 stars`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star key={n} size={15} className={n <= value ? "on" : ""} />
+      ))}
+    </span>
+  );
+}
+
+// What customers said. Customers stay anonymous.
+function RiderReviews() {
+  const [reviews, setReviews] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    riderApiRequest("/api/rider/ratings")
+      .then((result) => active && setReviews(result))
+      .catch(() => active && setReviews(null));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!reviews) return null;
+
+  return (
+    <section className="rider-panel">
+      <div className="rider-panel-header">
+        <h2>Reviews</h2>
+        {reviews.count > 0 && (
+          <span className="rider-reviews-average">
+            ★ {Number(reviews.average).toFixed(1)} · {reviews.count}
+          </span>
+        )}
+      </div>
+      {reviews.recent.length === 0 ? (
+        <p className="rider-panel-note">
+          No reviews yet. Customers can rate you after each delivery. Be on time, keep items safe and keep
+          customers updated in the chat.
+        </p>
+      ) : (
+        <ul className="rider-reviews">
+          {reviews.recent.map((review) => (
+            <li key={review.created_at}>
+              <div>
+                <ReviewStars value={review.stars} />
+                <small>
+                  {new Date(review.created_at).toLocaleDateString("en-NG", { day: "numeric", month: "short" })}
+                </small>
+              </div>
+              {review.tags?.length > 0 && (
+                <div className="rider-review-tags">
+                  {review.tags.map((tag) => (
+                    <span key={tag}>{tag}</span>
+                  ))}
+                </div>
+              )}
+              {review.comment && <p>“{review.comment}”</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

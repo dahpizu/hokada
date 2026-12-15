@@ -26,6 +26,7 @@ import { scrollToTop } from "./lib/scrollToTop";
 import OrdersPage from "./components/Orders/OrdersPage";
 import { describeOrder } from "./components/Orders/orderStatus";
 import OrderDetailsPage from "./components/Orders/OrderDetailsPage";
+import RateRider from "./components/Orders/RateRider";
 import ErrandSummary from "./components/Errand/ErrandSummary";
 import {
   BASE_FEE,
@@ -2001,6 +2002,8 @@ function TrackingPage({
           Your HOKADA rider has completed this delivery.
         </p>
 
+        {delivery?.id && <RateRider deliveryId={delivery.id} />}
+
         <div className="delivery-complete-card">
           <div className="delivery-complete-header">
             <div className="delivery-complete-package">
@@ -2441,7 +2444,7 @@ function AssignedRiderCard({ rider, chatAvailable }) {
           <span>Your rider</span>
           <strong>{rider.name || "HOKADA rider"}</strong>
           <small>
-            ⭐ {rider.rating != null ? Number(rider.rating).toFixed(1) : "New"} ·{" "}
+            ⭐ {rider.rating != null ? `${Number(rider.rating).toFixed(1)} (${rider.ratingCount})` : "New rider"} ·{" "}
             {rider.totalDeliveries || 0} deliveries{joined ? ` · since ${joined}` : ""}
           </small>
         </div>

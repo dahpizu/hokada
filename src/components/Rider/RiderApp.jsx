@@ -1375,7 +1375,9 @@ export default function RiderApp() {
 
           <div>
             <span>Rating</span>
-            <strong>{riderProfile?.rating != null ? `★ ${riderProfile.rating}` : "Not rated yet"}</strong>
+            <strong>
+              {riderProfile?.rating_count > 0 ? `★ ${Number(riderProfile.rating).toFixed(1)}` : "Not rated yet"}
+            </strong>
           </div>
         </section>
 

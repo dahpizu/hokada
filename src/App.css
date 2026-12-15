@@ -10500,3 +10500,163 @@ body:has(.customer-tabs) .app-footer {
   font-size: 14px;
   line-height: 1.5;
 }
+
+/* =========================================================
+   Ratings
+   ========================================================= */
+.rate-rider {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  margin: 14px 0;
+  padding: 18px;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(10, 15, 26, 0.08);
+  text-align: center;
+}
+
+.rate-rider > strong {
+  color: #14213d;
+  font-size: 17px;
+}
+
+.rate-stars {
+  display: flex;
+  gap: 4px;
+}
+
+.rate-stars button {
+  display: grid;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: #d1d5db;
+  cursor: pointer;
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.rate-stars button:active {
+  transform: scale(0.88);
+}
+
+.rate-stars button.on,
+.rate-stars-static .on {
+  color: #f59e0b;
+  fill: #f59e0b;
+}
+
+.rate-stars button.on svg {
+  fill: #f59e0b;
+}
+
+.rate-stars-static {
+  display: inline-flex;
+  gap: 2px;
+  color: #d1d5db;
+}
+
+.rate-label {
+  min-height: 18px;
+  color: #6b7280;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.rate-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.rate-tags button {
+  padding: 8px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #374151;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.rate-tags button.chosen {
+  border-color: #f97316;
+  background: #fff1e6;
+  color: #c2410c;
+}
+
+.rate-rider textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 16px;
+  resize: vertical;
+}
+
+.rate-error {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 13px;
+}
+
+.rate-rider.rated p {
+  margin: 0;
+  color: #4b5563;
+  font-size: 14px;
+}
+
+.rider-reviews-average {
+  color: #b45309;
+  font-weight: 900;
+}
+
+.rider-reviews {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rider-reviews li {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #f7f6f4;
+}
+
+.rider-reviews li > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rider-reviews small {
+  color: #807b75;
+}
+
+.rider-reviews p {
+  margin: 0;
+  color: #374151;
+  font-size: 14px;
+}
+
+.rider-review-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rider-review-tags span {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #4b5563;
+  font-size: 12px;
+  font-weight: 700;
+}

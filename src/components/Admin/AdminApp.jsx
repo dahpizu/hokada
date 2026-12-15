@@ -581,7 +581,11 @@ function Riders() {
                       <div>
                         <dt>Record</dt>
                         <dd>
-                          {rider.total_deliveries || 0} deliveries · ⭐ {Number(rider.rating || 5).toFixed(1)} ·{" "}
+                          {rider.total_deliveries || 0} deliveries · ⭐{" "}
+                          {rider.rating_count > 0
+                            ? `${Number(rider.rating).toFixed(1)} (${rider.rating_count} rating${rider.rating_count === 1 ? "" : "s"})`
+                            : "no ratings yet"}{" "}
+                          ·{" "}
                           {formatNaira(rider.total_earnings || 0)} earned
                         </dd>
                       </div>

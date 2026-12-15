@@ -1,5 +1,6 @@
 import { ArrowLeft, CreditCard, MapPin, Package, RefreshCw, ShoppingBasket } from "lucide-react";
 import WhatsAppButton from "../WhatsAppButton";
+import RateRider from "./RateRider";
 import { canPayDeliveryFee, isErrand } from "../../../shared/deliveryState.js";
 import ErrandSummary from "../Errand/ErrandSummary";
 import { describeOrder, formatNaira, orderDayLabel, orderTime, orderTotal, storeName } from "./orderStatus";
@@ -53,6 +54,8 @@ export default function OrderDetailsPage({
           <p>{info.detail}</p>
         </div>
       </section>
+
+      {delivery.status === "delivered" && <RateRider deliveryId={delivery.id} />}
 
       <section className="order-section">
         <div className="order-route large">
