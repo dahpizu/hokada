@@ -49,11 +49,38 @@ export function ErrandJobDetails({ delivery }) {
       </div>
       {delivery.goods_spent != null && (
         <div className="rider-errand-budget">
-          <span>Spent (HOKADA reimburses you)</span>
+          <span>Spent at the shop</span>
           <strong>{formatNaira(delivery.goods_spent)}</strong>
         </div>
       )}
+      <GroceryMoneyNote delivery={delivery} />
     </div>
+  );
+}
+
+// Who pays at the shop: HOKADA sends the rider the grocery money first.
+function GroceryMoneyNote({ delivery }) {
+  if (delivery.goods_spent != null) return null;
+  if (!delivery.rider_id) {
+    return (
+      <p className="rider-float-note">
+        💸 HOKADA sends you the grocery money after you accept. You don’t pay with your own money.
+      </p>
+    );
+  }
+  if (delivery.float_sent != null) {
+    return (
+      <p className="rider-float-note sent">
+        ✅ HOKADA sent you <strong>{formatNaira(delivery.float_sent)}</strong> for this shopping. Pay at the shop
+        with it, then upload the receipt.
+      </p>
+    );
+  }
+  return (
+    <p className="rider-float-note waiting">
+      ⏳ HOKADA is sending <strong>{formatNaira(delivery.goods_budget)}</strong> to your bank account for this
+      shopping. Wait for it before paying. Make sure your bank details are saved under My money.
+    </p>
   );
 }
 

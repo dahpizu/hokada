@@ -537,3 +537,86 @@
   background: #fff;
   font-size: 16px;
 }
+
+.admin-tabs {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.admin-float {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #fff7ed;
+}
+
+.admin-float p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.admin-float-missing {
+  margin: 12px 0 0;
+  color: #9a3412;
+  font-size: 13px;
+}
+
+.admin-float .admin-float-missing {
+  margin: 0;
+}
+
+.admin-bank {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px dashed rgba(26, 47, 88, 0.3);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.admin-float .admin-bank {
+  margin-top: 0;
+}
+
+.admin-bank span {
+  display: grid;
+  gap: 2px;
+  color: #4b5563;
+  font-size: 13px;
+}
+
+.admin-bank strong {
+  color: #141210;
+  font-size: 18px;
+  letter-spacing: 0.04em;
+}
+
+.admin-bank button {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: #1a2f58;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.admin-payments {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-payments li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: #4b5563;
+  font-size: 13px;
+}

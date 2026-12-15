@@ -12,6 +12,8 @@ export default defineConfig({
       workbox: {
         // Terms/Privacy are plain pages, not app routes.
         navigateFallbackDenylist: [/\/(terms|privacy)\.html$/],
+        // Push notification handlers live in public/push-sw.js.
+        importScripts: ["push-sw.js"],
       },
       includeAssets: [
         "hokada-icon.svg",

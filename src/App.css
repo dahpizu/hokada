@@ -9278,3 +9278,246 @@ a.profile-menu-item {
   text-align: center;
   text-decoration: none;
 }
+
+/* Notification prompt (customer, rider and admin apps) */
+.notify-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px 12px;
+  align-items: start;
+  margin: 12px 0;
+  padding: 14px 40px 14px 14px;
+  border: 1px solid #fed7aa;
+  border-radius: 18px;
+  background: #fff7ed;
+  color: #431407;
+  text-align: left;
+}
+
+.notify-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 12px;
+  background: #f97316;
+  color: #fff;
+}
+
+.notify-text {
+  display: grid;
+  gap: 3px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.notify-text strong {
+  font-size: 15px;
+}
+
+.notify-error {
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.notify-button {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 12px;
+  background: #1a2f58;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.notify-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 10px;
+  background: transparent;
+  color: #9a3412;
+}
+
+/* Rider: grocery money and payouts */
+.rider-float-note {
+  margin: 10px 0 0;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.rider-float-note.sent {
+  background: rgba(34, 197, 94, 0.16);
+}
+
+.rider-float-note.waiting {
+  background: rgba(249, 115, 22, 0.16);
+}
+
+.rider-money-card {
+  margin: 16px 0;
+  padding: 18px;
+  border-radius: 22px;
+  background: #ffffff;
+  color: #141210;
+  box-shadow: 0 1px 3px rgba(10, 15, 26, 0.08);
+}
+
+.rider-money-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #1a2f58;
+}
+
+.rider-money-header h3 {
+  margin: 2px 0 0;
+  color: #141210;
+  font-size: 17px;
+}
+
+.rider-money-error {
+  margin: 12px 0 0;
+  color: #b91c1c;
+  font-size: 13px;
+}
+
+.rider-money-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #f4f5f8;
+}
+
+.rider-money-total span {
+  color: #4b5563;
+  font-size: 14px;
+}
+
+.rider-money-total strong {
+  color: #1a2f58;
+  font-size: 24px;
+}
+
+.rider-money-lines {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.rider-money-lines div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.rider-money-lines dt {
+  color: #6b7280;
+}
+
+.rider-money-lines dd {
+  margin: 0;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.rider-money-note {
+  margin: 12px 0 0;
+  color: #6b7280;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.rider-bank-row,
+.rider-bank-missing {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(10, 15, 26, 0.1);
+  border-radius: 14px;
+  background: #fff;
+  color: #141210;
+  font-size: 13px;
+  text-align: left;
+}
+
+.rider-bank-row span {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  color: #6b7280;
+}
+
+.rider-bank-row strong {
+  color: #141210;
+}
+
+.rider-bank-row em {
+  color: #c2410c;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.rider-bank-missing {
+  border-color: #fed7aa;
+  background: #fff7ed;
+  color: #9a3412;
+  font-weight: 700;
+}
+
+.rider-bank-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.rider-bank-form label {
+  display: grid;
+  gap: 5px;
+  color: #374151;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.rider-bank-form input {
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid rgba(10, 15, 26, 0.14);
+  border-radius: 12px;
+  font-size: 16px;
+}
+
+.rider-bank-actions {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 8px;
+}
+
+.rider-secondary-button {
+  min-height: 48px;
+  border: 1px solid rgba(10, 15, 26, 0.12);
+  border-radius: 14px;
+  background: #fff;
+  color: #141210;
+  font-weight: 800;
+}

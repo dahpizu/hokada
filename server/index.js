@@ -7,6 +7,8 @@ import WebSocket from "ws";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import { isChatAvailableStatus } from "../shared/deliveryState.js";
+import { computeRiderBalance } from "../shared/riderMoney.js";
+import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
 import {
   CUSTOMER_CANCELLABLE_STATUSES,
   canRefundCancelErrand,
@@ -76,6 +78,14 @@ const authClient =
         },
       })
     : null;
+
+// Web push. Generate keys once with `npx web-push generate-vapid-keys`.
+const push = createPushService({
+  supabase,
+  publicKey: (process.env.VAPID_PUBLIC_KEY || "").trim(),
+  privateKey: (process.env.VAPID_PRIVATE_KEY || "").trim(),
+  subject: (process.env.VAPID_SUBJECT || "https://dahpizu.github.io/hokada/").trim(),
+});
 
 app.use(helmet());
 app.use(cors({ origin: allowedOrigins }));
@@ -566,7 +576,10 @@ async function recordErrandPrepayment(delivery, reference, expectedAmountKobo) {
     .maybeSingle();
 
   if (error) throw error;
-  if (updated) return { verified: true, delivery: updated };
+  if (updated) {
+    announceNewOrder(updated.id);
+    return { verified: true, delivery: updated };
+  }
 
   // Another callback or webhook may have recorded it concurrently.
   const { data: current, error: readError } = await supabase
@@ -683,6 +696,13 @@ app.post("/api/rider/profile", requireCustomer, async (req, res) => {
       if (concurrentProfile) return res.json({ profile: concurrentProfile });
     }
     if (insertError) throw insertError;
+    const vehicle = VEHICLE_TYPES[profile.vehicle_type];
+    push.toAdmins({
+      title: "New rider signed up 🏍️",
+      body: `${profile.full_name} (${vehicle?.label || profile.vehicle_type}) is waiting for approval.`,
+      url: ADMIN_RIDERS_URL,
+      tag: `rider-${profile.id}`,
+    });
     return res.status(201).json({ profile });
   } catch (error) {
     console.error("Could not ensure rider profile:", error.message);
@@ -765,7 +785,7 @@ const RIDER_ACTIVE_STATUSES = [
 ];
 const RIDER_AVAILABLE_STATUSES = ["searching", "pending"];
 const DELIVERY_SELECT =
-  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng";
+  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, float_sent, float_sent_at";
 
 function isUuid(value) {
   return typeof value === "string" &&
@@ -824,6 +844,120 @@ function deliveryDistanceKm(delivery) {
 
 function riderCanTake(riderProfile, delivery) {
   return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
+}
+
+/*
+ * =========================================================
+ * NOTIFICATIONS
+ * =========================================================
+ */
+const RIDER_APP_URL = "/hokada/rider/";
+const ADMIN_ORDERS_URL = "/hokada/?app=admin#/orders";
+const ADMIN_RIDERS_URL = "/hokada/?app=admin#/riders";
+const ADMIN_MONEY_URL = "/hokada/?app=admin#/money";
+
+function customerOrderUrl(deliveryId) {
+  return `/hokada/#/orders/${deliveryId}`;
+}
+
+function shortPlace(address) {
+  const first = String(address || "").split(",")[0].trim();
+  return first.length > 40 ? `${first.slice(0, 39)}…` : first || "pickup";
+}
+
+function nairaText(amount) {
+  return `₦${Math.round(Number(amount) || 0).toLocaleString("en-NG")}`;
+}
+
+// A new job is ready for riders: a parcel was booked or an errand was paid.
+async function announceNewOrder(deliveryId) {
+  if (!push.enabled) return;
+  try {
+    const { data: delivery, error } = await supabase
+      .from("deliveries")
+      .select(DELIVERY_SELECT)
+      .eq("id", deliveryId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!delivery) return;
+
+    const errand = delivery.delivery_kind === "errand";
+    const route = `${shortPlace(delivery.pickup_address)} → ${shortPlace(delivery.dropoff_address)}`;
+    const total = Number(delivery.delivery_fee) + (errand ? Number(delivery.goods_budget || 0) : 0);
+
+    push.toAdmins({
+      title: errand ? "New shopping order 🛒" : "New delivery order 📦",
+      body: `${route} · ${nairaText(total)}${errand ? " paid" : ""}`,
+      url: ADMIN_ORDERS_URL,
+      tag: `order-${delivery.id}`,
+    });
+
+    const { data: riders, error: ridersError } = await supabase
+      .from("rider_profiles")
+      .select(RIDER_PROFILE_COLUMNS)
+      .eq("approval_status", "approved")
+      .eq("is_online", true);
+    if (ridersError) throw ridersError;
+
+    const riderIds = (riders || []).filter((rider) => riderCanTake(rider, delivery)).map((rider) => rider.id);
+    push.toRiders(riderIds, {
+      title: errand ? "New shopping job 🛒" : "New delivery job 📦",
+      body: `${route} · you earn about ${nairaText(Number(delivery.delivery_fee) * 0.8)}`,
+      url: RIDER_APP_URL,
+      tag: `job-${delivery.id}`,
+    });
+  } catch (error) {
+    console.error("Could not announce new order:", error.message);
+  }
+}
+
+// Tell the customer what just happened to their order.
+function customerStatusMessage(delivery) {
+  const errand = delivery.delivery_kind === "errand";
+  const rider = delivery.rider_name || "Your rider";
+  switch (delivery.status) {
+    case "accepted":
+      return errand
+        ? { title: "Rider found 🛒", body: `${rider} accepted your shopping and will head to the shop.` }
+        : { title: "Rider found 🏍️", body: `${rider} accepted your delivery and is heading to pickup.` };
+    case "arrived":
+      return errand
+        ? { title: "Rider is at the shop", body: `${rider} is shopping for you now. Check the chat for questions.` }
+        : { title: "Rider is at pickup", body: `${rider} has arrived to collect the package.` };
+    case "collected":
+      return errand
+        ? {
+            title: "Shopping done ✅",
+            body: `${rider} bought your groceries${delivery.goods_spent != null ? ` for ${nairaText(delivery.goods_spent)}` : ""} and is on the way.`,
+          }
+        : { title: "Package picked up 📦", body: `${rider} has your package and is on the way.` };
+    case "arrived_at_dropoff":
+      return errand
+        ? { title: "Your shopping has arrived 🛍️", body: `${rider} is at the drop-off with your groceries.` }
+        : { title: "Rider has arrived 📍", body: `${rider} is at the drop-off. Pay ${nairaText(delivery.delivery_fee)} to complete the delivery.` };
+    case "delivered":
+      return errand
+        ? {
+            title: "Delivered ✅",
+            body:
+              Number(delivery.refund_amount_kobo) > 0
+                ? `Enjoy your shopping! ${nairaText(Number(delivery.refund_amount_kobo) / 100)} change was added to your Hokada Change.`
+                : "Enjoy your shopping! Thanks for using HOKADA.",
+          }
+        : { title: "Delivered ✅", body: "Your package was delivered. Thanks for using HOKADA." };
+    default:
+      return null;
+  }
+}
+
+function notifyCustomerOfStatus(delivery) {
+  const message = customerStatusMessage(delivery);
+  if (!message || !delivery.customer_id) return;
+  push.toCustomer(delivery.customer_id, {
+    ...message,
+    url: customerOrderUrl(delivery.id),
+    tag: `order-${delivery.id}`,
+  });
 }
 
 app.get("/api/rider/deliveries", requireRider, async (req, res) => {
@@ -989,7 +1123,7 @@ app.post("/api/rider/deliveries/:deliveryId/messages", chatLimiter, requireRider
   try {
     const { data: delivery, error: deliveryError } = await supabase
       .from("deliveries")
-      .select("id, status")
+      .select("id, status, customer_id")
       .eq("id", req.params.deliveryId)
       .eq("rider_id", req.rider.id)
       .maybeSingle();
@@ -1011,6 +1145,12 @@ app.post("/api/rider/deliveries/:deliveryId/messages", chatLimiter, requireRider
       .single();
 
     if (error) throw error;
+    push.toCustomer(delivery.customer_id, {
+      title: "New message from your rider 💬",
+      body: message.length > 120 ? `${message.slice(0, 119)}…` : message,
+      url: customerOrderUrl(delivery.id),
+      tag: `chat-${delivery.id}`,
+    });
     return res.status(201).json({ message: data });
   } catch (error) {
     console.error("Could not send rider chat message:", error.message);
@@ -1116,6 +1256,16 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
       return res.status(409).json({ error: "This delivery is no longer available." });
     }
 
+    notifyCustomerOfStatus(data);
+    if (data.delivery_kind === "errand") {
+      push.toAdmins({
+        title: "Send grocery money 💸",
+        body: `${riderName} accepted a shopping order. Send ${nairaText(data.goods_budget)} so they can buy it.`,
+        url: ADMIN_ORDERS_URL,
+        tag: `float-${data.id}`,
+      });
+    }
+
     return res.json({ delivery: data });
   } catch (error) {
     console.error("Could not accept delivery:", error.message);
@@ -1202,6 +1352,7 @@ app.post("/api/rider/deliveries/:deliveryId/status", requireRider, async (req, r
       }
     }
 
+    notifyCustomerOfStatus(data);
     return res.json({ delivery: data });
   } catch (error) {
     console.error("Could not update delivery status:", error.message);
@@ -1508,6 +1659,7 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       .single();
 
     if (error) throw error;
+    announceNewOrder(delivery.id);
 
     return res.status(201).json({
       delivery,
@@ -1606,7 +1758,7 @@ app.post("/api/deliveries/:deliveryId/messages", chatLimiter, requireCustomer, a
   try {
     const { data: delivery, error: deliveryError } = await supabase
       .from("deliveries")
-      .select("id, status")
+      .select("id, status, rider_id")
       .eq("id", req.params.deliveryId)
       .eq("customer_id", req.customer.id)
       .maybeSingle();
@@ -1628,6 +1780,12 @@ app.post("/api/deliveries/:deliveryId/messages", chatLimiter, requireCustomer, a
       .single();
 
     if (error) throw error;
+    push.toRiders([delivery.rider_id], {
+      title: "New message from your customer 💬",
+      body: message.length > 120 ? `${message.slice(0, 119)}…` : message,
+      url: RIDER_APP_URL,
+      tag: `chat-${delivery.id}`,
+    });
     return res.status(201).json({ message: data });
   } catch (error) {
     console.error("Could not send customer chat message:", error.message);
@@ -2689,11 +2847,23 @@ function startOfLagosDay() {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 60 * 60 * 1000);
 }
 
+// A rider has accepted a shopping order but HOKADA hasn't sent the money yet.
+function needsGroceryMoney(delivery) {
+  return (
+    delivery.delivery_kind === "errand" &&
+    Boolean(delivery.rider_id) &&
+    delivery.float_sent == null &&
+    delivery.goods_spent == null &&
+    ["accepted", "in_transit", "arrived"].includes(delivery.status)
+  );
+}
+
 // Why an order needs a human to look at it, or null.
 function adminAttentionReason(delivery) {
   if (delivery.payment_status === "pending") return "Payment stuck on pending";
   if (delivery.refund_status === "failed") return "Refund failed";
   if (delivery.refund_status === "pending") return "Refund not confirmed";
+  if (needsGroceryMoney(delivery)) return `Send ${nairaText(delivery.goods_budget)} grocery money to the rider`;
   const age = Date.now() - Date.parse(delivery.created_at);
   if (delivery.status === "searching" && age > ADMIN_STALE_SEARCH_MS) return "No rider for 30+ minutes";
   if (
@@ -2714,12 +2884,30 @@ async function attachPeople(deliveries) {
     .in("id", customerIds);
   if (error) throw error;
   const byId = new Map((data || []).map((profile) => [profile.id, profile]));
+
+  const riderIds = [...new Set(deliveries.map((d) => d.rider_id).filter(Boolean))];
+  let ridersById = new Map();
+  if (riderIds.length) {
+    const { data: riders, error: ridersError } = await supabase
+      .from("rider_profiles")
+      .select("id, phone, bank_name, account_number, account_name")
+      .in("id", riderIds);
+    if (ridersError) throw ridersError;
+    ridersById = new Map((riders || []).map((rider) => [rider.id, rider]));
+  }
+
   return deliveries.map((delivery) => {
     const profile = byId.get(delivery.customer_id);
+    const rider = ridersById.get(delivery.rider_id);
     return {
       ...delivery,
       customer_full_name: profile?.full_name || delivery.customer_name || null,
       customer_phone: profile?.phone || null,
+      rider_phone: rider?.phone || null,
+      rider_bank: rider?.account_number
+        ? { bankName: rider.bank_name, accountNumber: rider.account_number, accountName: rider.account_name }
+        : null,
+      needs_grocery_money: needsGroceryMoney(delivery),
       attention: adminAttentionReason(delivery),
     };
   });
@@ -2888,6 +3076,14 @@ app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
       .maybeSingle();
     if (error) throw error;
     if (!data) return res.status(404).json({ error: "Rider not found." });
+    if (status === "approved") {
+      push.toRiders([data.id], {
+        title: "You're approved ✅",
+        body: "Welcome to HOKADA! Go online to start getting delivery jobs.",
+        url: RIDER_APP_URL,
+        tag: "approval",
+      });
+    }
     res.json({ rider: data });
   } catch (error) {
     console.error("Admin rider approval failed:", error.message);
@@ -2992,6 +3188,275 @@ app.patch("/api/admin/grocery-items/:itemId", ...admin, async (req, res) => {
   } catch (error) {
     console.error("Admin grocery update failed:", error.message);
     res.status(500).json({ error: "Could not save this price." });
+  }
+});
+
+/*
+ * =========================================================
+ * PUSH SUBSCRIPTIONS
+ * =========================================================
+ */
+app.get("/api/push/public-key", (_req, res) => {
+  res.json({ publicKey: push.publicKey });
+});
+
+app.post("/api/push/subscribe", chatLimiter, requireCustomer, async (req, res) => {
+  if (!push.enabled) return res.status(503).json({ error: "Notifications aren't set up yet." });
+  const appName = req.body?.app;
+  const subscription = parseSubscription(req.body?.subscription);
+  if (!PUSH_APPS.includes(appName) || !subscription) {
+    return res.status(400).json({ error: "Invalid notification subscription." });
+  }
+
+  try {
+    if (appName === "admin" && req.customer.app_metadata?.role !== "admin") {
+      return res.status(403).json({ error: "This account is not an admin." });
+    }
+    if (appName === "rider") {
+      const { data: profile, error } = await supabase
+        .from("rider_profiles")
+        .select("id")
+        .eq("id", req.customer.id)
+        .maybeSingle();
+      if (error) throw error;
+      if (!profile) return res.status(403).json({ error: "No rider profile exists for this account." });
+    }
+
+    await push.saveSubscription(req.customer.id, appName, subscription);
+    res.json({ subscribed: true });
+  } catch (error) {
+    console.error("Could not save push subscription:", error.message);
+    res.status(500).json({ error: "Could not turn on notifications." });
+  }
+});
+
+app.post("/api/push/unsubscribe", chatLimiter, requireCustomer, async (req, res) => {
+  const endpoint = req.body?.endpoint;
+  const appName = req.body?.app;
+  if (typeof endpoint !== "string" || endpoint.length > 1000 || (appName && !PUSH_APPS.includes(appName))) {
+    return res.status(400).json({ error: "Invalid request." });
+  }
+  try {
+    await push.removeSubscription(req.customer.id, endpoint, appName);
+    res.json({ subscribed: false });
+  } catch (error) {
+    console.error("Could not remove push subscription:", error.message);
+    res.status(500).json({ error: "Could not turn off notifications." });
+  }
+});
+
+/*
+ * =========================================================
+ * RIDER MONEY
+ * =========================================================
+ * Riders earn 80% of each delivery fee. For shopping orders HOKADA sends the
+ * rider the grocery money ("float") after they accept; the receipt shows
+ * what was spent, and anything left over is taken off their next payout.
+ */
+const RIDER_MONEY_DELIVERY_COLUMNS =
+  "id, rider_id, status, delivery_kind, rider_earnings, float_sent, goods_spent, goods_budget, updated_at, pickup_address";
+
+async function loadRiderMoney(riderIds) {
+  let deliveriesQuery = supabase
+    .from("deliveries")
+    .select(RIDER_MONEY_DELIVERY_COLUMNS)
+    .not("rider_id", "is", null)
+    .limit(10000);
+  let paymentsQuery = supabase
+    .from("rider_payments")
+    .select("id, rider_id, kind, amount, note, created_at")
+    .order("created_at", { ascending: false })
+    .limit(10000);
+  if (riderIds) {
+    deliveriesQuery = deliveriesQuery.in("rider_id", riderIds);
+    paymentsQuery = paymentsQuery.in("rider_id", riderIds);
+  }
+
+  const [deliveries, payments] = await Promise.all([deliveriesQuery, paymentsQuery]);
+  if (deliveries.error) throw deliveries.error;
+  if (payments.error) throw payments.error;
+
+  const byRider = new Map();
+  const entry = (id) => {
+    if (!byRider.has(id)) byRider.set(id, { deliveries: [], payments: [] });
+    return byRider.get(id);
+  };
+  for (const delivery of deliveries.data || []) entry(delivery.rider_id).deliveries.push(delivery);
+  for (const payment of payments.data || []) entry(payment.rider_id).payments.push(payment);
+  return byRider;
+}
+
+function cleanText(value, max) {
+  return typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, max) : "";
+}
+
+app.get("/api/rider/money", requireRider, async (req, res) => {
+  try {
+    const [money, bank] = await Promise.all([
+      loadRiderMoney([req.rider.id]),
+      supabase
+        .from("rider_profiles")
+        .select("bank_name, account_number, account_name")
+        .eq("id", req.rider.id)
+        .maybeSingle(),
+    ]);
+    if (bank.error) throw bank.error;
+    const records = money.get(req.rider.id) || { deliveries: [], payments: [] };
+
+    res.json({
+      balance: computeRiderBalance(records),
+      bank: bank.data?.account_number
+        ? {
+            bankName: bank.data.bank_name,
+            accountNumber: bank.data.account_number,
+            accountName: bank.data.account_name,
+          }
+        : null,
+      payments: records.payments.slice(0, 10),
+    });
+  } catch (error) {
+    console.error("Could not load rider money:", error.message);
+    res.status(500).json({ error: "Could not load your earnings." });
+  }
+});
+
+app.post("/api/rider/bank-details", requireRider, async (req, res) => {
+  const bankName = cleanText(req.body?.bankName, 80);
+  const accountNumber = String(req.body?.accountNumber || "").replace(/\s+/g, "");
+  const accountName = cleanText(req.body?.accountName, 120);
+
+  if (bankName.length < 2 || accountName.length < 2) {
+    return res.status(400).json({ error: "Enter your bank name and account name." });
+  }
+  if (!/^[0-9]{10}$/.test(accountNumber)) {
+    return res.status(400).json({ error: "Account number must be 10 digits." });
+  }
+
+  try {
+    const { error } = await supabase
+      .from("rider_profiles")
+      .update({
+        bank_name: bankName,
+        account_number: accountNumber,
+        account_name: accountName,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", req.rider.id);
+    if (error) throw error;
+    res.json({ bank: { bankName, accountNumber, accountName } });
+  } catch (error) {
+    console.error("Could not save bank details:", error.message);
+    res.status(500).json({ error: "Could not save your bank details." });
+  }
+});
+
+app.get("/api/admin/money", ...admin, async (_req, res) => {
+  try {
+    const [{ data: riders, error }, money] = await Promise.all([
+      supabase
+        .from("rider_profiles")
+        .select("id, full_name, phone, vehicle_type, approval_status, bank_name, account_number, account_name")
+        .order("full_name"),
+      loadRiderMoney(null),
+    ]);
+    if (error) throw error;
+
+    const rows = (riders || [])
+      .map((rider) => {
+        const records = money.get(rider.id) || { deliveries: [], payments: [] };
+        return {
+          id: rider.id,
+          fullName: rider.full_name,
+          phone: rider.phone,
+          vehicleType: rider.vehicle_type,
+          approvalStatus: rider.approval_status,
+          bank: rider.account_number
+            ? { bankName: rider.bank_name, accountNumber: rider.account_number, accountName: rider.account_name }
+            : null,
+          balance: computeRiderBalance(records),
+          payments: records.payments.slice(0, 5),
+        };
+      })
+      .filter((row) => row.approvalStatus === "approved" || row.balance.earned > 0 || row.balance.paidOut > 0);
+
+    res.json({ riders: rows });
+  } catch (error) {
+    console.error("Admin money failed:", error.message);
+    res.status(500).json({ error: "Could not load rider money." });
+  }
+});
+
+app.post("/api/admin/riders/:riderId/payments", ...admin, async (req, res) => {
+  const kind = req.body?.kind;
+  const amount = Number(req.body?.amount);
+  const note = cleanText(req.body?.note, 200) || null;
+  if (!isUuid(req.params.riderId) || !["payout", "float_returned"].includes(kind)) {
+    return res.status(400).json({ error: "Invalid payment." });
+  }
+  if (!Number.isInteger(amount) || amount < 1 || amount > 10000000) {
+    return res.status(400).json({ error: "Enter the amount in whole naira." });
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("rider_payments")
+      .insert({ rider_id: req.params.riderId, kind, amount, note, created_by: req.customer.id })
+      .select("id, rider_id, kind, amount, note, created_at")
+      .single();
+    if (error?.code === "23503") return res.status(404).json({ error: "Rider not found." });
+    if (error) throw error;
+
+    if (kind === "payout") {
+      push.toRiders([req.params.riderId], {
+        title: "You've been paid 💰",
+        body: `HOKADA sent ${nairaText(amount)} to your bank account.`,
+        url: RIDER_APP_URL,
+        tag: `payout-${data.id}`,
+      });
+    }
+    res.status(201).json({ payment: data });
+  } catch (error) {
+    console.error("Could not record rider payment:", error.message);
+    res.status(500).json({ error: "Could not record this payment." });
+  }
+});
+
+app.post("/api/admin/deliveries/:deliveryId/float", ...admin, async (req, res) => {
+  const amount = Number(req.body?.amount);
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) {
+    return res.status(400).json({ error: "Enter the amount sent in whole naira." });
+  }
+
+  try {
+    const sentAt = new Date().toISOString();
+    const { data, error } = await supabase
+      .from("deliveries")
+      .update({ float_sent: amount, float_sent_at: sentAt, updated_at: sentAt })
+      .eq("id", req.params.deliveryId)
+      .eq("delivery_kind", "errand")
+      .not("rider_id", "is", null)
+      .is("float_sent", null)
+      .in("status", ["accepted", "in_transit", "arrived"])
+      .select("id, rider_id, float_sent, float_sent_at")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      return res.status(409).json({
+        error: "Grocery money can only be recorded once, after a rider accepts and before they finish shopping.",
+      });
+    }
+
+    push.toRiders([data.rider_id], {
+      title: "Grocery money sent 💸",
+      body: `HOKADA sent you ${nairaText(amount)} for this shopping. Use it to pay at the shop.`,
+      url: RIDER_APP_URL,
+      tag: `float-${data.id}`,
+    });
+    res.json({ delivery: data });
+  } catch (error) {
+    console.error("Could not record grocery money:", error.message);
+    res.status(500).json({ error: "Could not record the grocery money." });
   }
 });
 

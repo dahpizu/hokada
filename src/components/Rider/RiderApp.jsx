@@ -7,6 +7,8 @@ import { VEHICLE_TYPES } from "../../../shared/vehicles.js";
 import RiderTrackingChat from "./RiderTrackingChat";
 import RiderAuth from "./RiderAuth";
 import { ErrandJobDetails, ReceiptCapture } from "./ErrandRiderPanel";
+import RiderMoneyCard from "./RiderMoneyCard";
+import NotificationPrompt from "../NotificationPrompt";
 import {
   Bike,
   CheckCircle2,
@@ -698,6 +700,8 @@ export default function RiderApp() {
           Need help? WhatsApp HOKADA support on {SUPPORT_PHONE_DISPLAY}
         </a>
 
+        <NotificationPrompt app="rider" apiRequest={riderApiRequest} />
+
         {message && <div className="rider-message">{message}</div>}
 
         <section className="rider-section-heading">
@@ -1365,6 +1369,8 @@ export default function RiderApp() {
             <strong>{riderProfile?.rating != null ? `★ ${riderProfile.rating}` : "Not rated yet"}</strong>
           </div>
         </section>
+
+        <RiderMoneyCard refreshKey={`${deliveryHistory.length}-${activeDelivery?.id || ""}-${activeDelivery?.status || ""}`} />
 
         {/* DELIVERY HISTORY */}
 

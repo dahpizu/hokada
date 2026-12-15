@@ -1,0 +1,63 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { computeRiderBalance } from "../shared/riderMoney.js";
+
+test("a rider with no activity is owed nothing", () => {
+  assert.deepEqual(computeRiderBalance({}), {
+    earned: 0, paidOut: 0, owedEarnings: 0, groceryHeld: 0, floatInUse: 0, netToPay: 0,
+  });
+});
+
+test("earnings count only delivered jobs and subtract payouts", () => {
+  const balance = computeRiderBalance({
+    deliveries: [
+      { status: "delivered", delivery_kind: "parcel", rider_earnings: 1200 },
+      { status: "delivered", delivery_kind: "parcel", rider_earnings: "800" },
+      { status: "going_to_dropoff", delivery_kind: "parcel", rider_earnings: 0 },
+    ],
+    payments: [{ kind: "payout", amount: 1500 }],
+  });
+  assert.equal(balance.earned, 2000);
+  assert.equal(balance.owedEarnings, 500);
+  assert.equal(balance.netToPay, 500);
+});
+
+test("unspent grocery money is deducted from the payout", () => {
+  const balance = computeRiderBalance({
+    deliveries: [
+      { status: "delivered", delivery_kind: "errand", rider_earnings: 1600, float_sent: 20000, goods_spent: 18250 },
+    ],
+  });
+  assert.equal(balance.groceryHeld, 1750);
+  assert.equal(balance.netToPay, -150);
+});
+
+test("returned grocery money clears what the rider holds", () => {
+  const balance = computeRiderBalance({
+    deliveries: [
+      { status: "delivered", delivery_kind: "errand", rider_earnings: 1600, float_sent: 20000, goods_spent: 18250 },
+    ],
+    payments: [{ kind: "float_returned", amount: 1750 }],
+  });
+  assert.equal(balance.groceryHeld, 0);
+  assert.equal(balance.netToPay, 1600);
+});
+
+test("a rider who paid with their own money is paid back", () => {
+  const balance = computeRiderBalance({
+    deliveries: [
+      { status: "delivered", delivery_kind: "errand", rider_earnings: 1000, float_sent: null, goods_spent: 5000 },
+    ],
+  });
+  assert.equal(balance.groceryHeld, -5000);
+  assert.equal(balance.netToPay, 6000);
+});
+
+test("grocery money for an errand in progress is not deducted yet", () => {
+  const balance = computeRiderBalance({
+    deliveries: [{ status: "arrived", delivery_kind: "errand", float_sent: 15000, goods_spent: null }],
+  });
+  assert.equal(balance.floatInUse, 15000);
+  assert.equal(balance.groceryHeld, 0);
+  assert.equal(balance.netToPay, 0);
+});

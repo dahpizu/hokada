@@ -10,7 +10,9 @@ import {
   Search,
   ShoppingBasket,
   Tag,
+  Wallet,
 } from "lucide-react";
+import NotificationPrompt from "../NotificationPrompt";
 import { supabase } from "../../lib/supabase";
 import { customerApiRequest } from "../../lib/customerApi";
 import { describeOrder, formatNaira, orderTime, orderTotal } from "../Orders/orderStatus";
@@ -21,6 +23,7 @@ const TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "orders", label: "Orders", icon: ClipboardList },
   { id: "riders", label: "Riders", icon: Bike },
+  { id: "money", label: "Money", icon: Wallet },
   { id: "prices", label: "Prices", icon: Tag },
 ];
 
@@ -119,6 +122,7 @@ export default function AdminApp() {
         {tab === "overview" && <Overview onOpen={setTab} />}
         {tab === "orders" && <Orders />}
         {tab === "riders" && <Riders />}
+        {tab === "money" && <Money />}
         {tab === "prices" && <Prices />}
       </main>
 
@@ -197,6 +201,7 @@ function Overview({ onOpen }) {
   return (
     <section>
       <SectionHeader title="Today" loading={loading} onReload={reload} />
+      <NotificationPrompt app="admin" apiRequest={customerApiRequest} />
       <Notice error={error} />
 
       {data && (
@@ -260,6 +265,33 @@ function Orders() {
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState({ error: "", message: "" });
 
+  async function recordFloat(delivery) {
+    const answer = window.prompt(
+      `How much grocery money did you send to ${delivery.rider_name || "the rider"}? (₦)`,
+      String(Math.round(Number(delivery.goods_budget) || 0))
+    );
+    if (answer === null) return;
+    const amount = Number(String(answer).replace(/[₦,\s]/g, ""));
+    if (!Number.isInteger(amount) || amount < 1) {
+      setNotice({ error: "Enter the amount in whole naira, e.g. 25000.", message: "" });
+      return;
+    }
+    setBusy(`${delivery.id}:float`);
+    setNotice({ error: "", message: "" });
+    try {
+      await customerApiRequest(`/api/admin/deliveries/${delivery.id}/float`, {
+        method: "POST",
+        body: JSON.stringify({ amount }),
+      });
+      setNotice({ error: "", message: `Recorded ${formatNaira(amount)} sent to ${delivery.rider_name || "the rider"}. They've been told.` });
+      await reload();
+    } catch (floatError) {
+      setNotice({ error: floatError.message, message: "" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function act(delivery, action) {
     if (
       action === "cancel" &&
@@ -320,14 +352,14 @@ function Orders() {
 
       <div className="admin-list">
         {deliveries.map((delivery) => (
-          <OrderRow key={delivery.id} delivery={delivery} busy={busy} onAct={act} />
+          <OrderRow key={delivery.id} delivery={delivery} busy={busy} onAct={act} onFloat={recordFloat} />
         ))}
       </div>
     </section>
   );
 }
 
-function OrderRow({ delivery, busy, onAct }) {
+function OrderRow({ delivery, busy, onAct, onFloat }) {
   const status = describeOrder(delivery);
   const errand = delivery.delivery_kind === "errand";
   const isBusy = (action) => busy === `${delivery.id}:${action}`;
@@ -367,8 +399,28 @@ function OrderRow({ delivery, busy, onAct }) {
         </div>
         <div>
           <dt>Rider</dt>
-          <dd>{delivery.rider_name || "Not assigned"}</dd>
+          <dd>
+            {delivery.rider_name || "Not assigned"}
+            {delivery.rider_phone && (
+              <a href={`tel:${delivery.rider_phone}`} className="admin-call">
+                <Phone size={13} /> {delivery.rider_phone}
+              </a>
+            )}
+          </dd>
         </div>
+        {errand && delivery.rider_id && (
+          <div>
+            <dt>Grocery money</dt>
+            <dd>
+              {delivery.float_sent != null
+                ? `${formatNaira(delivery.float_sent)} sent`
+                : delivery.goods_spent != null
+                  ? "None sent (rider paid)"
+                  : "Not sent yet"}
+              {delivery.goods_spent != null && ` · receipt ${formatNaira(delivery.goods_spent)}`}
+            </dd>
+          </div>
+        )}
         <div>
           <dt>From</dt>
           <dd>{delivery.pickup_address}</dd>
@@ -392,6 +444,29 @@ function OrderRow({ delivery, busy, onAct }) {
           <dd>{whenLabel(delivery.created_at)}</dd>
         </div>
       </dl>
+
+      {delivery.needs_grocery_money && (
+        <div className="admin-float">
+          <p>
+            Send <strong>{formatNaira(delivery.goods_budget)}</strong> to the rider so they can shop:
+          </p>
+          {delivery.rider_bank ? (
+            <BankDetails bank={delivery.rider_bank} />
+          ) : (
+            <p className="admin-float-missing">
+              The rider hasn’t added bank details. Call them to get their account number.
+            </p>
+          )}
+          <button
+            type="button"
+            className="primary-button full-width"
+            disabled={!!busy}
+            onClick={() => onFloat(delivery)}
+          >
+            {isBusy("float") ? "Saving…" : "I’ve sent it, record grocery money"}
+          </button>
+        </div>
+      )}
 
       {(delivery.payment_status === "pending" ||
         ["failed", "pending"].includes(delivery.refund_status) ||
@@ -777,5 +852,181 @@ function AddItemForm({ categories, defaultCategory, onAdded }) {
         {saving ? "Adding…" : "Add item"}
       </button>
     </form>
+  );
+}
+
+/* ---------------------------------------------------------------- */
+
+function BankDetails({ bank }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(bank.accountNumber);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
+  return (
+    <div className="admin-bank">
+      <span>
+        <strong>{bank.accountNumber}</strong>
+        {bank.bankName} · {bank.accountName}
+      </span>
+      <button type="button" onClick={copy}>
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </div>
+  );
+}
+
+function Money() {
+  const { data, error, loading, reload } = useAdminData("/api/admin/money");
+  const [busy, setBusy] = useState(null);
+  const [notice, setNotice] = useState({ error: "", message: "" });
+  const riders = data?.riders || [];
+  const totalToPay = riders.reduce((sum, rider) => sum + Math.max(0, rider.balance.netToPay), 0);
+  const totalHeld = riders.reduce((sum, rider) => sum + Math.max(0, rider.balance.groceryHeld), 0);
+
+  async function record(rider, kind) {
+    const suggested = kind === "payout" ? Math.max(0, rider.balance.netToPay) : Math.max(0, rider.balance.groceryHeld);
+    const question =
+      kind === "payout"
+        ? `How much did you pay ${rider.fullName || "this rider"}? (₦)`
+        : `How much grocery money did ${rider.fullName || "this rider"} send back? (₦)`;
+    const answer = window.prompt(question, String(Math.round(suggested)));
+    if (answer === null) return;
+    const amount = Number(String(answer).replace(/[₦,\s]/g, ""));
+    if (!Number.isInteger(amount) || amount < 1) {
+      setNotice({ error: "Enter the amount in whole naira, e.g. 12000.", message: "" });
+      return;
+    }
+
+    setBusy(rider.id);
+    setNotice({ error: "", message: "" });
+    try {
+      await customerApiRequest(`/api/admin/riders/${rider.id}/payments`, {
+        method: "POST",
+        body: JSON.stringify({ kind, amount }),
+      });
+      setNotice({
+        error: "",
+        message:
+          kind === "payout"
+            ? `Recorded ${formatNaira(amount)} paid to ${rider.fullName}. They've been told.`
+            : `Recorded ${formatNaira(amount)} returned by ${rider.fullName}.`,
+      });
+      await reload();
+    } catch (recordError) {
+      setNotice({ error: recordError.message, message: "" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section>
+      <SectionHeader title="Rider money" loading={loading} onReload={reload} />
+      <Notice error={error || notice.error} message={notice.message} />
+
+      {data && (
+        <div className="admin-stats">
+          <Stat label="To pay riders" value={formatNaira(totalToPay)} />
+          <Stat label="Grocery money with riders" value={formatNaira(totalHeld)} />
+        </div>
+      )}
+      <p className="admin-footnote">
+        Riders keep 80% of each delivery fee. Pay them every Monday by bank transfer, then tap “Record payout”.
+        Unspent grocery money is taken off their payout automatically.
+      </p>
+
+      {!loading && riders.length === 0 && <p className="admin-empty">No approved riders yet.</p>}
+
+      <div className="admin-list">
+        {riders.map((rider) => {
+          const { balance } = rider;
+          return (
+            <article key={rider.id} className="admin-card">
+              <div className="admin-card-top">
+                <strong className="admin-rider-name">{rider.fullName || "No name"}</strong>
+                <span className={`admin-pill ${balance.netToPay > 0 ? "tone-orange" : balance.netToPay < 0 ? "tone-amber" : "tone-green"}`}>
+                  {balance.netToPay > 0
+                    ? `Pay ${formatNaira(balance.netToPay)}`
+                    : balance.netToPay < 0
+                      ? `Owes ${formatNaira(-balance.netToPay)}`
+                      : "All settled"}
+                </span>
+              </div>
+
+              <dl className="admin-facts">
+                <div>
+                  <dt>Earned</dt>
+                  <dd>
+                    {formatNaira(balance.earned)} total · {formatNaira(balance.paidOut)} paid
+                  </dd>
+                </div>
+                <div>
+                  <dt>Groceries</dt>
+                  <dd>
+                    {balance.groceryHeld > 0
+                      ? `${formatNaira(balance.groceryHeld)} unspent, with rider`
+                      : balance.groceryHeld < 0
+                        ? `Rider paid ${formatNaira(-balance.groceryHeld)} of their own`
+                        : "Nothing outstanding"}
+                    {balance.floatInUse > 0 && ` · ${formatNaira(balance.floatInUse)} for shopping in progress`}
+                  </dd>
+                </div>
+                {rider.phone && (
+                  <div>
+                    <dt>Phone</dt>
+                    <dd>
+                      <a href={`tel:${rider.phone}`} className="admin-call">
+                        <Phone size={13} /> {rider.phone}
+                      </a>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+
+              {rider.bank ? (
+                <BankDetails bank={rider.bank} />
+              ) : (
+                <p className="admin-float-missing">No bank details yet. The rider can add them under My money.</p>
+              )}
+
+              {rider.payments.length > 0 && (
+                <ul className="admin-payments">
+                  {rider.payments.map((payment) => (
+                    <li key={payment.id}>
+                      <span>{payment.kind === "payout" ? "Paid to rider" : "Grocery money returned"}</span>
+                      <span>
+                        {formatNaira(payment.amount)} · {whenLabel(payment.created_at)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="admin-actions">
+                <button type="button" className="primary-button" disabled={busy === rider.id} onClick={() => record(rider, "payout")}>
+                  Record payout
+                </button>
+                {balance.groceryHeld > 0 && (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={busy === rider.id}
+                    onClick={() => record(rider, "float_returned")}
+                  >
+                    Record money returned
+                  </button>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
   );
 }

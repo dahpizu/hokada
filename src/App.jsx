@@ -18,6 +18,7 @@ import { HokadaChangeBadge, HokadaChangeCard } from "./components/Wallet/HokadaC
 import { SUPPORT_PHONE_DISPLAY, supportWhatsAppLink } from "../shared/support.js";
 import { rememberAccount } from "./lib/recentAccounts";
 import CompleteProfile from "./components/CompleteProfile";
+import NotificationPrompt from "./components/NotificationPrompt";
 import OrdersPage from "./components/Orders/OrdersPage";
 import OrderDetailsPage from "./components/Orders/OrderDetailsPage";
 import ErrandSummary from "./components/Errand/ErrandSummary";
@@ -1471,6 +1472,7 @@ function HomePage({ onShop, onBook, onWallet }) {
   return (
     <div className="page home-choice-page">
       <HokadaChangeBadge onOpen={onWallet} />
+      <NotificationPrompt app="customer" apiRequest={paymentApiRequest} />
       <button className="home-choice-card home-choice-dispatch" onClick={onBook}>
         <span className="home-choice-icon">
           <Bike size={34} />

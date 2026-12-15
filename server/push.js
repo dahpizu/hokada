@@ -1,0 +1,130 @@
+import webpush from "web-push";
+
+// Web push for the customer, rider and admin apps.
+// Without VAPID keys every function quietly does nothing, so the rest of the
+// API keeps working before notifications are set up.
+
+const APP_ICONS = {
+  customer: "/hokada/hokada-icon-192.png",
+  rider: "/hokada/hokada-rider-icon-192.png",
+  admin: "/hokada/hokada-admin-icon-192.png",
+};
+
+export const PUSH_APPS = Object.freeze(["customer", "rider", "admin"]);
+
+export function createPushService({ supabase, publicKey, privateKey, subject }) {
+  const enabled = Boolean(supabase && publicKey && privateKey);
+
+  if (enabled) {
+    try {
+      webpush.setVapidDetails(subject, publicKey, privateKey);
+    } catch (error) {
+      console.error("Push notifications disabled, invalid VAPID settings:", error.message);
+      return createPushService({ supabase: null });
+    }
+  }
+
+  async function sendToRows(rows, app, payload) {
+    const body = JSON.stringify({
+      icon: APP_ICONS[app],
+      ...payload,
+    });
+
+    await Promise.all(
+      rows.map(async (row) => {
+        try {
+          await webpush.sendNotification(
+            { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+            body,
+            { TTL: 6 * 60 * 60, urgency: "high" }
+          );
+        } catch (error) {
+          // 404/410: the phone turned notifications off or the browser dropped
+          // the subscription. Forget it so we stop trying.
+          if (error.statusCode === 404 || error.statusCode === 410) {
+            await supabase.from("push_subscriptions").delete().eq("endpoint", row.endpoint);
+          } else {
+            console.error(`Push to ${app} failed:`, error.statusCode || "", error.message);
+          }
+        }
+      })
+    );
+  }
+
+  async function send(app, payload, userIds) {
+    if (!enabled) return;
+    if (Array.isArray(userIds) && userIds.filter(Boolean).length === 0) return;
+
+    let query = supabase
+      .from("push_subscriptions")
+      .select("endpoint, p256dh, auth")
+      .eq("app", app)
+      .limit(500);
+    if (Array.isArray(userIds)) query = query.in("user_id", [...new Set(userIds.filter(Boolean))]);
+
+    const { data, error } = await query;
+    if (error) throw error;
+    if (data?.length) await sendToRows(data, app, payload);
+  }
+
+  // Fire and forget: a notification must never slow down or break a request.
+  function notify(app, payload, userIds) {
+    send(app, payload, userIds).catch((error) => {
+      console.error(`Could not send ${app} notification:`, error.message);
+    });
+  }
+
+  async function saveSubscription(userId, app, subscription) {
+    const { error } = await supabase.from("push_subscriptions").upsert(
+      {
+        user_id: userId,
+        app,
+        endpoint: subscription.endpoint,
+        p256dh: subscription.keys.p256dh,
+        auth: subscription.keys.auth,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "endpoint,app" }
+    );
+    if (error) throw error;
+  }
+
+  async function removeSubscription(userId, endpoint, app) {
+    let query = supabase
+      .from("push_subscriptions")
+      .delete()
+      .eq("user_id", userId)
+      .eq("endpoint", endpoint);
+    if (app) query = query.eq("app", app);
+    const { error } = await query;
+    if (error) throw error;
+  }
+
+  return {
+    enabled,
+    publicKey: enabled ? publicKey : null,
+    toCustomer: (customerId, payload) => notify("customer", payload, [customerId]),
+    toRiders: (riderIds, payload) => notify("rider", payload, riderIds),
+    toAdmins: (payload) => notify("admin", payload),
+    saveSubscription,
+    removeSubscription,
+  };
+}
+
+// A browser PushSubscription as JSON, checked before it is stored.
+export function parseSubscription(value) {
+  const endpoint = value?.endpoint;
+  const p256dh = value?.keys?.p256dh;
+  const auth = value?.keys?.auth;
+  const base64url = /^[A-Za-z0-9_-]+=*$/;
+
+  if (typeof endpoint !== "string" || endpoint.length > 1000) return null;
+  try {
+    if (new URL(endpoint).protocol !== "https:") return null;
+  } catch {
+    return null;
+  }
+  if (typeof p256dh !== "string" || p256dh.length > 200 || !base64url.test(p256dh)) return null;
+  if (typeof auth !== "string" || auth.length > 100 || !base64url.test(auth)) return null;
+  return { endpoint, keys: { p256dh, auth } };
+}
