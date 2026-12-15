@@ -2823,7 +2823,10 @@ async function settlePendingPayment(delivery) {
 
   return {
     paymentStatus: "pending",
-    message: "Your last payment is still being processed. Check again in a few minutes.",
+    message:
+      referenceStatus === "active"
+        ? "Paystack hasn't received this payment. If you chose bank transfer, it can take a few minutes after you send it. If you didn't pay, you haven't been charged."
+        : "Your last payment is still being processed. Check again in a few minutes.",
   };
 }
 

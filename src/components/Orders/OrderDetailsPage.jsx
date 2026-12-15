@@ -29,6 +29,14 @@ export default function OrderDetailsPage({
   const errand = isErrand(delivery);
   const info = describeOrder(delivery);
   const paymentStatus = delivery.paymentStatus ?? delivery.payment_status;
+  const canCancel =
+    Boolean(onCancel) &&
+    canCustomerCancel({
+      status: delivery.status,
+      payment_status: paymentStatus,
+      delivery_kind: delivery.deliveryKind ?? delivery.delivery_kind,
+      rider_id: delivery.rider_id ?? (delivery.riderName ? "assigned" : null),
+    });
   const fee = Number(delivery.deliveryFee ?? delivery.delivery_fee ?? delivery.pricing?.total ?? 0);
   const walletAlreadyKobo = Number(delivery.walletPaidKobo ?? delivery.wallet_paid_kobo ?? 0);
   const amountDue = (errand ? orderTotal(delivery) : fee) - walletAlreadyKobo / 100;
@@ -149,10 +157,12 @@ export default function OrderDetailsPage({
 
       {paymentStatus === "pending" && (
         <section className="order-payment-check" aria-live="polite">
-          <strong>{paymentCheck?.checking ? "Checking your payment with Paystack…" : "We’re confirming your last payment"}</strong>
+          <strong>{paymentCheck?.checking ? "Checking with Paystack…" : "Did you finish paying?"}</strong>
           <p>
             {paymentCheck?.message ||
-              "If you already paid, it will be confirmed here. If the payment didn’t go through, the Pay button will come back."}
+              (canCancel
+                ? "You left Paystack before your payment was confirmed. If you paid, tap the button below to check. If you didn’t pay and don’t want the order, tap Cancel order — you haven’t been charged."
+                : "You left Paystack before your payment was confirmed. If you paid, tap the button below to check. If you didn’t, the Pay button will come back shortly.")}
           </p>
           <button
             type="button"
@@ -161,7 +171,7 @@ export default function OrderDetailsPage({
             disabled={paymentCheck?.checking}
           >
             <RefreshCw size={17} />
-            {paymentCheck?.checking ? "Checking…" : "Check payment again"}
+            {paymentCheck?.checking ? "Checking…" : "I paid — check payment"}
           </button>
         </section>
       )}
@@ -182,13 +192,7 @@ export default function OrderDetailsPage({
                 : `Pay ${formatNaira(amountDue)}`}
           </button>
         )}
-        {onCancel &&
-          canCustomerCancel({
-            status: delivery.status,
-            payment_status: paymentStatus,
-            delivery_kind: delivery.deliveryKind ?? delivery.delivery_kind,
-            rider_id: delivery.rider_id ?? (delivery.riderName ? "assigned" : null),
-          }) && (
+        {canCancel && (
           <button type="button" className="secondary-button danger full-width" onClick={onCancel}>
             Cancel order
           </button>
