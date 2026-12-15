@@ -4,6 +4,7 @@ import RateRider from "./RateRider";
 import { canPayDeliveryFee, isErrand } from "../../../shared/deliveryState.js";
 import ErrandSummary from "../Errand/ErrandSummary";
 import WalletPayToggle from "../WalletPayToggle";
+import { walletSplit } from "../../lib/walletSplit";
 import { describeSchedule } from "../../../shared/deliverySlots.js";
 import { describeOrder, formatNaira, orderDayLabel, orderTime, orderTotal, storeName } from "./orderStatus";
 
@@ -170,7 +171,13 @@ export default function OrderDetailsPage({
         {canPayDeliveryFee(delivery) && (
           <button className="primary-button full-width" onClick={onPay} disabled={isPaying}>
             <CreditCard size={18} />
-            {isPaying ? "Opening secure checkout…" : `Pay ${formatNaira(amountDue)}`}
+            {isPaying
+              ? "Opening secure checkout…"
+              : walletAlreadyKobo === 0 && walletSplit(wallet, amountDue).usedNaira > 0
+                ? walletSplit(wallet, amountDue).cardNaira === 0
+                  ? "Pay with Hokada Change"
+                  : `Pay ${formatNaira(walletSplit(wallet, amountDue).cardNaira)} by card`
+                : `Pay ${formatNaira(amountDue)}`}
           </button>
         )}
         {info.group === "active" && (

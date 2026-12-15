@@ -11096,3 +11096,7 @@ body:has(.customer-tabs) .app-footer {
   line-height: 1.4;
   color: #736f69;
 }
+
+.errand-price-change strong {
+  color: #16a34a;
+}

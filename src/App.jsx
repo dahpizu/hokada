@@ -29,6 +29,7 @@ import OrderDetailsPage from "./components/Orders/OrderDetailsPage";
 import RateRider from "./components/Orders/RateRider";
 import ErrandSummary from "./components/Errand/ErrandSummary";
 import WalletPayToggle from "./components/WalletPayToggle";
+import { walletSplit } from "./lib/walletSplit";
 import AnnouncementBanner from "./components/AnnouncementBanner";
 import { DELIVERY_SLOTS, describeSchedule, findSlot } from "../shared/deliverySlots.js";
 import {
@@ -1996,6 +1997,13 @@ function TrackingPage({
     ) : (
       <WalletPayToggle wallet={wallet} amountNaira={amountDue} />
     );
+  const split = walletAlreadyKobo > 0 ? { usedNaira: 0, cardNaira: amountDue } : walletSplit(wallet, amountDue);
+  const payLabel = (fallback) =>
+    split.usedNaira > 0
+      ? split.cardNaira === 0
+        ? "Pay with Hokada Change"
+        : `Pay ${formatNaira(split.cardNaira)} by card`
+      : fallback;
   const status = getDisplayDeliveryStatus(delivery);
   const paymentStatus = getDeliveryPaymentStatus(delivery);
   const paymentIsPaid = paymentStatus === "paid";
@@ -2190,7 +2198,7 @@ function TrackingPage({
               disabled={isPaying}
             >
               <Wallet size={18} />
-              {isPaying ? "Opening secure checkout..." : "Pay delivery fee"}
+              {isPaying ? "Opening secure checkout..." : payLabel("Pay delivery fee")}
             </button>
           </section>
         )}
@@ -2322,9 +2330,7 @@ function TrackingPage({
               <Wallet size={18} />
               {isPaying
                 ? "Opening secure checkout..."
-                : errand
-                  ? "Pay & send rider"
-                  : "Pay delivery fee"}
+                : payLabel(errand ? "Pay & send rider" : "Pay delivery fee")}
             </button>
           </section>
         )}

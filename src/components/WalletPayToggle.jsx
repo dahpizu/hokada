@@ -1,3 +1,5 @@
+import { walletSplit } from "../lib/walletSplit";
+
 // "Use Hokada Change" switch shown above every Pay button when the customer
 // has money in their wallet. The server decides the real split.
 function naira(kobo) {
@@ -9,9 +11,8 @@ export default function WalletPayToggle({ wallet, amountNaira }) {
   if (!wallet || balance <= 0) return null;
 
   const totalKobo = Math.round(Number(amountNaira || 0) * 100);
-  let used = Math.min(balance, totalKobo);
-  // Card payments must be at least ₦100, so the wallet leaves that much.
-  if (used < totalKobo && totalKobo - used < 10000) used = Math.max(0, totalKobo - 10000);
+  const split = walletSplit({ ...wallet, use: true }, amountNaira);
+  const used = split.usedNaira * 100;
   const rest = totalKobo - used;
 
   return (

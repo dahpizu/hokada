@@ -16,6 +16,7 @@ import GroceryPicker from "./GroceryPicker";
 import ErrandItemList from "./ErrandItemList";
 import QuantityStepper from "./QuantityStepper";
 import WalletPayToggle from "../WalletPayToggle";
+import { walletSplit } from "../../lib/walletSplit";
 import { customerApiRequest } from "../../lib/customerApi";
 import {
   EXPRESS_FEE,
@@ -122,6 +123,8 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
   const itemCount = errand.basket.reduce((sum, line) => sum + line.quantity, 0);
   const store = stores?.find((entry) => entry.id === supermarketId);
   const totalDue = quote ? quote.total + basketTotals.goodsTotal : null;
+  const split = walletSplit(wallet, totalDue);
+  const payNow = totalDue ? split.cardNaira : null;
 
   // The first problem that stops the customer leaving a given step.
   function problemForStep(index) {
@@ -441,11 +444,17 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
               <span>Errand &amp; delivery fee</span>
               <strong>{quoteLoading ? "Calculating…" : quote ? formatNaira(quote.total) : "—"}</strong>
             </div>
-            <div className="errand-price-row errand-price-total">
-              <span>Total to pay</span>
-              <strong>{totalDue ? formatNaira(totalDue) : "—"}</strong>
-            </div>
             {totalDue > 0 && <WalletPayToggle wallet={wallet} amountNaira={totalDue} />}
+            {split.usedNaira > 0 && (
+              <div className="errand-price-row errand-price-change">
+                <span>Paid from Hokada Change</span>
+                <strong>−{formatNaira(split.usedNaira)}</strong>
+              </div>
+            )}
+            <div className="errand-price-row errand-price-total">
+              <span>{split.usedNaira > 0 ? "Total to pay by card" : "Total to pay"}</span>
+              <strong>{totalDue ? formatNaira(payNow) : "—"}</strong>
+            </div>
 
             {quote && !quoteLoading && (
               <div className="live-price-distance">
@@ -546,7 +555,9 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
             {busy
               ? "Opening secure checkout…"
               : totalDue
-                ? `Pay ${formatNaira(totalDue)}`
+                ? payNow === 0
+                  ? "Pay with Hokada Change"
+                  : `Pay ${formatNaira(payNow)}`
                 : "Pay & send rider"}
           </button>
         )}
