@@ -1,0 +1,208 @@
+import { useState } from "react";
+import { Bike, FileText, LogOut, MessageCircle, Pencil, Phone, ShieldCheck, Star, User } from "lucide-react";
+import { riderApiRequest } from "../../lib/riderApi";
+import { SUPPORT_PHONE_DISPLAY, supportWhatsAppLink } from "../../../shared/support.js";
+import NotificationPrompt from "../NotificationPrompt";
+
+const APPROVAL_LABELS = {
+  approved: { label: "Approved", tone: "approved" },
+  pending: { label: "Waiting for approval", tone: "pending" },
+  rejected: { label: "Not approved", tone: "rejected" },
+};
+
+const legalBase = import.meta.env.BASE_URL;
+
+function emptyForm(profile) {
+  return {
+    fullName: profile?.full_name || "",
+    phone: profile?.phone || "",
+    bikeModel: profile?.bike_model || "",
+    plateNumber: profile?.plate_number || "",
+  };
+}
+
+export default function RiderProfilePage({ profile, vehicle, email, onSaved, onLogout }) {
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState(() => emptyForm(profile));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+
+  const approval = APPROVAL_LABELS[profile?.approval_status] || APPROVAL_LABELS.pending;
+  const detailsMissing = !profile?.phone;
+  const update = (field) => (event) => setForm((previous) => ({ ...previous, [field]: event.target.value }));
+
+  function startEditing() {
+    setForm(emptyForm(profile));
+    setError("");
+    setSaved(false);
+    setEditing(true);
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      const result = await riderApiRequest("/api/rider/profile/details", {
+        method: "POST",
+        body: JSON.stringify(form),
+      });
+      onSaved(result.profile);
+      setEditing(false);
+      setSaved(true);
+    } catch (saveError) {
+      setError(saveError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="rider-profile-page">
+      <section className="rider-profile-hero">
+        <div className="rider-profile-hero-avatar">
+          <User size={30} />
+        </div>
+        <h1>{profile?.full_name || "HOKADA Rider"}</h1>
+        <p>{email}</p>
+        <div className="rider-profile-badges">
+          <span className={`rider-approval ${approval.tone}`}>
+            <ShieldCheck size={14} /> {approval.label}
+          </span>
+          <span className="rider-approval neutral">
+            <Star size={14} /> {profile?.rating != null ? Number(profile.rating).toFixed(1) : "New"}
+          </span>
+        </div>
+        <div className="rider-profile-numbers">
+          <div>
+            <strong>{profile?.total_deliveries || 0}</strong>
+            <span>Deliveries</span>
+          </div>
+          <div>
+            <strong>{vehicle ? vehicle.emoji : "🏍️"}</strong>
+            <span>{vehicle?.label || "Motorcycle"}</span>
+          </div>
+          <div>
+            <strong>{vehicle?.maxKm ? `${vehicle.maxKm} km` : "Any"}</strong>
+            <span>Job distance</span>
+          </div>
+        </div>
+      </section>
+
+      {detailsMissing && !editing && (
+        <button type="button" className="rider-profile-alert" onClick={startEditing}>
+          Add your phone number so customers and HOKADA can reach you →
+        </button>
+      )}
+
+      <section className="rider-panel">
+        <div className="rider-panel-header">
+          <h2>My details</h2>
+          {!editing && (
+            <button type="button" className="rider-text-button" onClick={startEditing}>
+              <Pencil size={15} /> Edit
+            </button>
+          )}
+        </div>
+
+        {saved && !editing && <p className="rider-panel-success">Your details were saved.</p>}
+
+        {editing ? (
+          <form className="rider-details-form" onSubmit={save}>
+            <label>
+              Full name
+              <input value={form.fullName} onChange={update("fullName")} maxLength={150} autoComplete="name" required />
+            </label>
+            <label>
+              Phone number
+              <input
+                value={form.phone}
+                onChange={update("phone")}
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="e.g. 08012345678"
+                required
+              />
+            </label>
+            <label>
+              Bike model <span>(optional)</span>
+              <input value={form.bikeModel} onChange={update("bikeModel")} maxLength={80} placeholder="e.g. Bajaj Boxer" />
+            </label>
+            <label>
+              Plate number <span>(optional)</span>
+              <input value={form.plateNumber} onChange={update("plateNumber")} maxLength={20} placeholder="e.g. LSR 123 AB" />
+            </label>
+            {error && <p className="rider-panel-error">{error}</p>}
+            <div className="rider-bank-actions">
+              <button type="button" className="rider-secondary-button" onClick={() => setEditing(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="rider-primary-button" disabled={saving}>
+                {saving ? "Saving…" : "Save details"}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <dl className="rider-details-list">
+            <div>
+              <dt>
+                <Phone size={15} /> Phone
+              </dt>
+              <dd>{profile?.phone || "Not added"}</dd>
+            </div>
+            <div>
+              <dt>
+                <Bike size={15} /> Vehicle
+              </dt>
+              <dd>
+                {[vehicle ? `${vehicle.emoji} ${vehicle.label}` : null, profile?.bike_model].filter(Boolean).join(" · ") ||
+                  "Not added"}
+              </dd>
+            </div>
+            <div>
+              <dt>
+                <FileText size={15} /> Plate number
+              </dt>
+              <dd>{profile?.plate_number || "Not added"}</dd>
+            </div>
+          </dl>
+        )}
+        <p className="rider-panel-note">
+          To change your vehicle type (bicycle, scooter, ladies bike or motorcycle), message HOKADA support.
+        </p>
+      </section>
+
+      <NotificationPrompt app="rider" apiRequest={riderApiRequest} />
+
+      <section className="rider-panel rider-links">
+        <a href={supportWhatsAppLink("Hello HOKADA, I'm a rider and I need help.")} target="_blank" rel="noopener noreferrer">
+          <MessageCircle size={18} />
+          <span>
+            <strong>Help & support</strong>
+            WhatsApp {SUPPORT_PHONE_DISPLAY}
+          </span>
+        </a>
+        <a href={`${legalBase}terms.html`} target="_blank" rel="noopener noreferrer">
+          <FileText size={18} />
+          <span>
+            <strong>Terms of service</strong>
+            How HOKADA works for riders
+          </span>
+        </a>
+        <a href={`${legalBase}privacy.html`} target="_blank" rel="noopener noreferrer">
+          <ShieldCheck size={18} />
+          <span>
+            <strong>Privacy policy</strong>
+            How we handle your data
+          </span>
+        </a>
+      </section>
+
+      <button type="button" className="rider-logout-full" onClick={onLogout}>
+        <LogOut size={18} />
+        Log out
+      </button>
+    </div>
+  );
+}

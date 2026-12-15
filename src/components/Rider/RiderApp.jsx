@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { SUPPORT_PHONE_DISPLAY, supportWhatsAppLink } from "../../../shared/support.js";
+import { createElement, useEffect, useRef, useState } from "react";
 import RiderLocationBroadcaster from "../RiderLocationBroadcaster";
 import { riderSupabase as supabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
@@ -8,6 +7,7 @@ import RiderTrackingChat from "./RiderTrackingChat";
 import RiderAuth from "./RiderAuth";
 import { ErrandJobDetails, ReceiptCapture } from "./ErrandRiderPanel";
 import RiderMoneyCard from "./RiderMoneyCard";
+import RiderProfilePage from "./RiderProfilePage";
 import NotificationPrompt from "../NotificationPrompt";
 import {
   Bike,
@@ -23,10 +23,22 @@ import {
   Zap,
   Navigation,
   Flag,
-  LogOut,
   History,
   ShoppingBasket,
+  Wallet,
 } from "lucide-react";
+
+const RIDER_TABS = [
+  { id: "jobs", label: "Jobs", icon: Package },
+  { id: "earnings", label: "Earnings", icon: Wallet },
+  { id: "history", label: "History", icon: History },
+  { id: "profile", label: "Profile", icon: User },
+];
+
+function tabFromHash() {
+  const id = window.location.hash.replace(/^#\/?/, "");
+  return RIDER_TABS.some((tab) => tab.id === id) ? id : "jobs";
+}
 
 const ACTIVE_STATUSES = [
   "accepted",
@@ -43,7 +55,7 @@ export default function RiderApp() {
   const [authLoading, setAuthLoading] = useState(true);
   const [riderProfile, setRiderProfile] = useState(null);
   const riderVehicle = riderProfile?.vehicle_type ? VEHICLE_TYPES[riderProfile.vehicle_type] : null;
-  const [profileLoading, setProfileLoading] = useState(false);
+  const [, setProfileLoading] = useState(false);
   const [deliveryHistory, setDeliveryHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
 
@@ -58,6 +70,19 @@ export default function RiderApp() {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const [tab, setTabState] = useState(tabFromHash);
+
+  function setTab(next) {
+    setTabState(next);
+    window.history.replaceState(null, "", `#/${next}`);
+    window.scrollTo({ top: 0 });
+  }
+
+  useEffect(() => {
+    const onHashChange = () => setTabState(tabFromHash());
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   const activeDeliveryRef = useRef(null);
   const riderProfileRef = useRef(null);
@@ -649,56 +674,17 @@ export default function RiderApp() {
             {isOnline ? "Online" : "Offline"}
           </button>
 
-          <button
-            className="rider-logout-button"
-            onClick={handleLogout}
-            title="Log out"
-          >
-            <LogOut size={17} />
-          </button>
         </div>
       </header>
 
-      <main className="rider-content">
-        <section className="rider-profile-card">
-          <div className="rider-profile-avatar">
-            <Bike size={28} />
-          </div>
-
-          <div className="rider-profile-info">
-            <span>Welcome back</span>
-
-            <strong>
-              {profileLoading
-                ? "Loading profile..."
-                : riderProfile?.full_name || "Complete your rider profile"}
-            </strong>
-
-            <small>
-              {riderVehicle
-                ? [`${riderVehicle.emoji} ${riderVehicle.label}`, riderProfile?.plate_number]
-                    .filter(Boolean)
-                    .join(" • ")
-                : "Vehicle details not added"}
-            </small>
-            {riderVehicle?.maxKm && (
-              <small className="rider-vehicle-limit">Jobs up to {riderVehicle.maxKm} km</small>
-            )}
-          </div>
-
-          <div className="rider-rating">
-            {riderProfile?.rating != null ? `★ ${riderProfile.rating}` : "Not rated yet"}
-          </div>
-        </section>
-
-        <a
-          className="rider-support-link"
-          href={supportWhatsAppLink("Hello HOKADA, I'm a rider and I need help.")}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Need help? WhatsApp HOKADA support on {SUPPORT_PHONE_DISPLAY}
-        </a>
+      <main className="rider-content rider-tabbed">
+        {tab === "jobs" && (
+          <>
+        {riderProfile && !riderProfile.phone && (
+          <button type="button" className="rider-profile-alert" onClick={() => setTab("profile")}>
+            Add your phone number in Profile so customers and HOKADA can reach you →
+          </button>
+        )}
 
         <NotificationPrompt app="rider" apiRequest={riderApiRequest} />
 
@@ -1351,6 +1337,13 @@ export default function RiderApp() {
           </div>
         )}
 
+          </>
+        )}
+
+        {tab === "earnings" && (
+          <>
+        <h1 className="rider-tab-title">Earnings</h1>
+
         {/* TODAY'S STATS */}
 
         <section className="rider-bottom-info">
@@ -1372,6 +1365,11 @@ export default function RiderApp() {
 
         <RiderMoneyCard refreshKey={`${deliveryHistory.length}-${activeDelivery?.id || ""}-${activeDelivery?.status || ""}`} />
 
+          </>
+        )}
+
+        {tab === "history" && (
+          <>
         {/* DELIVERY HISTORY */}
 
         <section className="rider-history-section">
@@ -1467,7 +1465,42 @@ export default function RiderApp() {
             </div>
           )}
         </section>
+          </>
+        )}
+
+        {tab === "profile" && (
+          <RiderProfilePage
+            profile={riderProfile}
+            vehicle={riderVehicle}
+            email={session?.user?.email}
+            onSaved={(profile) => {
+              setRiderProfile(profile);
+              riderProfileRef.current = profile;
+            }}
+            onLogout={handleLogout}
+          />
+        )}
       </main>
+
+      <nav className="rider-tabs" aria-label="Rider sections">
+        {RIDER_TABS.map(({ id, label, icon }) => (
+          <button
+            key={id}
+            type="button"
+            className={tab === id ? "active" : ""}
+            aria-current={tab === id ? "page" : undefined}
+            onClick={() => setTab(id)}
+          >
+            <span className="rider-tab-icon">
+              {createElement(icon, { size: 21 })}
+              {id === "jobs" && (activeDelivery || availableDelivery) && tab !== "jobs" && (
+                <span className="rider-tab-dot" aria-label="New" />
+              )}
+            </span>
+            {label}
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }

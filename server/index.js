@@ -213,7 +213,8 @@ async function requireCustomer(req, res, next) {
   }
 }
 
-const RIDER_PROFILE_COLUMNS = "id, full_name, approval_status, is_online, rating, vehicle_type";
+const RIDER_PROFILE_COLUMNS =
+  "id, full_name, approval_status, is_online, rating, vehicle_type, phone, bike_model, plate_number, total_deliveries, created_at";
 
 async function requireRider(req, res, next) {
   const authorization = req.headers.authorization || "";
@@ -1018,6 +1019,46 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
   } catch (error) {
     console.error("Could not load rider deliveries:", error.message);
     return res.status(500).json({ error: "Could not load rider deliveries." });
+  }
+});
+
+// Nigerian mobile number → 0XXXXXXXXXX, or null if it isn't one.
+function normalizeNigerianPhone(value) {
+  const digits = String(value || "").replace(/[\s()-]/g, "").replace(/^\+/, "");
+  if (/^234[789][01]\d{8}$/.test(digits)) return `0${digits.slice(3)}`;
+  if (/^0[789][01]\d{8}$/.test(digits)) return digits;
+  return null;
+}
+
+// Riders keep their own name, phone and bike details up to date. The
+// vehicle type is not editable here because it decides which jobs they get.
+app.post("/api/rider/profile/details", requireRider, async (req, res) => {
+  const fullName = cleanText(req.body?.fullName, 150);
+  const phone = normalizeNigerianPhone(req.body?.phone);
+  const bikeModel = cleanText(req.body?.bikeModel, 80) || null;
+  const plateNumber = cleanText(req.body?.plateNumber, 20).toUpperCase() || null;
+
+  if (fullName.length < 2) return res.status(400).json({ error: "Enter your full name." });
+  if (!phone) return res.status(400).json({ error: "Enter a valid Nigerian phone number, e.g. 08012345678." });
+
+  try {
+    const { data, error } = await supabase
+      .from("rider_profiles")
+      .update({
+        full_name: fullName,
+        phone,
+        bike_model: bikeModel,
+        plate_number: plateNumber,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", req.rider.id)
+      .select(RIDER_PROFILE_COLUMNS)
+      .single();
+    if (error) throw error;
+    res.json({ profile: data });
+  } catch (error) {
+    console.error("Could not save rider details:", error.message);
+    res.status(500).json({ error: "Could not save your details." });
   }
 });
 
@@ -3410,7 +3451,7 @@ app.post("/api/admin/riders/:riderId/payments", ...admin, async (req, res) => {
       push.toRiders([req.params.riderId], {
         title: "You've been paid 💰",
         body: `HOKADA sent ${nairaText(amount)} to your bank account.`,
-        url: RIDER_APP_URL,
+        url: `${RIDER_APP_URL}#/earnings`,
         tag: `payout-${data.id}`,
       });
     }
