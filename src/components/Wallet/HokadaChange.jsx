@@ -55,7 +55,7 @@ export function HokadaChangeCard() {
       </div>
 
       <p className="hokada-change-help">
-        When a rider spends less than you paid for your groceries, the change is saved here.
+        Change from your shopping and refunds are saved here. Use it to pay for any order.
       </p>
 
       {error && <p className="live-price-hint live-price-error">{error}</p>}

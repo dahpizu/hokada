@@ -3,6 +3,8 @@ import WhatsAppButton from "../WhatsAppButton";
 import RateRider from "./RateRider";
 import { canPayDeliveryFee, isErrand } from "../../../shared/deliveryState.js";
 import ErrandSummary from "../Errand/ErrandSummary";
+import WalletPayToggle from "../WalletPayToggle";
+import { describeSchedule } from "../../../shared/deliverySlots.js";
 import { describeOrder, formatNaira, orderDayLabel, orderTime, orderTotal, storeName } from "./orderStatus";
 
 const PAYMENT_LABELS = {
@@ -19,11 +21,14 @@ export default function OrderDetailsPage({
   isPaying,
   paymentCheck,
   onCheckPayment,
+  wallet,
 }) {
   const errand = isErrand(delivery);
   const info = describeOrder(delivery);
   const paymentStatus = delivery.paymentStatus ?? delivery.payment_status;
   const fee = Number(delivery.deliveryFee ?? delivery.delivery_fee ?? delivery.pricing?.total ?? 0);
+  const walletAlreadyKobo = Number(delivery.walletPaidKobo ?? delivery.wallet_paid_kobo ?? 0);
+  const amountDue = (errand ? orderTotal(delivery) : fee) - walletAlreadyKobo / 100;
 
   return (
     <div className="page order-details">
@@ -95,8 +100,8 @@ export default function OrderDetailsPage({
             </div>
           )}
           <div>
-            <dt>Speed</dt>
-            <dd>{delivery.deliveryType || "Standard"}</dd>
+            <dt>Delivery time</dt>
+            <dd>{describeSchedule(delivery.deliveryType, delivery.scheduledStart, delivery.scheduledEnd)}</dd>
           </div>
           <div>
             <dt>{errand ? "Shopping size" : "Package size"}</dt>
@@ -159,10 +164,13 @@ export default function OrderDetailsPage({
       )}
 
       <div className="order-actions">
+        {canPayDeliveryFee(delivery) && walletAlreadyKobo === 0 && (
+          <WalletPayToggle wallet={wallet} amountNaira={amountDue} />
+        )}
         {canPayDeliveryFee(delivery) && (
           <button className="primary-button full-width" onClick={onPay} disabled={isPaying}>
             <CreditCard size={18} />
-            {isPaying ? "Opening secure checkout…" : `Pay ${formatNaira(errand ? orderTotal(delivery) : fee)}`}
+            {isPaying ? "Opening secure checkout…" : `Pay ${formatNaira(amountDue)}`}
           </button>
         )}
         {info.group === "active" && (

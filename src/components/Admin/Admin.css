@@ -884,3 +884,41 @@
   font-size: 11px;
   min-width: 0;
 }
+
+.admin-tabs {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+/* Announcements */
+.admin-announcements {
+  margin-top: 26px;
+}
+
+.admin-announcements h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 18px;
+}
+
+.admin-add-form textarea {
+  padding: 10px 12px;
+  border: 1px solid rgba(10, 15, 26, 0.14);
+  border-radius: 12px;
+  font: inherit;
+  font-size: 16px;
+  resize: vertical;
+}
+
+.admin-announcement p {
+  margin: 6px 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #374151;
+}
+
+.admin-announcement small {
+  color: #6b7280;
+  font-size: 12px;
+}

@@ -2,6 +2,7 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState } from
 import { Turnstile } from "@marsidev/react-turnstile";
 import {
   AlertTriangle,
+  Megaphone,
   Bike,
   ClipboardList,
   LayoutDashboard,
@@ -22,6 +23,7 @@ import { supabase } from "../../lib/supabase";
 import { customerApiRequest } from "../../lib/customerApi";
 import { describeOrder, formatNaira, orderTime, orderTotal } from "../Orders/orderStatus";
 import { VEHICLE_TYPES } from "../../../shared/vehicles.js";
+import { describeSchedule } from "../../../shared/deliverySlots.js";
 import "./Admin.css";
 
 const TABS = [
@@ -369,7 +371,152 @@ function Overview({ onOpen }) {
           </p>
         </>
       )}
+      <Announcements />
     </section>
+  );
+}
+
+const AUDIENCES = [
+  { id: "customers", label: "Customers" },
+  { id: "riders", label: "Riders" },
+  { id: "everyone", label: "Everyone" },
+];
+
+function Announcements() {
+  const { data, setData, error, reload } = useAdminData("/api/admin/announcements");
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ title: "", body: "", audience: "customers", days: 3 });
+  const [sending, setSending] = useState(false);
+  const [notice, setNotice] = useState({ error: "", message: "" });
+
+  const update = (field) => (event) => setForm((previous) => ({ ...previous, [field]: event.target.value }));
+  const now = Date.now();
+  const list = data?.announcements || [];
+
+  async function send(event) {
+    event.preventDefault();
+    const who = AUDIENCES.find((item) => item.id === form.audience)?.label.toLowerCase();
+    if (!window.confirm(`Send "${form.title}" to all ${who}? They'll get a notification now.`)) return;
+    setSending(true);
+    setNotice({ error: "", message: "" });
+    try {
+      const { announcement } = await customerApiRequest("/api/admin/announcements", {
+        method: "POST",
+        body: JSON.stringify({ ...form, days: Number(form.days) }),
+      });
+      setData((previous) => ({ announcements: [announcement, ...(previous?.announcements || [])] }));
+      setForm({ title: "", body: "", audience: form.audience, days: 3 });
+      setOpen(false);
+      setNotice({
+        error: "",
+        message: `Sent. ${announcement.pushed_count} phone${announcement.pushed_count === 1 ? "" : "s"} notified; it also shows in the app.`,
+      });
+    } catch (sendError) {
+      setNotice({ error: sendError.message, message: "" });
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function end(item) {
+    if (!window.confirm(`Stop showing "${item.title}" in the app?`)) return;
+    try {
+      await customerApiRequest(`/api/admin/announcements/${item.id}/end`, { method: "POST" });
+      reload();
+    } catch (endError) {
+      setNotice({ error: endError.message, message: "" });
+    }
+  }
+
+  return (
+    <div className="admin-announcements">
+      <div className="admin-section-header">
+        <h2>
+          <Megaphone size={18} /> Announcements
+        </h2>
+        {!open && (
+          <button type="button" className="admin-add-button" onClick={() => setOpen(true)}>
+            <Plus size={16} /> New
+          </button>
+        )}
+      </div>
+      <Notice error={error || notice.error} message={notice.message} />
+
+      {open && (
+        <form className="admin-card admin-add-form" onSubmit={send}>
+          <label>
+            Who gets it
+            <select value={form.audience} onChange={update("audience")}>
+              {AUDIENCES.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Title
+            <input value={form.title} onChange={update("title")} maxLength={80} placeholder="e.g. Free delivery this weekend 🎉" required />
+          </label>
+          <label>
+            Message
+            <textarea
+              value={form.body}
+              onChange={update("body")}
+              maxLength={500}
+              rows={4}
+              placeholder="e.g. Order any shopping errand this Saturday and Sunday and pay no delivery fee."
+              required
+            />
+          </label>
+          <label>
+            Show in the app for
+            <select value={form.days} onChange={update("days")}>
+              {[1, 3, 7, 14, 30].map((days) => (
+                <option key={days} value={days}>
+                  {days} day{days === 1 ? "" : "s"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="admin-actions">
+            <button type="submit" className="primary-button" disabled={sending}>
+              {sending ? "Sending…" : "Send now"}
+            </button>
+            <button type="button" className="secondary-button" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {list.length === 0 && !open && <p className="admin-empty">No announcements yet.</p>}
+      <div className="admin-list">
+        {list.slice(0, 6).map((item) => {
+          const live = !item.ended_at && Date.parse(item.expires_at) > now;
+          return (
+            <article key={item.id} className="admin-card admin-announcement">
+              <div className="admin-card-top">
+                <strong>{item.title}</strong>
+                <span className={`kyc-status ${live ? "verified" : ""}`}>{live ? "Showing" : "Ended"}</span>
+              </div>
+              <p>{item.body}</p>
+              <small>
+                To {item.audience} · {whenLabel(item.created_at)} · {item.pushed_count} notified
+                {live && ` · until ${whenLabel(item.expires_at)}`}
+              </small>
+              {live && (
+                <div className="admin-actions">
+                  <button type="button" className="secondary-button" onClick={() => end(item)}>
+                    Stop showing
+                  </button>
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -742,6 +889,18 @@ function OrderRow({ delivery, busy, onAct, onFloat }) {
             {delivery.refund_status && delivery.refund_status !== "none" && ` · Refund ${delivery.refund_status}`}
           </dd>
         </div>
+        {Number(delivery.wallet_paid_kobo) > 0 && (
+          <div>
+            <dt>Hokada Change</dt>
+            <dd>{formatNaira(Number(delivery.wallet_paid_kobo) / 100)} paid from wallet</dd>
+          </div>
+        )}
+        {delivery.scheduled_start && (
+          <div>
+            <dt>Scheduled</dt>
+            <dd>🗓️ {describeSchedule(delivery.delivery_type, delivery.scheduled_start, delivery.scheduled_end)}</dd>
+          </div>
+        )}
         <div>
           <dt>Placed</dt>
           <dd>{whenLabel(delivery.created_at)}</dd>

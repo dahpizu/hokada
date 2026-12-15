@@ -74,6 +74,27 @@ export function createPushService({ supabase, publicKey, privateKey, subject }) 
     });
   }
 
+  // Everyone who turned on notifications in an app, in pages. Returns the
+  // number of phones it was sent to.
+  async function broadcast(app, payload) {
+    if (!enabled) return 0;
+    let sent = 0;
+    for (let from = 0; from < 50000; from += 500) {
+      const { data, error } = await supabase
+        .from("push_subscriptions")
+        .select("endpoint, p256dh, auth")
+        .eq("app", app)
+        .order("endpoint")
+        .range(from, from + 499);
+      if (error) throw error;
+      if (!data?.length) break;
+      await sendToRows(data, app, payload);
+      sent += data.length;
+      if (data.length < 500) break;
+    }
+    return sent;
+  }
+
   async function saveSubscription(userId, app, subscription) {
     const { error } = await supabase.from("push_subscriptions").upsert(
       {
@@ -106,6 +127,7 @@ export function createPushService({ supabase, publicKey, privateKey, subject }) 
     toCustomer: (customerId, payload) => notify("customer", payload, [customerId]),
     toRiders: (riderIds, payload) => notify("rider", payload, riderIds),
     toAdmins: (payload) => notify("admin", payload),
+    broadcast,
     saveSubscription,
     removeSubscription,
   };

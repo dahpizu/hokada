@@ -10870,3 +10870,204 @@ body:has(.customer-tabs) .app-footer {
 .kyc-status.verified { background: #dcfce7; color: #166534; }
 .kyc-status.rejected { background: #fef2f2; color: #991b1b; }
 .kyc-intro > svg { flex: 0 0 26px; }
+
+/* Delivery time options */
+.delivery-time-picker {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.delivery-time-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #3d3934;
+}
+
+.delivery-time-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1.5px solid #e7e3de;
+  border-radius: 14px;
+  background: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.delivery-time-option.active {
+  border-color: #f97316;
+  background: #fff7ed;
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.12);
+}
+
+.delivery-time-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.delivery-time-text,
+.delivery-time-price {
+  display: grid;
+  gap: 2px;
+}
+
+.delivery-time-text strong {
+  font-size: 14.5px;
+  color: #141210;
+}
+
+.delivery-time-text small {
+  font-size: 12px;
+  color: #736f69;
+}
+
+.delivery-time-price {
+  justify-items: end;
+  flex: 0 0 auto;
+}
+
+.delivery-time-price strong {
+  font-size: 15px;
+  color: #141210;
+}
+
+.delivery-time-price small {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #16a34a;
+}
+
+.delivery-time-note {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #736f69;
+}
+
+.price-line.saving strong {
+  color: #16a34a;
+}
+
+.matching-icon.scheduled {
+  display: grid;
+  place-items: center;
+  width: 110px;
+  height: 110px;
+  margin: 10px auto 18px;
+  border-radius: 50%;
+  background: #fff7ed;
+  font-size: 54px;
+}
+
+/* Pay with Hokada Change */
+.wallet-pay-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1.5px solid #e7e3de;
+  border-radius: 14px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.wallet-pay-toggle.on {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+
+.wallet-pay-toggle input {
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  accent-color: #16a34a;
+}
+
+.wallet-pay-toggle span {
+  display: grid;
+  gap: 3px;
+}
+
+.wallet-pay-toggle strong {
+  font-size: 14px;
+  color: #141210;
+}
+
+.wallet-pay-toggle small {
+  font-size: 12.5px;
+  color: #15803d;
+  font-weight: 700;
+}
+
+.wallet-pay-note {
+  margin: 8px 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #15803d;
+}
+
+/* Announcements */
+.announcements {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.announcement-card {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  padding: 14px 40px 14px 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #1d3564, #2b4a85);
+  color: #fff;
+}
+
+.announcement-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #f97316;
+}
+
+.announcement-card strong {
+  display: block;
+  font-size: 15px;
+}
+
+.announcement-card p {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  opacity: 0.9;
+  white-space: pre-line;
+}
+
+.announcement-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+  cursor: pointer;
+}
+
+.rider-job-schedule {
+  display: block;
+  margin-top: 4px;
+  font-weight: 800;
+  color: #c2410c;
+}

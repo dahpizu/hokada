@@ -11,6 +11,8 @@ import RiderProfilePage from "./RiderProfilePage";
 import RiderVerification from "./RiderVerification";
 import { scrollToTop } from "../../lib/scrollToTop";
 import NotificationPrompt from "../NotificationPrompt";
+import AnnouncementBanner from "../AnnouncementBanner";
+import { describeSchedule } from "../../../shared/deliverySlots.js";
 import {
   Bike,
   CheckCircle2,
@@ -732,6 +734,7 @@ export default function RiderApp() {
         )}
 
         <NotificationPrompt app="rider" apiRequest={riderApiRequest} />
+        <AnnouncementBanner audience="riders" apiRequest={riderApiRequest} />
 
         {message && <div className="rider-message">{message}</div>}
 
@@ -1257,6 +1260,11 @@ export default function RiderApp() {
                 {Number(availableDelivery.distance_km) > 0 && (
                   <small className="rider-job-distance">
                     {Number(availableDelivery.distance_km).toFixed(1)} km trip · {availableDelivery.package_type}
+                  </small>
+                )}
+                {availableDelivery.scheduled_start && (
+                  <small className="rider-job-schedule">
+                    🗓️ Scheduled: {describeSchedule(availableDelivery.delivery_type, availableDelivery.scheduled_start, availableDelivery.scheduled_end)}
                   </small>
                 )}
               </div>

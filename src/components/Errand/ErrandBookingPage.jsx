@@ -15,6 +15,7 @@ import GoogleAddressInput from "../GoogleAddressInput";
 import GroceryPicker from "./GroceryPicker";
 import ErrandItemList from "./ErrandItemList";
 import QuantityStepper from "./QuantityStepper";
+import WalletPayToggle from "../WalletPayToggle";
 import { customerApiRequest } from "../../lib/customerApi";
 import {
   EXPRESS_FEE,
@@ -55,7 +56,7 @@ const EMPTY_ERRAND = {
   notes: "",
 };
 
-export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying }) {
+export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, wallet }) {
   const [step, setStep] = useState(0);
   const [errand, setErrand] = useState(EMPTY_ERRAND);
   const [stores, setStores] = useState(null);
@@ -444,6 +445,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying }
               <span>Total to pay</span>
               <strong>{totalDue ? formatNaira(totalDue) : "—"}</strong>
             </div>
+            {totalDue > 0 && <WalletPayToggle wallet={wallet} amountNaira={totalDue} />}
 
             {quote && !quoteLoading && (
               <div className="live-price-distance">

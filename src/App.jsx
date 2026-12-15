@@ -1,4 +1,4 @@
-import { createElement, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { createElement, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import GoogleAddressInput from "./components/GoogleAddressInput";
 import TrackingChat from "./components/TrackingChat";
@@ -28,9 +28,11 @@ import { describeOrder } from "./components/Orders/orderStatus";
 import OrderDetailsPage from "./components/Orders/OrderDetailsPage";
 import RateRider from "./components/Orders/RateRider";
 import ErrandSummary from "./components/Errand/ErrandSummary";
+import WalletPayToggle from "./components/WalletPayToggle";
+import AnnouncementBanner from "./components/AnnouncementBanner";
+import { DELIVERY_SLOTS, describeSchedule, findSlot } from "../shared/deliverySlots.js";
 import {
   BASE_FEE,
-  EXPRESS_FEE,
   PACKAGE_FEES,
   PRICE_PER_KM,
 } from "../shared/pricing.js";
@@ -61,7 +63,7 @@ const TrackingMap = lazy(() => import("./components/TrackingMap"));
 
 // Columns the customer may read (see the per-column grants in migrations).
 const CUSTOMER_DELIVERY_COLUMNS =
-  "id, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, delivery_type, package_type, recipient_name, recipient_phone, notes, status, delivery_fee, payment_status, created_at, rider_name, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, refund_status, refund_amount_kobo";
+  "id, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, delivery_type, package_type, recipient_name, recipient_phone, notes, status, delivery_fee, payment_status, created_at, rider_name, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, refund_status, refund_amount_kobo, wallet_paid_kobo, scheduled_start, scheduled_end";
 
 const ERRAND_FIELDS = [
   "delivery_kind",
@@ -125,11 +127,12 @@ function estimateDistance(pickup, dropoff) {
   return Math.max(5, Math.min(Math.round(combinedLength / 3), 30));
 }
 
-function calculateDeliveryFee(pickup, dropoff, packageSize, deliveryType) {
+function calculateDeliveryFee(pickup, dropoff, packageSize) {
   const distance = estimateDistance(pickup, dropoff);
   const distanceFee = distance * PRICE_PER_KM;
   const packageFee = PACKAGE_FEES[packageSize] || 0;
-  const expressFee = deliveryType === "Express" ? EXPRESS_FEE : 0;
+  // Parcels no longer add an express fee (scheduled windows get discounts).
+  const expressFee = 0;
 
   const total = BASE_FEE + distanceFee + packageFee + expressFee;
 
@@ -153,6 +156,9 @@ function mapDeliveryHistory(delivery) {
     pickup: delivery.pickup_address,
     dropoff: delivery.dropoff_address,
     deliveryType: delivery.delivery_type,
+    scheduledStart: delivery.scheduled_start || null,
+    scheduledEnd: delivery.scheduled_end || null,
+    walletPaidKobo: Number(delivery.wallet_paid_kobo || 0),
     packageSize: delivery.package_type,
     recipientName: delivery.recipient_name,
     recipientPhone: delivery.recipient_phone,
@@ -388,7 +394,7 @@ function App() {
     recipientName: "",
     recipientPhone: "",
     packageSize: "Small",
-    deliveryType: "Standard",
+    deliveryType: "Express",
     notes: "",
   });
 
@@ -407,6 +413,18 @@ function App() {
   const [isMatching, setIsMatching] = useState(false);
   const [isPaying, setIsPaying] = useState(false);
   const [assignedRider, setAssignedRider] = useState(null);
+  const [walletBalanceKobo, setWalletBalanceKobo] = useState(0);
+  const [useWalletPay, setUseWalletPay] = useState(true);
+  const walletPay = { balanceKobo: walletBalanceKobo, use: useWalletPay, setUse: setUseWalletPay };
+
+  const refreshWallet = useCallback(async () => {
+    try {
+      const wallet = await paymentApiRequest("/api/wallet");
+      setWalletBalanceKobo(Number(wallet?.balanceKobo || 0));
+    } catch {
+      // The Pay button still works by card.
+    }
+  }, []);
 
   /*
    * =========================================================
@@ -885,8 +903,16 @@ function App() {
         method: "POST",
         body: JSON.stringify({
           deliveryId,
+          useWallet: useWalletPay && walletBalanceKobo > 0,
         }),
       });
+
+      if (payment.paidWithWallet) {
+        refreshWallet();
+        await handlePaymentVerified(deliveryId);
+        setIsPaying(false);
+        return;
+      }
 
       if (!payment.authorizationUrl) {
         throw new Error("Paystack did not return a checkout URL.");
@@ -971,6 +997,10 @@ function App() {
           pickup_lng: delivery.pickup_lng,
           dropoff_lat: delivery.dropoff_lat,
           dropoff_lng: delivery.dropoff_lng,
+          wallet_paid_kobo: delivery.wallet_paid_kobo,
+          scheduled_start: delivery.scheduled_start,
+          scheduled_end: delivery.scheduled_end,
+          delivery_type: delivery.delivery_type,
           ...pickErrandFields(delivery),
         },
         rider: restoredRider,
@@ -1000,6 +1030,11 @@ function App() {
     },
     [customerUser?.id]
   );
+
+  // Keep the Hokada Change balance fresh for the Pay buttons.
+  useEffect(() => {
+    if (customerUser?.id) refreshWallet();
+  }, [customerUser?.id, page, refreshWallet]);
 
   /*
    * =========================================================
@@ -1317,6 +1352,7 @@ function App() {
             onBack={goHome}
             isPaying={isPaying}
             onPay={payForDelivery}
+            wallet={walletPay}
             onCreated={(delivery) =>
               setDeliveries((previous) => [
                 mapDeliveryHistory(delivery),
@@ -1366,6 +1402,7 @@ function App() {
             onPayDelivery={payForDelivery}
             onCancel={cancelBooking}
             isPaying={isPaying}
+            wallet={walletPay}
           />
         )}
 
@@ -1413,6 +1450,7 @@ function App() {
             onBack={() => setPage("deliveries")}
             onPay={() => payForDelivery(selectedDelivery.id)}
             isPaying={isPaying}
+            wallet={walletPay}
             onTrack={() => {
               setCurrentBooking(selectedDelivery);
               setPage("tracking");
@@ -1480,6 +1518,7 @@ function App() {
 function HomePage({ onShop, onBook, onWallet }) {
   return (
     <div className="page home-choice-page">
+      <AnnouncementBanner audience="customers" apiRequest={paymentApiRequest} />
       <HokadaChangeBadge onOpen={onWallet} />
       <NotificationPrompt app="customer" apiRequest={paymentApiRequest} />
       <button className="home-choice-card home-choice-dispatch" onClick={onBook}>
@@ -1518,6 +1557,53 @@ function HomePage({ onShop, onBook, onWallet }) {
  * BOOKING PAGE
  * =========================================================
  */
+
+// Express now, or a cheaper time window (riders group those trips).
+function DeliveryTimePicker({ selected, slots, onSelect }) {
+  const options = useMemo(
+    () => slots || DELIVERY_SLOTS.map((slot) => ({ ...slot, available: true, total: null })),
+    [slots]
+  );
+  const current = findSlot(selected)?.id;
+
+  useEffect(() => {
+    // A window that has closed since the page opened can't stay selected.
+    const chosen = options.find((option) => option.id === current);
+    if (chosen && !chosen.available) onSelect("Express");
+  }, [options, current, onSelect]);
+
+  return (
+    <div className="delivery-time-picker" role="radiogroup" aria-label="Delivery time">
+      <span className="delivery-time-title">When should we deliver?</span>
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          role="radio"
+          aria-checked={current === option.id}
+          className={`delivery-time-option ${current === option.id ? "active" : ""}`}
+          disabled={!option.available}
+          onClick={() => onSelect(option.id)}
+        >
+          <span className="delivery-time-text">
+            <strong>
+              {option.id === "Express" ? "⚡ " : "🗓️ "}
+              {option.label}
+            </strong>
+            <small>{option.available ? option.hint : "Closed for today"}</small>
+          </span>
+          <span className="delivery-time-price">
+            {option.total != null && <strong>{formatNaira(option.total)}</strong>}
+            {option.saving > 0 && <small>Save {formatNaira(option.saving)}</small>}
+          </span>
+        </button>
+      ))}
+      <p className="delivery-time-note">
+        Scheduled deliveries cost less because your rider plans one trip for several orders.
+      </p>
+    </div>
+  );
+}
 
 function BookingPage({ booking, updateBooking, pricing, quoteLoading, quoteError, onBack, onContinue }) {
   const packageSizes = ["Small", "Medium", "Large"];
@@ -1602,24 +1688,13 @@ function BookingPage({ booking, updateBooking, pricing, quoteLoading, quoteError
             </select>
           </label>
 
-          <div className="simple-booking-field">
-            <span>Delivery speed</span>
-            <div className="simple-booking-speed" role="group" aria-label="Delivery speed">
-              {["Standard", "Express"].map((speed) => (
-                <button
-                  key={speed}
-                  type="button"
-                  className={booking.deliveryType === speed ? "active" : ""}
-                  onClick={() => updateBooking("deliveryType", speed)}
-                  aria-pressed={booking.deliveryType === speed}
-                >
-                  {speed}
-                  <small>{speed === "Standard" ? "Included" : `+${formatNaira(EXPRESS_FEE)}`}</small>
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
+
+        <DeliveryTimePicker
+          selected={booking.deliveryType}
+          slots={pricing?.slots}
+          onSelect={(id) => updateBooking("deliveryType", id)}
+        />
 
         <details className="simple-booking-notes">
           <summary>Add delivery note <span>Optional</span></summary>
@@ -1732,8 +1807,11 @@ function ReviewPage({ booking, pricing, isPaying, onBack, onConfirm }) {
         </div>
 
         <div className="review-row">
-          <span>Delivery type</span>
-          <strong className="green-text">{booking.deliveryType}</strong>
+          <span>Delivery time</span>
+          <strong className="green-text">
+            {findSlot(booking.deliveryType)?.label}
+            {findSlot(booking.deliveryType)?.startHour != null && ` · ${findSlot(booking.deliveryType).hint}`}
+          </strong>
         </div>
 
         <div className="review-row">
@@ -1778,10 +1856,10 @@ function ReviewPage({ booking, pricing, isPaying, onBack, onConfirm }) {
           </strong>
         </div>
 
-        {pricing.expressFee > 0 && (
-          <div className="price-line">
-            <span>Express delivery</span>
-            <strong>{formatNaira(pricing.expressFee)}</strong>
+        {pricing.saving > 0 && (
+          <div className="price-line saving">
+            <span>Scheduled delivery saving</span>
+            <strong>−{formatNaira(pricing.saving)}</strong>
           </div>
         )}
 
@@ -1816,6 +1894,34 @@ function ReviewPage({ booking, pricing, isPaying, onBack, onConfirm }) {
  */
 
 function MatchingPage({ booking, pricing, isMatching, onCancel }) {
+  const slot = findSlot(booking.deliveryType);
+  if (slot?.startHour != null) {
+    return (
+      <div className="page centered-page">
+        <div className="matching-icon scheduled">🗓️</div>
+        <span className="eyebrow">DELIVERY SCHEDULED</span>
+        <h1 className="matching-title">{slot.label}</h1>
+        <p className="matching-text">
+          We'll send a HOKADA rider for pickup {slot.hint.toLowerCase()}. You'll get a notification when
+          your rider is on the way, and you pay when they reach the drop-off.
+        </p>
+        <div className="matching-summary">
+          <div>
+            <span>Delivery fee due at destination</span>
+            <strong>{formatNaira(pricing.total)}</strong>
+          </div>
+          <div>
+            <span>Delivery time</span>
+            <strong>{slot.hint}</strong>
+          </div>
+        </div>
+        <button className="secondary-button full-width" onClick={onCancel}>
+          Cancel delivery
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="page centered-page">
       <div className="matching-animation">
@@ -1849,8 +1955,8 @@ function MatchingPage({ booking, pricing, isMatching, onCancel }) {
         </div>
 
         <div>
-          <span>Delivery type</span>
-          <strong>{booking.deliveryType}</strong>
+          <span>Delivery time</span>
+          <strong>{describeSchedule(booking.deliveryType)}</strong>
         </div>
       </div>
 
@@ -1875,9 +1981,21 @@ function TrackingPage({
   onPayDelivery,
   onCancel,
   isPaying,
+  wallet,
 }) {
   const delivery = booking?.delivery || booking;
   const errand = isErrand(delivery) || isErrand(booking);
+  const walletAlreadyKobo = Number(delivery?.wallet_paid_kobo ?? delivery?.walletPaidKobo ?? 0);
+  const amountDue =
+    Number(delivery?.delivery_fee ?? delivery?.deliveryFee ?? 0) +
+    (errand ? Number(delivery?.goods_budget ?? 0) : 0) -
+    walletAlreadyKobo / 100;
+  const walletToggle =
+    walletAlreadyKobo > 0 ? (
+      <p className="wallet-pay-note">₦{(walletAlreadyKobo / 100).toLocaleString("en-NG")} already paid from Hokada Change.</p>
+    ) : (
+      <WalletPayToggle wallet={wallet} amountNaira={amountDue} />
+    );
   const status = getDisplayDeliveryStatus(delivery);
   const paymentStatus = getDeliveryPaymentStatus(delivery);
   const paymentIsPaid = paymentStatus === "paid";
@@ -2065,6 +2183,7 @@ function TrackingPage({
               <strong>{formatNaira(delivery?.delivery_fee)}</strong>
             </div>
 
+            {walletToggle}
             <button
               className="primary-button full-width"
               onClick={() => onPayDelivery(delivery.id)}
@@ -2194,6 +2313,7 @@ function TrackingPage({
               </div>
             )}
 
+            {walletToggle}
             <button
               className="primary-button full-width"
               onClick={() => onPayDelivery(delivery.id)}

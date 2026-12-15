@@ -11,6 +11,15 @@ import { computeRiderBalance } from "../shared/riderMoney.js";
 import { CUSTOMER_CHOICES, itemsLeftToCheck, lineLabel, markLine } from "../shared/errandItems.js";
 import { canRateDelivery, parseRating } from "../shared/ratings.js";
 import { ID_TYPES, KYC_DOCUMENTS, maskNin, normalizeNigerianPhone, parseKyc } from "../shared/riderKyc.js";
+import {
+  findSlot,
+  isReleasedToRiders,
+  priceParcel,
+  RELEASE_BEFORE_MS,
+  slotAvailable,
+  slotOptions,
+  slotWindow,
+} from "../shared/deliverySlots.js";
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
 import {
   CUSTOMER_CANCELLABLE_STATUSES,
@@ -371,7 +380,7 @@ async function getDelivery(deliveryId) {
   const { data, error } = await supabase
     .from("deliveries")
     .select(
-      "id, customer_id, rider_id, status, delivery_kind, delivery_fee, goods_budget, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, updated_at"
+      "id, customer_id, rider_id, status, delivery_kind, delivery_fee, goods_budget, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, updated_at, wallet_paid_kobo"
     )
     .eq("id", deliveryId)
     .maybeSingle();
@@ -545,6 +554,20 @@ async function verifyAndRecordPayment(reference) {
 
 // A verified errand prepayment releases the errand to riders. Unlike parcels,
 // payment does not complete the delivery.
+// An order paid entirely with Hokada Change: same follow-ups as a card payment.
+function afterWalletPayment(delivery) {
+  if (delivery.delivery_kind === "errand") {
+    announceNewOrder(delivery.id);
+  } else if (delivery.rider_id) {
+    push.toRiders([delivery.rider_id], {
+      title: "Paid ✅",
+      body: "The customer paid with Hokada Change. Delivery complete!",
+      url: RIDER_APP_URL,
+      tag: `job-${delivery.id}`,
+    });
+  }
+}
+
 async function recordErrandPrepayment(delivery, reference, expectedAmountKobo) {
   const select = "id, customer_id, status, payment_status, payment_reference, paid_at";
 
@@ -743,6 +766,25 @@ async function calculateServerDeliveryFee(
   };
 }
 
+// Parcels: priced by delivery time slot (Express or a cheaper window).
+async function calculateParcelFee(pickupLat, pickupLng, dropoffLat, dropoffLng, packageType, slotId) {
+  let route;
+  let estimated = false;
+  try {
+    route = await fetchRoadRoute(pickupLat, pickupLng, dropoffLat, dropoffLng);
+  } catch (error) {
+    console.warn("Road routing failed, using distance estimate:", error.message);
+    route = estimateRoadRoute(pickupLat, pickupLng, dropoffLat, dropoffLng);
+    estimated = true;
+  }
+  return {
+    ...priceParcel(route.distanceKm, packageType, slotId),
+    slots: slotOptions(route.distanceKm, packageType),
+    durationMinutes: route.durationMinutes,
+    estimated,
+  };
+}
+
 async function fetchRoadRoute(pickupLat, pickupLng, dropoffLat, dropoffLng) {
   const coordinates =
     `${pickupLng},${pickupLat};${dropoffLng},${dropoffLat}`;
@@ -789,7 +831,7 @@ const RIDER_ACTIVE_STATUSES = [
 ];
 const RIDER_AVAILABLE_STATUSES = ["searching", "pending"];
 const DELIVERY_SELECT =
-  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, float_sent, float_sent_at";
+  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, float_sent, float_sent_at, scheduled_start, scheduled_end, wallet_paid_kobo";
 
 function isUuid(value) {
   return typeof value === "string" &&
@@ -876,6 +918,8 @@ function needsVerifiedIdentity(riderProfile, delivery) {
 }
 
 function riderCanTake(riderProfile, delivery) {
+  // Scheduled jobs wait until shortly before their window.
+  if (!isReleasedToRiders(delivery)) return false;
   // With the ID check on, shopping (holding the customer's money) is for verified riders only.
   if (needsVerifiedIdentity(riderProfile, delivery)) return false;
   return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
@@ -905,6 +949,28 @@ function nairaText(amount) {
 }
 
 // A new job is ready for riders: a parcel was booked or an errand was paid.
+// Scheduled parcels: tell riders when the window is about to open.
+async function releaseScheduledDeliveries() {
+  if (!supabase) return;
+  try {
+    const releaseBy = new Date(Date.now() + RELEASE_BEFORE_MS).toISOString();
+    const { data, error } = await supabase
+      .from("deliveries")
+      .update({ riders_notified_at: new Date().toISOString() })
+      .eq("status", "searching")
+      .is("riders_notified_at", null)
+      .not("scheduled_start", "is", null)
+      .lte("scheduled_start", releaseBy)
+      .select("id");
+    if (error) throw error;
+    for (const row of data || []) announceNewOrder(row.id);
+  } catch (error) {
+    console.error("Could not release scheduled deliveries:", error.message);
+  }
+}
+setInterval(releaseScheduledDeliveries, 2 * 60 * 1000).unref();
+setTimeout(releaseScheduledDeliveries, 15 * 1000).unref();
+
 async function announceNewOrder(deliveryId) {
   if (!push.enabled) return;
   try {
@@ -1045,7 +1111,8 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
       (delivery) =>
         !declinedIds.has(delivery.id) &&
         riderCanTake(req.riderProfile, delivery) &&
-        (delivery.delivery_kind === "errand" || new Date(delivery.created_at).getTime() >= oldestParcel)
+        (delivery.delivery_kind === "errand" ||
+          new Date(delivery.scheduled_start || delivery.created_at).getTime() >= oldestParcel)
     ) || null;
 
     return res.json({
@@ -1289,7 +1356,7 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
 
     const { data: offered, error: offeredError } = await supabase
       .from("deliveries")
-      .select("id, delivery_kind, package_type, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng")
+      .select("id, delivery_kind, package_type, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, scheduled_start")
       .eq("id", req.params.deliveryId)
       .maybeSingle();
     if (offeredError) throw offeredError;
@@ -1297,6 +1364,9 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
     await refreshSettings();
     if (needsVerifiedIdentity(req.riderProfile, offered)) {
       return res.status(403).json({ error: "Shopping jobs are only for riders with a verified identity." });
+    }
+    if (!isReleasedToRiders(offered)) {
+      return res.status(409).json({ error: "This is a scheduled delivery. It opens 30 minutes before its time window." });
     }
     if (!riderCanTake(req.riderProfile, offered)) {
       const vehicle = VEHICLE_TYPES[req.riderProfile.vehicle_type] || VEHICLE_TYPES[DEFAULT_VEHICLE_TYPE];
@@ -1553,16 +1623,13 @@ app.post("/api/delivery-quote", quoteLimiter, requireCustomer, async (req, res) 
       });
     }
 
-    if (
-      !PACKAGE_TYPES.includes(package_type) ||
-      !DELIVERY_TYPES.includes(delivery_type)
-    ) {
+    if (!PACKAGE_TYPES.includes(package_type) || !findSlot(delivery_type)) {
       return res.status(400).json({
-        error: "Select a valid package size and delivery speed.",
+        error: "Select a valid package size and delivery time.",
       });
     }
 
-    const pricing = await calculateServerDeliveryFee(
+    const pricing = await calculateParcelFee(
       pickup_lat,
       pickup_lng,
       dropoff_lat,
@@ -1666,11 +1733,18 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       });
     }
 
-    if (!DELIVERY_TYPES.includes(delivery_type)) {
+    const slot = findSlot(delivery_type);
+    if (!slot) {
       return res.status(400).json({
-        error: "Choose a valid delivery type.",
+        error: "Choose a valid delivery time.",
       });
     }
+    if (!slotAvailable(slot)) {
+      return res.status(400).json({
+        error: `It's too late to book "${slot.label}" today. Choose another delivery time.`,
+      });
+    }
+    const window = slotWindow(slot);
 
     if (
       notes !== null &&
@@ -1682,13 +1756,13 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       });
     }
 
-    const routePricing = await calculateServerDeliveryFee(
+    const routePricing = await calculateParcelFee(
       pickup_lat,
       pickup_lng,
       dropoff_lat,
       dropoff_lng,
       package_type,
-      delivery_type
+      slot.id
     );
 
     const deliveryFee = routePricing.total;
@@ -1710,7 +1784,11 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
 
       package_type,
       package_description: `${package_type} package`,
-      delivery_type,
+      delivery_type: slot.id,
+      scheduled_start: window?.start.toISOString() || null,
+      scheduled_end: window?.end.toISOString() || null,
+      // Scheduled jobs are announced to riders when their window is near.
+      riders_notified_at: window ? null : new Date().toISOString(),
       notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
 
       // Never accept the delivery fee from the browser.
@@ -1734,7 +1812,16 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       .single();
 
     if (error) throw error;
-    announceNewOrder(delivery.id);
+    if (window) {
+      push.toAdmins({
+        title: "New scheduled delivery 🗓️",
+        body: `${slot.label} · ${nairaText(deliveryFee)}`,
+        url: ADMIN_ORDERS_URL,
+        tag: `order-${delivery.id}`,
+      });
+    } else {
+      announceNewOrder(delivery.id);
+    }
 
     return res.status(201).json({
       delivery,
@@ -1951,14 +2038,18 @@ async function settleRefund(deliveryId, reference, amountKobo) {
 }
 
 async function cancelPrepaidErrand(delivery, res) {
-  const amountKobo = Number(delivery.payment_amount_kobo);
+  // The card part goes back through Paystack; any Hokada Change part goes
+  // back to the wallet automatically (database trigger) when it's cancelled.
+  const cardKobo = delivery.payment_provider === "paystack" ? Number(delivery.payment_amount_kobo) || 0 : 0;
+  const walletKobo = Number(delivery.wallet_paid_kobo) || 0;
+  const amountKobo = cardKobo > 0 ? cardKobo : walletKobo;
 
   // Claim the cancellation only if no rider has accepted in the meantime.
   const { data: cancelled, error } = await supabase
     .from("deliveries")
     .update({
       status: "cancelled",
-      refund_status: "pending",
+      refund_status: cardKobo > 0 ? "pending" : "credited",
       refund_amount_kobo: amountKobo,
       updated_at: new Date().toISOString(),
     })
@@ -1977,6 +2068,8 @@ async function cancelPrepaidErrand(delivery, res) {
       error: "A rider has already accepted this errand, so it can no longer be cancelled.",
     });
   }
+
+  if (cardKobo <= 0) return res.json({ delivery: cancelled, refundStatus: "credited" });
 
   const refundStatus = await settleRefund(
     delivery.id,
@@ -2799,14 +2892,29 @@ app.post(
         });
       }
 
-      const amountNaira = paymentAmountNaira(delivery);
-      const amountKobo = Math.round(amountNaira * 100);
+      const totalKobo = Math.round(paymentAmountNaira(delivery) * 100);
+      if (!Number.isSafeInteger(totalKobo) || totalKobo < 100) {
+        return res.status(400).json({ error: "The saved delivery fee is invalid." });
+      }
 
-      if (
-        !Number.isFinite(amountNaira) ||
-        !Number.isSafeInteger(amountKobo) ||
-        amountKobo < 100
-      ) {
+      // Hokada Change first: covers all of it, or part and the card pays the rest.
+      let walletKobo = Number(delivery.wallet_paid_kobo || 0);
+      if (req.body?.useWallet === true && walletKobo === 0) {
+        const { data: applied, error: walletError } = await supabase.rpc("pay_with_wallet", {
+          p_delivery_id: delivery.id,
+          p_customer_id: req.customer.id,
+        });
+        if (walletError) throw walletError;
+        const result = Array.isArray(applied) ? applied[0] : applied;
+        walletKobo = Number(result?.wallet_kobo || 0);
+        if (result?.fully_paid) {
+          afterWalletPayment(delivery);
+          return res.json({ paidWithWallet: true, deliveryId: delivery.id, walletKobo });
+        }
+      }
+
+      const amountKobo = totalKobo - walletKobo;
+      if (!Number.isSafeInteger(amountKobo) || amountKobo < 100) {
         return res.status(400).json({
           error: "The saved delivery fee is invalid.",
         });
@@ -2849,6 +2957,7 @@ app.post(
         reference,
         metadata: {
           delivery_id: String(delivery.id),
+          wallet_kobo: walletKobo,
         },
         callback_url:
           process.env.PAYSTACK_CALLBACK_URL ||
@@ -4136,6 +4245,106 @@ app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
   } catch (error) {
     console.error("Could not save rider verification:", error.message);
     res.status(500).json({ error: "Could not send your verification." });
+  }
+});
+
+/*
+ * Announcements: a message from HOKADA to customers, riders or everyone,
+ * shown as a banner in the app and sent as a notification.
+ */
+const ANNOUNCEMENT_AUDIENCES = ["customers", "riders", "everyone"];
+const ANNOUNCEMENT_COLUMNS = "id, title, body, audience, created_at, expires_at, ended_at, pushed_count";
+
+app.get("/api/announcements", async (req, res) => {
+  const audience = req.query.for === "riders" ? "riders" : "customers";
+  try {
+    const { data, error } = await supabase
+      .from("announcements")
+      .select("id, title, body, created_at")
+      .in("audience", [audience, "everyone"])
+      .is("ended_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false })
+      .limit(3);
+    if (error) throw error;
+    res.set("Cache-Control", "no-store");
+    res.json({ announcements: data || [] });
+  } catch (error) {
+    console.error("Could not load announcements:", error.message);
+    res.json({ announcements: [] });
+  }
+});
+
+app.get("/api/admin/announcements", ...admin, async (_req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from("announcements")
+      .select(ANNOUNCEMENT_COLUMNS)
+      .order("created_at", { ascending: false })
+      .limit(30);
+    if (error) throw error;
+    res.json({ announcements: data || [] });
+  } catch (error) {
+    console.error("Could not load announcements for admin:", error.message);
+    res.status(500).json({ error: "Could not load announcements." });
+  }
+});
+
+app.post("/api/admin/announcements", ...admin, async (req, res) => {
+  const title = cleanText(req.body?.title, 80);
+  const body = cleanText(req.body?.body, 500);
+  const audience = req.body?.audience;
+  const days = Number(req.body?.days);
+  if (!title || title.length < 3) return res.status(400).json({ error: "Add a short title." });
+  if (!body || body.length < 3) return res.status(400).json({ error: "Write the message." });
+  if (!ANNOUNCEMENT_AUDIENCES.includes(audience)) return res.status(400).json({ error: "Choose who gets it." });
+  if (!Number.isInteger(days) || days < 1 || days > 30) {
+    return res.status(400).json({ error: "Show it for 1 to 30 days." });
+  }
+
+  try {
+    const { data: saved, error } = await supabase
+      .from("announcements")
+      .insert({
+        title,
+        body,
+        audience,
+        created_by: req.customer.id,
+        expires_at: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
+      })
+      .select(ANNOUNCEMENT_COLUMNS)
+      .single();
+    if (error) throw error;
+
+    let pushed = 0;
+    if (req.body?.sendPush !== false) {
+      const payload = { title, body, tag: `announcement-${saved.id}` };
+      const apps = audience === "everyone" ? ["customer", "rider"] : [audience === "riders" ? "rider" : "customer"];
+      for (const app of apps) {
+        pushed += await push.broadcast(app, { ...payload, url: app === "rider" ? RIDER_APP_URL : "/hokada/" });
+      }
+      await supabase.from("announcements").update({ pushed_count: pushed }).eq("id", saved.id);
+    }
+    res.status(201).json({ announcement: { ...saved, pushed_count: pushed } });
+  } catch (error) {
+    console.error("Could not send announcement:", error.message);
+    res.status(500).json({ error: "Could not send the announcement." });
+  }
+});
+
+app.post("/api/admin/announcements/:id/end", ...admin, async (req, res) => {
+  if (!isUuid(req.params.id)) return res.status(400).json({ error: "Invalid announcement." });
+  try {
+    const { error } = await supabase
+      .from("announcements")
+      .update({ ended_at: new Date().toISOString() })
+      .eq("id", req.params.id)
+      .is("ended_at", null);
+    if (error) throw error;
+    res.json({ ended: true });
+  } catch (error) {
+    console.error("Could not end announcement:", error.message);
+    res.status(500).json({ error: "Could not stop the announcement." });
   }
 });
 
