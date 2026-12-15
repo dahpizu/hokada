@@ -43,6 +43,9 @@ export function describeOrder(order) {
     case "going_to_dropoff":
       return active("On the way", "Your rider is heading to the drop-off.", "orange");
     case "arrived_at_dropoff":
+      if (!errand && (order.paymentStatus ?? order.payment_status) === "pending") {
+        return active("Confirming payment", "We’re confirming your payment with Paystack. Don’t pay again.", "blue");
+      }
       return !errand && !paid
         ? active("Payment due", "Your rider has arrived. Pay the delivery fee to finish.", "amber", true)
         : active("Rider has arrived", "Your rider is at the drop-off.", "orange");
