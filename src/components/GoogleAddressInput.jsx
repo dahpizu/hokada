@@ -95,6 +95,41 @@ async function reverseGeocode(lat, lng) {
   return `My current location (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
 }
 
+// Find roughly where a typed address is, for pricing only: try the whole
+// text, then drop the house/street parts until the area is recognised.
+function searchAttempts(text) {
+  const attempts = [text];
+  const parts = text.split(",").map((part) => part.trim()).filter(Boolean);
+  for (let i = 1; i < parts.length; i++) attempts.push(parts.slice(i).join(", "));
+  const words = text.replace(/,/g, " ").split(/\s+/).filter(Boolean);
+  for (const size of [3, 2, 1]) {
+    if (words.length > size) attempts.push(words.slice(-size).join(" "));
+  }
+  return [...new Set(attempts.filter((attempt) => attempt.length >= 3))].slice(0, 6);
+}
+
+async function approximateLocation(text, sessionToken) {
+  for (const attempt of searchAttempts(text)) {
+    const google = await searchGoogle(attempt, sessionToken);
+    if (google?.length) {
+      try {
+        const params = new URLSearchParams({ placeId: google[0].placeId, sessionToken });
+        const place = await customerApiRequest(`/api/places/details?${params}`);
+        if (place?.coords) return { coords: place.coords, matched: place.address };
+      } catch {
+        // Fall through to the free search.
+      }
+    }
+    try {
+      const free = await searchFree(attempt);
+      if (free.length) return { coords: free[0].coords, matched: free[0].description };
+    } catch {
+      // Try the next, shorter attempt.
+    }
+  }
+  return null;
+}
+
 function getPosition(options) {
   return new Promise((resolve, reject) =>
     navigator.geolocation.getCurrentPosition(resolve, reject, options)
@@ -140,6 +175,9 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
   const [message, setMessage] = useState("");
   const [locating, setLocating] = useState(false);
   const [pickedAddress, setPickedAddress] = useState(null);
+  const [approxNote, setApproxNote] = useState("");
+  const [placing, setPlacing] = useState(false);
+  const pickerRef = useRef(null);
   const sessionRef = useRef(newSessionToken());
   const requestRef = useRef(0);
   const inputRef = useRef(null);
@@ -185,7 +223,8 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
     };
   }, [query]);
 
-  function confirm(address, coords) {
+  function confirm(address, coords, matched = "") {
+    setApproxNote(matched);
     setPickedAddress(address);
     setSuggestions([]);
     setOpen(false);
@@ -208,6 +247,30 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
       setMessage(error.message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  // Keep the address exactly as typed; locate it only roughly for the price.
+  async function keepTyped() {
+    const typed = value.trim().replace(/\s+/g, " ");
+    if (typed.length < 6 || placing) {
+      if (typed.length > 0 && typed.length < 6) setMessage("Type a bit more of the address (street and area).");
+      return;
+    }
+    setOpen(false);
+    setPlacing(true);
+    setMessage("");
+    try {
+      const found = await approximateLocation(typed, sessionRef.current);
+      sessionRef.current = newSessionToken();
+      if (!found) {
+        setMessage("We couldn’t find this area on the map. Add the area or bus stop (e.g. “…, Ikotun”) or use your location.");
+        return;
+      }
+      const sameAsTyped = found.matched?.toLowerCase().includes(typed.toLowerCase());
+      confirm(typed, found.coords, sameAsTyped ? "" : found.matched);
+    } finally {
+      setPlacing(false);
     }
   }
 
@@ -237,12 +300,18 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
 
   function change() {
     setPickedAddress(null);
+    setApproxNote("");
     onChange("");
     setMessage("");
     window.setTimeout(() => inputRef.current?.focus(), 0);
   }
 
   function onKeyDown(event) {
+    if (event.key === "Enter" && highlight < 0) {
+      event.preventDefault();
+      keepTyped();
+      return;
+    }
     if (!open || suggestions.length === 0) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -270,6 +339,11 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
             Change
           </button>
         </div>
+        {approxNote && (
+          <p className="address-approx">
+            📍 Price based on nearest match: {approxNote}. Your rider gets the full address you typed.
+          </p>
+        )}
       </div>
     );
   }
@@ -277,7 +351,7 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
   const listId = `${id}-suggestions`;
 
   return (
-    <div className="address-picker">
+    <div className="address-picker" ref={pickerRef}>
       <div className="address-search">
         <Search size={18} aria-hidden="true" />
         <input
@@ -287,7 +361,7 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
           autoComplete="off"
           enterKeyHint="search"
           value={value}
-          placeholder={placeholder || "Street, estate or landmark"}
+          placeholder={placeholder || "Full address, e.g. 12 Adeola St, Ikotun"}
           role="combobox"
           aria-expanded={open && suggestions.length > 0}
           aria-controls={listId}
@@ -303,10 +377,14 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
               setOpen(true);
             }
           }}
-          onBlur={() => window.setTimeout(() => setOpen(false), 180)}
+          onBlur={(event) => {
+            window.setTimeout(() => setOpen(false), 180);
+            // Leaving the box keeps what was typed (unless they tapped a suggestion or "use my location").
+            if (!pickerRef.current?.contains(event.relatedTarget) && value.trim().length >= 6) keepTyped();
+          }}
           onKeyDown={onKeyDown}
         />
-        {loading && <span className="address-spinner" aria-label="Searching" />}
+        {(loading || placing) && <span className="address-spinner" aria-label="Searching" />}
         {value && !loading && (
           <button
             type="button"
@@ -323,8 +401,23 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
         )}
       </div>
 
-      {open && suggestions.length > 0 && (
+      {open && value.trim().length >= 6 && (
         <div className="address-suggestions" id={listId} role="listbox">
+          <button
+            type="button"
+            role="option"
+            aria-selected={false}
+            className="address-use-typed"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={keepTyped}
+          >
+            <Check size={18} aria-hidden="true" />
+            <span>
+              <strong>Use exactly what I typed</strong>
+              <small>{value.trim()}</small>
+            </span>
+          </button>
+          {suggestions.length > 0 && <div className="address-suggest-label">Or pick a suggestion</div>}
           {suggestions.map((suggestion, index) => (
             <button
               key={suggestion.id}
@@ -342,15 +435,15 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
               </span>
             </button>
           ))}
-          <div className="address-attribution">
-            {provider === "google" ? "Powered by Google" : "© OpenStreetMap"}
-          </div>
+          {suggestions.length > 0 && (
+            <div className="address-attribution">
+              {provider === "google" ? "Powered by Google" : "© OpenStreetMap"}
+            </div>
+          )}
         </div>
       )}
 
-      {open && !loading && !message && query.trim().length >= 3 && suggestions.length === 0 && (
-        <p className="address-hint">No matches yet. Try a street name, estate, bus stop or landmark.</p>
-      )}
+      {placing && <p className="address-hint">Finding it on the map…</p>}
 
       <button type="button" className="address-locate" onClick={useMyLocation} disabled={locating}>
         <LocateFixed size={17} />
