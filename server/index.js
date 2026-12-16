@@ -4048,7 +4048,7 @@ app.post("/api/rider/deliveries/:deliveryId/nothing-found", chatLimiter, require
       cardKobo > 0 ? await settleRefund(errand.id, errand.payment_reference, cardKobo) : "credited";
 
     const parts = [
-      cardKobo > 0 ? `${nairaText(cardKobo / 100)} back to your card` : null,
+      cardKobo > 0 ? `${nairaText(cardKobo / 100)} back to the card or bank account you paid with` : null,
       walletKobo > 0 ? `${nairaText(walletKobo / 100)} back to your Hokada Change` : null,
     ].filter(Boolean);
     push.toCustomer(errand.customer_id, {

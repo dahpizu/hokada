@@ -25,10 +25,10 @@ function cancelledRefundText(refundStatus, refundKobo, walletKobo) {
     cardKobo > 0 &&
       `${formatNaira(cardKobo / 100)} ${
         refundStatus === "refunded"
-          ? "back to your card"
+          ? "back to the card or bank account you paid with"
           : refundStatus === "failed"
-            ? "to your card (delayed, HOKADA support will complete it)"
-            : "to your card (in progress)"
+            ? "to the card or bank account you paid with (delayed, HOKADA support will complete it)"
+            : "on its way to the card or bank account you paid with"
       }`,
     walletKobo > 0 && `${formatNaira(walletKobo / 100)} back to your Hokada Change`,
   ].filter(Boolean);
