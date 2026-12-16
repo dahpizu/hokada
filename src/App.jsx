@@ -78,6 +78,9 @@ const ERRAND_FIELDS = [
   "errand_items",
   "refund_status",
   "refund_amount_kobo",
+  "delivery_type",
+  "scheduled_start",
+  "scheduled_end",
 ];
 
 function pickErrandFields(delivery) {
@@ -712,6 +715,7 @@ function App() {
 
           if (
             [
+              "booked",
               "accepted",
               "in_transit",
               "arrived",
@@ -2034,7 +2038,7 @@ function TrackingPage({
   const riderAtDestination = ["arrived_at_dropoff", "delivered"].includes(status);
   const paymentIsPending = paymentStatus === "pending";
   const isMatchingRider = ["searching", "pending"].includes(status) && !rider;
-  const liveTrackingActive = !riderAtDestination && !isDelivered;
+  const liveTrackingActive = !riderAtDestination && !isDelivered && status !== "booked";
   // Customers only see the rider on the map once the rider is at the
   // store / pickup or carrying the order to them (the database enforces this too).
   const riderMapVisible = liveTrackingActive && ["arrived", "collected", "going_to_dropoff"].includes(status);
@@ -2043,6 +2047,16 @@ function TrackingPage({
   const paymentIsAvailable = canPayDeliveryFee(delivery);
 
   const trackingStatus = {
+    booked: {
+      title: `Rider booked: ${describeSchedule(
+        delivery?.delivery_type ?? booking?.deliveryType,
+        delivery?.scheduled_start,
+        delivery?.scheduled_end
+      )}`,
+      description: `${delivery?.rider_name || "A HOKADA rider"} has booked your delivery and will come for pickup in your time window. You'll get a notification when they set off.`,
+      icon: <CheckCircle2 size={22} />,
+    },
+
     accepted: {
       title: "Rider accepted your delivery",
       description:

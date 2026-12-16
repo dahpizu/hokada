@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  canBookAhead,
   describeSchedule,
+  isLateDrop,
+  isNoShow,
   findSlot,
   isReleasedToRiders,
   priceParcel,
@@ -71,4 +74,17 @@ test("describes saved schedules", () => {
   assert.equal(describeSchedule("Standard", null, null), "Standard");
   const text = describeSchedule("NextDay", "2026-12-17T08:00:00Z", "2026-12-17T16:00:00Z", morning);
   assert.match(text, /^Tomorrow, 9am – 5pm$/);
+});
+
+test("booking ahead: only before release; no-show after an hour; late drop within 12h", () => {
+  const start = "2026-12-17T08:00:00Z"; // 9am Lagos
+  const job = { scheduled_start: start, status: "booked" };
+  assert.equal(canBookAhead(job, new Date("2026-12-16T13:00:00Z")), true);
+  assert.equal(canBookAhead(job, new Date("2026-12-17T07:31:00Z")), false); // released at 07:30Z
+  assert.equal(canBookAhead({ scheduled_start: null }), false);
+  assert.equal(isNoShow(job, new Date("2026-12-17T08:59:00Z")), false);
+  assert.equal(isNoShow(job, new Date("2026-12-17T09:00:00Z")), true);
+  assert.equal(isNoShow({ ...job, status: "accepted" }, new Date("2026-12-17T10:00:00Z")), false);
+  assert.equal(isLateDrop(job, new Date("2026-12-16T19:59:00Z")), false);
+  assert.equal(isLateDrop(job, new Date("2026-12-16T20:00:00Z")), true);
 });

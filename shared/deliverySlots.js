@@ -147,3 +147,28 @@ export function isReleasedToRiders(delivery, now = new Date()) {
   if (!delivery?.scheduled_start) return true;
   return now.getTime() >= Date.parse(delivery.scheduled_start) - RELEASE_BEFORE_MS;
 }
+
+// Booking scheduled jobs ahead.
+//   A rider may hold MAX_BOOKINGS future jobs. They can start one only once it
+//   is released (30 min before its window). If they haven't started it
+//   NO_SHOW_AFTER_MS after the window opens, it goes back to all riders.
+//   Dropping it within LATE_DROP_BEFORE_MS of the window counts as a strike.
+export const MAX_BOOKINGS = 3;
+export const NO_SHOW_AFTER_MS = 60 * 60 * 1000;
+export const LATE_DROP_BEFORE_MS = 12 * 60 * 60 * 1000;
+
+export function canBookAhead(delivery, now = new Date()) {
+  return Boolean(delivery?.scheduled_start) && !isReleasedToRiders(delivery, now);
+}
+
+export function isNoShow(delivery, now = new Date()) {
+  return (
+    delivery?.status === "booked" &&
+    Boolean(delivery.scheduled_start) &&
+    now.getTime() >= Date.parse(delivery.scheduled_start) + NO_SHOW_AFTER_MS
+  );
+}
+
+export function isLateDrop(delivery, now = new Date()) {
+  return Boolean(delivery?.scheduled_start) && now.getTime() >= Date.parse(delivery.scheduled_start) - LATE_DROP_BEFORE_MS;
+}

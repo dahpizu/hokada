@@ -12,8 +12,14 @@ import { CUSTOMER_CHOICES, itemsLeftToCheck, lineLabel, markLine, nothingFound }
 import { canRateDelivery, parseRating } from "../shared/ratings.js";
 import { ID_TYPES, KYC_DOCUMENTS, maskNin, normalizeNigerianPhone, parseKyc } from "../shared/riderKyc.js";
 import {
+  canBookAhead,
+  describeSchedule,
   findSlot,
+  isLateDrop,
+  isNoShow,
   isReleasedToRiders,
+  MAX_BOOKINGS,
+  NO_SHOW_AFTER_MS,
   priceParcel,
   RELEASE_BEFORE_MS,
   slotAvailable,
@@ -1023,8 +1029,101 @@ async function releaseScheduledDeliveries() {
       .select("id");
     if (error) throw error;
     for (const row of data || []) announceNewOrder(row.id);
+
+    // Booked jobs about to open: remind their rider.
+    const { data: due, error: dueError } = await supabase
+      .from("deliveries")
+      .update({ riders_notified_at: new Date().toISOString() })
+      .eq("status", "booked")
+      .is("riders_notified_at", null)
+      .lte("scheduled_start", releaseBy)
+      .select("id, rider_id, pickup_address, scheduled_start, scheduled_end, delivery_type");
+    if (dueError) throw dueError;
+    for (const job of due || []) {
+      push.toRiders([job.rider_id], {
+        title: "Your booked job starts soon ⏰",
+        body: `Pickup at ${shortPlace(job.pickup_address)}, ${describeSchedule(job.delivery_type, job.scheduled_start, job.scheduled_end)}. Open HOKADA and tap Start job.`,
+        url: RIDER_APP_URL,
+        tag: `booked-${job.id}`,
+      });
+    }
+
+    await releaseNoShows();
   } catch (error) {
     console.error("Could not release scheduled deliveries:", error.message);
+  }
+}
+
+// A booked rider who hasn't started an hour into the window loses the job:
+// it goes back to all riders, and the rider gets a strike.
+async function releaseNoShows() {
+  const cutoff = new Date(Date.now() - NO_SHOW_AFTER_MS).toISOString();
+  const { data: late, error } = await supabase
+    .from("deliveries")
+    .select("id, rider_id, customer_id, status, scheduled_start")
+    .eq("status", "booked")
+    .lte("scheduled_start", cutoff);
+  if (error) throw error;
+  for (const job of late || []) {
+    if (!isNoShow(job)) continue;
+    const released = await releaseBooking(job, { strike: true });
+    if (!released) continue;
+    push.toRiders([job.rider_id], {
+      title: "Booked job given to another rider",
+      body: "You didn't start your booked job within an hour of its time, so it went back to other riders.",
+      url: RIDER_APP_URL,
+      tag: `booked-${job.id}`,
+    });
+    push.toCustomer(job.customer_id, {
+      title: "Finding you a new rider",
+      body: "Your booked rider didn't show up, so we're finding another rider for your delivery now.",
+      url: customerOrderUrl(job.id),
+      tag: `order-${job.id}`,
+    });
+  }
+}
+
+// Put a booked job back to all riders (rider dropped it, or no-show).
+async function releaseBooking(job, { strike }) {
+  const released = isReleasedToRiders(job);
+  const { data, error } = await supabase
+    .from("deliveries")
+    .update({
+      status: "searching",
+      rider_id: null,
+      rider_name: null,
+      // Already inside its window: announce now; otherwise at release time.
+      riders_notified_at: released ? new Date().toISOString() : null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", job.id)
+    .eq("status", "booked")
+    .eq("rider_id", job.rider_id)
+    .select("id")
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return false;
+  if (strike) await addBookingStrike(job.rider_id);
+  if (released) announceNewOrder(job.id);
+  return true;
+}
+
+async function addBookingStrike(riderId) {
+  const { data, error } = await supabase
+    .from("rider_profiles")
+    .select("booking_strikes, full_name")
+    .eq("id", riderId)
+    .maybeSingle();
+  if (error || !data) return;
+  const strikes = Number(data.booking_strikes || 0) + 1;
+  await supabase.from("rider_profiles").update({ booking_strikes: strikes }).eq("id", riderId);
+  if (strikes >= 2) {
+    push.toAdmins({
+      title: "Rider keeps dropping bookings ⚠️",
+      body: `${data.full_name || "A rider"} now has ${strikes} late drops or no-shows on booked jobs.`,
+      url: ADMIN_RIDERS_URL,
+      tag: `strikes-${riderId}`,
+    });
   }
 }
 setInterval(releaseScheduledDeliveries, 2 * 60 * 1000).unref();
@@ -1077,6 +1176,11 @@ function customerStatusMessage(delivery) {
   const errand = delivery.delivery_kind === "errand";
   const rider = delivery.rider_name || "Your rider";
   switch (delivery.status) {
+    case "booked":
+      return {
+        title: "Rider booked 📅",
+        body: `${rider} will do your delivery ${describeSchedule(delivery.delivery_type, delivery.scheduled_start, delivery.scheduled_end).replace(/^(\w)/, (c) => c.toLowerCase())}.`,
+      };
     case "accepted":
       return errand
         ? { title: "Rider found 🛒", body: `${rider} accepted your shopping and will head to the shop.` }
@@ -1386,6 +1490,171 @@ app.post("/api/rider/online-status", requireRider, async (req, res) => {
   } catch (error) {
     console.error("Could not update rider online status:", error.message);
     return res.status(500).json({ error: "Could not update your online status." });
+  }
+});
+
+/*
+ * Booking scheduled jobs ahead. "booked" = reserved by a rider, not started.
+ */
+const UPCOMING_SELECT = `${DELIVERY_SELECT}, riders_notified_at`;
+
+function riderCanBook(riderProfile, delivery) {
+  if (!canBookAhead(delivery)) return false;
+  if (needsVerifiedIdentity(riderProfile, delivery)) return false;
+  return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
+}
+
+app.get("/api/rider/upcoming", requireRider, async (req, res) => {
+  if (req.riderProfile.approval_status !== "approved") {
+    return res.status(403).json({ error: "Your rider account is awaiting approval." });
+  }
+  try {
+    const [mine, open] = await Promise.all([
+      supabase
+        .from("deliveries")
+        .select(UPCOMING_SELECT)
+        .eq("rider_id", req.rider.id)
+        .eq("status", "booked")
+        .order("scheduled_start"),
+      supabase
+        .from("deliveries")
+        .select(UPCOMING_SELECT)
+        .is("rider_id", null)
+        .eq("status", "searching")
+        .gt("scheduled_start", new Date().toISOString())
+        .order("scheduled_start")
+        .limit(40),
+    ]);
+    if (mine.error) throw mine.error;
+    if (open.error) throw open.error;
+    await refreshSettings();
+    res.json({
+      booked: (mine.data || []).map((job) => ({ ...job, canStart: isReleasedToRiders(job) })),
+      open: (open.data || []).filter((job) => riderCanBook(req.riderProfile, job)),
+      maxBookings: MAX_BOOKINGS,
+    });
+  } catch (error) {
+    console.error("Could not load upcoming jobs:", error.message);
+    res.status(500).json({ error: "Could not load upcoming jobs." });
+  }
+});
+
+app.post("/api/rider/deliveries/:deliveryId/book", requireRider, async (req, res) => {
+  if (req.riderProfile.approval_status !== "approved") {
+    return res.status(403).json({ error: "Your rider account must be approved before booking jobs." });
+  }
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  try {
+    const { count, error: countError } = await supabase
+      .from("deliveries")
+      .select("id", { count: "exact", head: true })
+      .eq("rider_id", req.rider.id)
+      .eq("status", "booked");
+    if (countError) throw countError;
+    if ((count || 0) >= MAX_BOOKINGS) {
+      return res.status(409).json({ error: `You can book up to ${MAX_BOOKINGS} upcoming jobs at a time.` });
+    }
+
+    const { data: job, error: jobError } = await supabase
+      .from("deliveries")
+      .select(DELIVERY_SELECT)
+      .eq("id", req.params.deliveryId)
+      .maybeSingle();
+    if (jobError) throw jobError;
+    if (!job || job.rider_id || job.status !== "searching") {
+      return res.status(409).json({ error: "This job is no longer available." });
+    }
+    await refreshSettings();
+    if (!riderCanBook(req.riderProfile, job)) {
+      return res.status(409).json({
+        error: canBookAhead(job)
+          ? "This job is too far or too large for your vehicle."
+          : "This job is open now. Accept it from your jobs screen instead.",
+      });
+    }
+
+    const riderName = String(req.riderProfile.full_name || "HOKADA Rider").trim().slice(0, 150);
+    const { data, error } = await supabase
+      .from("deliveries")
+      .update({ rider_id: req.rider.id, rider_name: riderName, status: "booked", updated_at: new Date().toISOString() })
+      .eq("id", job.id)
+      .is("rider_id", null)
+      .eq("status", "searching")
+      .select(DELIVERY_SELECT)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(409).json({ error: "Another rider just booked this job." });
+
+    notifyCustomerOfStatus(data);
+    res.json({ delivery: data });
+  } catch (error) {
+    console.error("Could not book job:", error.message);
+    res.status(500).json({ error: "Could not book this job." });
+  }
+});
+
+app.post("/api/rider/deliveries/:deliveryId/unbook", requireRider, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  try {
+    const { data: job, error } = await supabase
+      .from("deliveries")
+      .select("id, rider_id, customer_id, status, scheduled_start")
+      .eq("id", req.params.deliveryId)
+      .eq("rider_id", req.rider.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!job || job.status !== "booked") return res.status(409).json({ error: "This booking can't be dropped now." });
+
+    const late = isLateDrop(job);
+    const released = await releaseBooking(job, { strike: late });
+    if (!released) return res.status(409).json({ error: "This booking changed. Refresh and try again." });
+    push.toCustomer(job.customer_id, {
+      title: "Finding you a new rider",
+      body: "Your booked rider can't make it, so we're finding another rider for your delivery.",
+      url: customerOrderUrl(job.id),
+      tag: `order-${job.id}`,
+    });
+    res.json({ dropped: true, strike: late });
+  } catch (error) {
+    console.error("Could not drop booking:", error.message);
+    res.status(500).json({ error: "Could not drop this booking." });
+  }
+});
+
+// The window is about to open: the booked rider starts the job.
+app.post("/api/rider/deliveries/:deliveryId/start", requireRider, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  try {
+    const { data: job, error } = await supabase
+      .from("deliveries")
+      .select("id, status, scheduled_start")
+      .eq("id", req.params.deliveryId)
+      .eq("rider_id", req.rider.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!job || job.status !== "booked") return res.status(409).json({ error: "This booking is no longer yours." });
+    if (!isReleasedToRiders(job)) {
+      return res.status(409).json({ error: "You can start this job 30 minutes before its time window." });
+    }
+
+    const { data, error: updateError } = await supabase
+      .from("deliveries")
+      .update({ status: "accepted", updated_at: new Date().toISOString() })
+      .eq("id", job.id)
+      .eq("rider_id", req.rider.id)
+      .eq("status", "booked")
+      .select(DELIVERY_SELECT)
+      .maybeSingle();
+    if (updateError?.code === "23505") {
+      return res.status(409).json({ error: "Finish your current delivery first, then start this one." });
+    }
+    if (updateError) throw updateError;
+    if (!data) return res.status(409).json({ error: "This booking changed. Refresh and try again." });
+    notifyCustomerOfStatus(data);
+    res.json({ delivery: data });
+  } catch (error) {
+    console.error("Could not start booked job:", error.message);
+    res.status(500).json({ error: "Could not start this job." });
   }
 });
 
@@ -1974,6 +2243,14 @@ app.post("/api/deliveries/:deliveryId/cancel", requireCustomer, async (req, res)
     if (!data) {
       return res.status(409).json({
         error: "This delivery can no longer be cancelled. Cancellation is only possible before the rider collects the package.",
+      });
+    }
+    if (existing?.rider_id) {
+      push.toRiders([existing.rider_id], {
+        title: "Order cancelled",
+        body: `The customer cancelled the delivery from ${shortPlace(existing.pickup_address)}.`,
+        url: RIDER_APP_URL,
+        tag: `order-${existing.id}`,
       });
     }
     return res.json({ delivery: data });
@@ -3588,7 +3865,7 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
   try {
     const { data, error } = await supabase
       .from("rider_profiles")
-      .select("id, full_name, phone, bike_model, plate_number, vehicle_type, approval_status, is_online, rating, rating_count, total_deliveries, total_earnings, created_at, identity_verified")
+      .select("id, full_name, phone, bike_model, plate_number, vehicle_type, approval_status, is_online, rating, rating_count, total_deliveries, total_earnings, created_at, identity_verified, booking_strikes")
       .order("created_at", { ascending: false });
     if (error) throw error;
     const { data: kycRows, error: kycError } = await supabase

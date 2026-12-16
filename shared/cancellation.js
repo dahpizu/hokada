@@ -4,6 +4,7 @@ export const CUSTOMER_CANCELLABLE_STATUSES = Object.freeze([
   "awaiting_payment",
   "searching",
   "pending",
+  "booked",
   "accepted",
   "in_transit",
   "arrived",

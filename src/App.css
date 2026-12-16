@@ -11421,3 +11421,142 @@ body:has(.customer-tabs) .app-footer {
 .address-saved .address-saved-toggle .flipped {
   transform: rotate(180deg);
 }
+
+.upcoming-jobs {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.upcoming-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.upcoming-head strong {
+  font-size: 17px;
+}
+
+.upcoming-head span {
+  font-size: 13px;
+  font-weight: 700;
+  color: #706d68;
+}
+
+.upcoming-help {
+  margin: 0;
+  font-size: 13px;
+  color: #706d68;
+}
+
+.upcoming-error,
+.upcoming-message {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.upcoming-error {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.upcoming-message {
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.upcoming-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid #ece8e3;
+}
+
+.upcoming-card.booked {
+  border-color: #86efac;
+  background: #f7fef9;
+}
+
+.upcoming-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.upcoming-card-top strong {
+  font-size: 18px;
+}
+
+.upcoming-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.upcoming-pill.open {
+  background: #fff1e8;
+  color: #c2410c;
+}
+
+.upcoming-when,
+.upcoming-route {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.upcoming-when {
+  font-weight: 800;
+}
+
+.upcoming-route small {
+  color: #706d68;
+}
+
+.upcoming-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.upcoming-actions button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.upcoming-book,
+.upcoming-start {
+  flex: 1;
+  border: 0;
+  background: #f97316;
+  color: #fff;
+}
+
+.upcoming-start {
+  background: #16a34a;
+}
+
+.upcoming-actions button:disabled {
+  background: #e7e5e4;
+  color: #78716c;
+  cursor: default;
+}
+
+.upcoming-drop {
+  border: 1px solid #fecaca;
+  background: #fff;
+  color: #b91c1c;
+}

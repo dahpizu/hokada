@@ -1,4 +1,5 @@
 import { isErrand } from "../../../shared/deliveryState.js";
+import { describeSchedule } from "../../../shared/deliverySlots.js";
 
 // One plain-language status per order, used by the list and details pages.
 // tone: colour of the status pill. group: which tab the order belongs to.
@@ -33,6 +34,15 @@ export function describeOrder(order) {
     case "searching":
     case "pending":
       return active("Finding a rider", "We’re matching you with a nearby rider.");
+    case "booked":
+      return active(
+        "Rider booked",
+        `${order.riderName || order.rider_name || "A rider"} will come ${describeSchedule(
+          order.deliveryType ?? order.delivery_type,
+          order.scheduledStart ?? order.scheduled_start,
+          order.scheduledEnd ?? order.scheduled_end
+        ).replace(/^(\w)/, (c) => c.toLowerCase())}.`
+      );
     case "accepted":
       return active("Rider assigned", errand ? "Your rider is getting ready to go to the store." : "Your rider is getting ready for pickup.");
     case "in_transit":

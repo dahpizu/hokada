@@ -9,6 +9,7 @@ import { ErrandJobDetails, ReceiptCapture } from "./ErrandRiderPanel";
 import RiderMoneyCard from "./RiderMoneyCard";
 import RiderProfilePage from "./RiderProfilePage";
 import RiderVerification from "./RiderVerification";
+import UpcomingJobs from "./UpcomingJobs";
 import { scrollToTop } from "../../lib/scrollToTop";
 import NotificationPrompt from "../NotificationPrompt";
 import AnnouncementBanner from "../AnnouncementBanner";
@@ -1396,6 +1397,8 @@ export default function RiderApp() {
             </button>
           </div>
         )}
+
+        <UpcomingJobs hasActive={Boolean(activeDelivery)} onStarted={() => loadDelivery(false)} />
 
           </>
         )}

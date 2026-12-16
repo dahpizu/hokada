@@ -1249,6 +1249,15 @@ function Riders() {
                           {formatNaira(rider.total_earnings || 0)} earned
                         </dd>
                       </div>
+                      {rider.booking_strikes > 0 && (
+                        <div>
+                          <dt>Bookings</dt>
+                          <dd className="admin-warn-text">
+                            ⚠️ {rider.booking_strikes} late drop{rider.booking_strikes === 1 ? "" : "s"} or no-show
+                            {rider.booking_strikes === 1 ? "" : "s"}
+                          </dd>
+                        </div>
+                      )}
                       <div>
                         <dt>Joined</dt>
                         <dd>{whenLabel(rider.created_at)}</dd>
