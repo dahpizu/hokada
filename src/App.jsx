@@ -31,6 +31,8 @@ import ErrandSummary from "./components/Errand/ErrandSummary";
 import WalletPayToggle from "./components/WalletPayToggle";
 import { walletSplit } from "./lib/walletSplit";
 import LiveAlerts from "./components/LiveAlerts";
+import DeliverTo from "./components/DeliverTo";
+import { seedAddressesFromOrders, setAddressOwner } from "./lib/savedAddresses";
 import AnnouncementBanner from "./components/AnnouncementBanner";
 import { DELIVERY_SLOTS, describeSchedule, findSlot } from "../shared/deliverySlots.js";
 import {
@@ -603,6 +605,15 @@ function App() {
     booking.deliveryType,
     customerUser?.id,
   ]);
+
+  // Saved addresses belong to the signed-in account; past orders fill the list.
+  useEffect(() => {
+    setAddressOwner(customerUser?.id);
+  }, [customerUser?.id]);
+
+  useEffect(() => {
+    if (customerUser?.id && deliveries.length > 0) seedAddressesFromOrders(deliveries);
+  }, [customerUser?.id, deliveries]);
 
   /*
    * =========================================================
@@ -1528,6 +1539,7 @@ function App() {
 function HomePage({ onShop, onBook, onWallet }) {
   return (
     <div className="page home-choice-page">
+      <DeliverTo />
       <AnnouncementBanner audience="customers" apiRequest={paymentApiRequest} />
       <HokadaChangeBadge onOpen={onWallet} />
       <NotificationPrompt app="customer" apiRequest={paymentApiRequest} />

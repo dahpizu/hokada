@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, LocateFixed, MapPin, Search, X } from "lucide-react";
+import { Check, History, LocateFixed, MapPin, Search, X } from "lucide-react";
+import { rememberAddress, useSavedAddresses } from "../lib/savedAddresses";
 import { customerApiRequest } from "../lib/customerApi";
 
 function newSessionToken() {
@@ -181,6 +182,7 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
   const sessionRef = useRef(newSessionToken());
   const requestRef = useRef(0);
   const inputRef = useRef(null);
+  const { recent: savedAddresses } = useSavedAddresses();
 
   const isConfirmed = confirmed ?? (pickedAddress !== null && pickedAddress === value);
 
@@ -232,6 +234,7 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
     setMessage("");
     onChange(address);
     onSelect({ address, coords });
+    rememberAddress({ address, coords });
   }
 
   async function choose(suggestion) {
@@ -444,6 +447,23 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
       )}
 
       {placing && <p className="address-hint">Finding it on the map…</p>}
+
+      {value.trim().length < 3 && savedAddresses.length > 0 && (
+        <div className="address-saved">
+          <span className="address-suggest-label">Your addresses</span>
+          {savedAddresses.slice(0, 4).map((entry) => (
+            <button
+              key={entry.address}
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => confirm(entry.address, entry.coords)}
+            >
+              <History size={17} aria-hidden="true" />
+              <span>{entry.address}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       <button type="button" className="address-locate" onClick={useMyLocation} disabled={locating}>
         <LocateFixed size={17} />

@@ -12,6 +12,7 @@ import {
   Wallet,
 } from "lucide-react";
 import GoogleAddressInput from "../GoogleAddressInput";
+import { getDeliverTo } from "../../lib/savedAddresses";
 import GroceryPicker from "./GroceryPicker";
 import ErrandItemList from "./ErrandItemList";
 import QuantityStepper from "./QuantityStepper";
@@ -59,7 +60,10 @@ const EMPTY_ERRAND = {
 
 export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, wallet }) {
   const [step, setStep] = useState(0);
-  const [errand, setErrand] = useState(EMPTY_ERRAND);
+  const [errand, setErrand] = useState(() => {
+    const home = getDeliverTo();
+    return home ? { ...EMPTY_ERRAND, dropoff: home.address, dropoffCoords: home.coords } : EMPTY_ERRAND;
+  });
   const [stores, setStores] = useState(null);
   const [storesError, setStoresError] = useState("");
   const [quote, setQuote] = useState(null);
