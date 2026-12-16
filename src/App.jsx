@@ -30,6 +30,7 @@ import RateRider from "./components/Orders/RateRider";
 import ErrandSummary from "./components/Errand/ErrandSummary";
 import WalletPayToggle from "./components/WalletPayToggle";
 import { walletSplit } from "./lib/walletSplit";
+import LiveAlerts from "./components/LiveAlerts";
 import AnnouncementBanner from "./components/AnnouncementBanner";
 import { DELIVERY_SLOTS, describeSchedule, findSlot } from "../shared/deliverySlots.js";
 import {
@@ -1341,6 +1342,10 @@ function App() {
         </button>
 
       </header>
+
+      {customerUser?.id && (
+        <LiveAlerts customerId={customerUser.id} onOpen={(deliveryId) => openRoute(`#/track/${deliveryId}`)} />
+      )}
 
       <main className="main-content">
         {page === "home" && (
