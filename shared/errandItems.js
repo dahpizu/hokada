@@ -45,3 +45,11 @@ export function markLine(line, status, replacement) {
   if (status === "found") delete next.customerChoice;
   return { ok: true, line: next };
 }
+
+// True when the rider has marked every line "not found": nothing was bought,
+// so the errand can be closed at the store with a full refund.
+export function nothingFound(delivery) {
+  if (!hasItemList(delivery)) return false;
+  const items = delivery.errand_items ?? delivery.errandItems;
+  return items.every((line) => line?.shopStatus === "not_found");
+}

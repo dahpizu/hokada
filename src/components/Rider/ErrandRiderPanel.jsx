@@ -4,7 +4,7 @@ import { Camera, Receipt, ShoppingBasket } from "lucide-react";
 import { riderSupabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
 import ErrandItemList from "../Errand/ErrandItemList";
-import { itemsLeftToCheck } from "../../../shared/errandItems.js";
+import { itemsLeftToCheck, nothingFound } from "../../../shared/errandItems.js";
 
 const RECEIPT_BUCKET = "errand-receipts";
 
@@ -14,7 +14,7 @@ function formatNaira(amount) {
 
 
 // Shopping list and budget, shown on both the job offer and the active job.
-export function ErrandJobDetails({ delivery, onUpdated }) {
+export function ErrandJobDetails({ delivery, onUpdated, onClosed }) {
   const hasItems = Array.isArray(delivery.errand_items) && delivery.errand_items.length > 0;
   const shopping = Boolean(onUpdated) && delivery.status === "arrived" && delivery.goods_spent == null;
   return (
@@ -24,7 +24,7 @@ export function ErrandJobDetails({ delivery, onUpdated }) {
         GROCERY ERRAND
       </div>
       {hasItems && shopping ? (
-        <ShoppingChecklist delivery={delivery} onUpdated={onUpdated} />
+        <ShoppingChecklist delivery={delivery} onUpdated={onUpdated} onClosed={onClosed} />
       ) : hasItems ? (
         <ErrandItemList items={delivery.errand_items} />
       ) : (
@@ -47,13 +47,30 @@ export function ErrandJobDetails({ delivery, onUpdated }) {
 
 // At the shop: mark each item found or not found. A missing item asks the
 // customer (in chat and by notification) whether to get a similar one.
-function ShoppingChecklist({ delivery, onUpdated }) {
+function ShoppingChecklist({ delivery, onUpdated, onClosed }) {
   const [busy, setBusy] = useState(null);
   const [replacing, setReplacing] = useState(null);
   const [replacement, setReplacement] = useState("");
   const [error, setError] = useState("");
   const items = delivery.errand_items;
   const left = itemsLeftToCheck(delivery);
+  const noneFound = nothingFound(delivery);
+  const [closing, setClosing] = useState(false);
+
+  async function closeNothingFound() {
+    if (!window.confirm("Close this order? The customer gets a full refund and you won't buy anything.")) return;
+    setClosing(true);
+    setError("");
+    try {
+      await riderApiRequest(`/api/rider/deliveries/${encodeURIComponent(delivery.id)}/nothing-found`, {
+        method: "POST",
+      });
+      onClosed?.("Order closed. The customer has been refunded. Send back the grocery money HOKADA sent you.");
+    } catch (closeError) {
+      setError(closeError.message);
+      setClosing(false);
+    }
+  }
 
   async function mark(index, status, extra = {}) {
     setBusy(index);
@@ -163,6 +180,18 @@ function ShoppingChecklist({ delivery, onUpdated }) {
           );
         })}
       </ul>
+      {noneFound && (
+        <div className="rider-nothing-found">
+          <strong>Nothing on the list is here?</strong>
+          <p>
+            Check with the customer in chat first. If they don’t want anything else, close the order. They get a
+            full refund, and the grocery money HOKADA sent you is taken off your next payout.
+          </p>
+          <button type="button" className="missing" disabled={closing} onClick={closeNothingFound}>
+            {closing ? "Closing…" : "Nothing found — close order"}
+          </button>
+        </div>
+      )}
       {error && <p className="rider-checklist-error">{error}</p>}
       <p className="rider-checklist-note">
         Only pay for what you put in the basket. Whatever you don’t spend goes back to the customer as Hokada

@@ -8,7 +8,7 @@ import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import { isChatAvailableStatus } from "../shared/deliveryState.js";
 import { computeRiderBalance } from "../shared/riderMoney.js";
-import { CUSTOMER_CHOICES, itemsLeftToCheck, lineLabel, markLine } from "../shared/errandItems.js";
+import { CUSTOMER_CHOICES, itemsLeftToCheck, lineLabel, markLine, nothingFound } from "../shared/errandItems.js";
 import { canRateDelivery, parseRating } from "../shared/ratings.js";
 import { ID_TYPES, KYC_DOCUMENTS, maskNin, normalizeNigerianPhone, parseKyc } from "../shared/riderKyc.js";
 import {
@@ -4001,6 +4001,76 @@ async function postShoppingMessage(deliveryId, senderId, senderType, message) {
     .insert({ delivery_id: deliveryId, sender_id: senderId, sender_type: senderType, message });
   if (error) console.error("Could not post shopping message:", error.message);
 }
+
+// The shop had nothing on the list. The rider closes the errand at the store;
+// the customer gets everything back (card part to the card, Hokada Change part
+// to the wallet), the rider earns nothing, and the grocery money they were
+// sent counts against their next payout.
+app.post("/api/rider/deliveries/:deliveryId/nothing-found", chatLimiter, requireRider, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  try {
+    const { data: errand, error } = await supabase
+      .from("deliveries")
+      .select("id, customer_id, rider_id, status, delivery_kind, payment_status, payment_provider, payment_reference, payment_amount_kobo, wallet_paid_kobo, errand_items, goods_spent, refund_status")
+      .eq("id", req.params.deliveryId)
+      .eq("rider_id", req.rider.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!errand || errand.delivery_kind !== "errand") return res.status(404).json({ error: "Shopping order not found." });
+    if (errand.status !== "arrived" || errand.goods_spent != null || errand.payment_status !== "paid") {
+      return res.status(409).json({ error: "This order can only be closed while you're at the store, before buying anything." });
+    }
+    if (!nothingFound(errand)) {
+      return res.status(409).json({ error: "Mark every item as not found first." });
+    }
+
+    const cardKobo = errand.payment_provider === "paystack" ? Number(errand.payment_amount_kobo) || 0 : 0;
+    const walletKobo = Number(errand.wallet_paid_kobo) || 0;
+    const { data: cancelled, error: cancelError } = await supabase
+      .from("deliveries")
+      .update({
+        status: "cancelled",
+        refund_status: cardKobo > 0 ? "pending" : "credited",
+        refund_amount_kobo: cardKobo > 0 ? cardKobo : walletKobo,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", errand.id)
+      .eq("rider_id", req.rider.id)
+      .eq("status", "arrived")
+      .is("goods_spent", null)
+      .is("refund_status", null)
+      .select("id, status")
+      .maybeSingle();
+    if (cancelError) throw cancelError;
+    if (!cancelled) return res.status(409).json({ error: "This order changed. Refresh and try again." });
+
+    const refundStatus =
+      cardKobo > 0 ? await settleRefund(errand.id, errand.payment_reference, cardKobo) : "credited";
+
+    const parts = [
+      cardKobo > 0 ? `${nairaText(cardKobo / 100)} back to your card` : null,
+      walletKobo > 0 ? `${nairaText(walletKobo / 100)} back to your Hokada Change` : null,
+    ].filter(Boolean);
+    push.toCustomer(errand.customer_id, {
+      title: "Nothing on your list was available",
+      body: `Your rider couldn't find any of your items, so the order is cancelled and fully refunded${parts.length ? `: ${parts.join(" and ")}` : ""}.`,
+      url: customerOrderUrl(errand.id),
+      tag: `order-${errand.id}`,
+    });
+    if (refundStatus === "failed") {
+      push.toAdmins({
+        title: "Refund failed ⚠️",
+        body: `Card refund for a nothing-found shopping order (${errand.id.slice(0, 8)}) failed. Retry it from Orders.`,
+        url: ADMIN_ORDERS_URL,
+        tag: `refund-${errand.id}`,
+      });
+    }
+    return res.json({ delivery: cancelled, refundStatus });
+  } catch (error) {
+    console.error("Could not close nothing-found errand:", error.message);
+    return res.status(500).json({ error: "Could not close this order." });
+  }
+});
 
 app.post("/api/rider/deliveries/:deliveryId/items/:index", chatLimiter, requireRider, async (req, res) => {
   if (req.riderProfile.approval_status !== "approved") {

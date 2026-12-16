@@ -842,7 +842,14 @@ export default function RiderApp() {
               </div>
 
               {activeDelivery.delivery_kind === "errand" && (
-                <ErrandJobDetails delivery={activeDelivery} onUpdated={setActiveDelivery} />
+                <ErrandJobDetails
+                  delivery={activeDelivery}
+                  onUpdated={setActiveDelivery}
+                  onClosed={(text) => {
+                    setMessage(text);
+                    void loadDelivery(false);
+                  }}
+                />
               )}
             </section>
 

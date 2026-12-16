@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { itemsLeftToCheck, lineLabel, markLine } from "../shared/errandItems.js";
+import { itemsLeftToCheck, lineLabel, markLine, nothingFound } from "../shared/errandItems.js";
 
 const rice = { name: "Mama Gold Rice", size: "5kg", quantity: 2, unitPrice: 9500 };
 
@@ -38,4 +38,14 @@ test("unknown status is rejected and null resets the line", () => {
   assert.equal(markLine(rice, "lost").ok, false);
   const reset = markLine({ ...rice, shopStatus: "replaced", replacement: "x y", customerChoice: "similar" }, null);
   assert.deepEqual(reset.line, rice);
+});
+
+test("nothingFound only when every line is marked not found", () => {
+  const line = (shopStatus) => ({ name: "Coke", quantity: 1, shopStatus });
+  assert.equal(nothingFound({ errand_items: [line("not_found"), line("not_found")] }), true);
+  assert.equal(nothingFound({ errand_items: [line("not_found"), line("found")] }), false);
+  assert.equal(nothingFound({ errand_items: [line("not_found"), line(undefined)] }), false);
+  assert.equal(nothingFound({ errand_items: [line("replaced")] }), false);
+  assert.equal(nothingFound({ errand_items: [] }), false);
+  assert.equal(nothingFound({ shopping_list: "free text" }), false);
 });

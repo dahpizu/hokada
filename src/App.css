@@ -11112,3 +11112,33 @@ body:has(.customer-tabs) .app-footer {
   font-size: 14px;
   font-weight: 600;
 }
+
+.rider-nothing-found {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #fff4f2;
+  border: 1px solid #f5c6bd;
+  display: grid;
+  gap: 8px;
+}
+
+.rider-nothing-found p {
+  margin: 0;
+  font-size: 13px;
+  color: #6b4b45;
+}
+
+.rider-nothing-found button {
+  border: 0;
+  border-radius: 10px;
+  padding: 11px;
+  font-weight: 700;
+  background: #d93d26;
+  color: #fff;
+  cursor: pointer;
+}
+
+.rider-nothing-found button:disabled {
+  opacity: 0.6;
+}
