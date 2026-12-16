@@ -11407,3 +11407,17 @@ body:has(.customer-tabs) .app-footer {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.address-saved .address-saved-toggle {
+  border-style: dashed;
+  font-weight: 700;
+  color: #4b4945;
+}
+
+.address-saved .address-saved-toggle span {
+  flex: 1;
+}
+
+.address-saved .address-saved-toggle .flipped {
+  transform: rotate(180deg);
+}

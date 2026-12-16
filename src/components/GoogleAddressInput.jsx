@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, History, LocateFixed, MapPin, Search, X } from "lucide-react";
+import { Check, ChevronDown, History, LocateFixed, MapPin, Search, X } from "lucide-react";
 import { rememberAddress, useSavedAddresses } from "../lib/savedAddresses";
 import { customerApiRequest } from "../lib/customerApi";
 
@@ -183,6 +183,7 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
   const requestRef = useRef(0);
   const inputRef = useRef(null);
   const { recent: savedAddresses } = useSavedAddresses();
+  const [savedOpen, setSavedOpen] = useState(false);
 
   const isConfirmed = confirmed ?? (pickedAddress !== null && pickedAddress === value);
 
@@ -450,8 +451,18 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
 
       {value.trim().length < 3 && savedAddresses.length > 0 && (
         <div className="address-saved">
-          <span className="address-suggest-label">Your addresses</span>
-          {savedAddresses.slice(0, 4).map((entry) => (
+          <button
+            type="button"
+            className="address-saved-toggle"
+            aria-expanded={savedOpen}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setSavedOpen((open) => !open)}
+          >
+            <History size={17} aria-hidden="true" />
+            <span>Use a saved address ({Math.min(savedAddresses.length, 4)})</span>
+            <ChevronDown size={17} aria-hidden="true" className={savedOpen ? "flipped" : ""} />
+          </button>
+          {savedOpen && savedAddresses.slice(0, 4).map((entry) => (
             <button
               key={entry.address}
               type="button"
