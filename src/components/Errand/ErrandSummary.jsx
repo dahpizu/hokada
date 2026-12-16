@@ -16,6 +16,26 @@ const REFUND_LABELS = {
   failed: "Refund delayed — HOKADA support will complete it.",
 };
 
+// A cancelled order gives back every part of what was paid: the card part
+// through Paystack and the Hokada Change part to the wallet.
+function cancelledRefundText(refundStatus, refundKobo, walletKobo) {
+  const cardKobo = refundStatus === "credited" ? 0 : Number(refundKobo) || 0;
+  const totalKobo = cardKobo + walletKobo;
+  const parts = [
+    cardKobo > 0 &&
+      `${formatNaira(cardKobo / 100)} ${
+        refundStatus === "refunded"
+          ? "back to your card"
+          : refundStatus === "failed"
+            ? "to your card (delayed, HOKADA support will complete it)"
+            : "to your card (in progress)"
+      }`,
+    walletKobo > 0 && `${formatNaira(walletKobo / 100)} back to your Hokada Change`,
+  ].filter(Boolean);
+  if (!parts.length) return "Order cancelled.";
+  return `Fully refunded ${formatNaira(totalKobo / 100)}: ${parts.join(" and ")}.`;
+}
+
 // Errand details shown on the customer's tracking page.
 export default function ErrandSummary({ delivery, onCancel }) {
   const [receiptError, setReceiptError] = useState("");
@@ -26,6 +46,7 @@ export default function ErrandSummary({ delivery, onCancel }) {
   const spent = spentValue == null ? null : Number(spentValue);
   const refundStatus = delivery.refund_status ?? delivery.refundStatus;
   const refundKobo = delivery.refund_amount_kobo ?? delivery.refundAmountKobo;
+  const walletKobo = Number(delivery.wallet_paid_kobo ?? delivery.walletPaidKobo ?? 0);
   const shoppingList = delivery.shopping_list ?? delivery.shoppingList ?? "";
   const propItems = delivery.errand_items ?? delivery.errandItems;
   // The answer's response is newer than the props until the next update.
@@ -115,11 +136,15 @@ export default function ErrandSummary({ delivery, onCancel }) {
         </>
       )}
 
-      {refundStatus && (
-        <p className="errand-refund">
-          {REFUND_LABELS[refundStatus]}
-          {refundKobo > 0 && refundStatus !== "none" && ` (${formatNaira(refundKobo / 100)})`}
-        </p>
+      {refundStatus && delivery.status === "cancelled" ? (
+        <p className="errand-refund">{cancelledRefundText(refundStatus, refundKobo, walletKobo)}</p>
+      ) : (
+        refundStatus && (
+          <p className="errand-refund">
+            {REFUND_LABELS[refundStatus]}
+            {refundKobo > 0 && refundStatus !== "none" && ` (${formatNaira(refundKobo / 100)})`}
+          </p>
+        )
       )}
 
       {receiptError && <p className="live-price-hint live-price-error">{receiptError}</p>}
