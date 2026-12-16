@@ -415,7 +415,7 @@ function App() {
   const [isPaying, setIsPaying] = useState(false);
   const [assignedRider, setAssignedRider] = useState(null);
   const [walletBalanceKobo, setWalletBalanceKobo] = useState(0);
-  const [useWalletPay, setUseWalletPay] = useState(true);
+  const [useWalletPay, setUseWalletPay] = useState(false);
   const walletPay = { balanceKobo: walletBalanceKobo, use: useWalletPay, setUse: setUseWalletPay };
 
   const refreshWallet = useCallback(async () => {
