@@ -991,8 +991,8 @@ function riderCanTake(riderProfile, delivery) {
  */
 const RIDER_APP_URL = "/hokada/rider/";
 const ADMIN_ORDERS_URL = "/hokada/?app=admin#/orders";
-const ADMIN_RIDERS_URL = "/hokada/?app=admin#/riders";
 const ADMIN_MONEY_URL = "/hokada/?app=admin#/money";
+const ADMIN_RIDERS_URL = "/hokada/?app=admin#/riders";
 
 function customerOrderUrl(deliveryId) {
   return `/hokada/#/orders/${deliveryId}`;
@@ -2127,6 +2127,29 @@ async function creditErrandChange(deliveryId) {
   }
 }
 
+// Refund a cancelled, paid order to Hokada Change (instant). The customer can
+// withdraw it to their bank from the wallet. Returns "credited" or "failed";
+// a failed credit stays "pending" so an admin can retry (to the card).
+async function refundToWallet(deliveryId) {
+  try {
+    const { error } = await supabase.rpc("credit_card_refund_to_wallet", { p_delivery_id: deliveryId });
+    if (error) throw error;
+    return "credited";
+  } catch (error) {
+    console.error(`Could not refund delivery ${deliveryId} to Hokada Change:`, error.message);
+    return "failed";
+  }
+}
+
+function alertRefundProblem(deliveryId) {
+  push.toAdmins({
+    title: "Refund failed ⚠️",
+    body: `A refund for order ${deliveryId.slice(0, 8)} didn't go through. Retry it from Orders.`,
+    url: ADMIN_ORDERS_URL,
+    tag: `refund-${deliveryId}`,
+  });
+}
+
 async function settleRefund(deliveryId, reference, amountKobo) {
   try {
     await paystackRefund(reference, amountKobo);
@@ -2179,12 +2202,8 @@ async function cancelPrepaidErrand(delivery, res) {
 
   if (cardKobo <= 0) return res.json({ delivery: cancelled, refundStatus: "credited" });
 
-  const refundStatus = await settleRefund(
-    delivery.id,
-    delivery.payment_reference,
-    amountKobo
-  );
-
+  const refundStatus = await refundToWallet(delivery.id);
+  if (refundStatus === "failed") alertRefundProblem(delivery.id);
   return res.json({ delivery: cancelled, refundStatus });
 }
 
@@ -2336,7 +2355,7 @@ app.get("/api/grocery-items", requireCustomer, async (_req, res) => {
 // Hokada Change balance and recent history for the signed-in customer.
 app.get("/api/wallet", requireCustomer, async (req, res) => {
   try {
-    const [wallet, history] = await Promise.all([
+    const [wallet, history, withdrawals] = await Promise.all([
       supabase
         .from("wallets")
         .select("balance_kobo")
@@ -2348,17 +2367,76 @@ app.get("/api/wallet", requireCustomer, async (req, res) => {
         .eq("customer_id", req.customer.id)
         .order("created_at", { ascending: false })
         .limit(20),
+      supabase
+        .from("wallet_withdrawals")
+        .select("id, amount_kobo, bank_name, account_number, account_name, status, admin_note, created_at, handled_at")
+        .eq("customer_id", req.customer.id)
+        .order("created_at", { ascending: false })
+        .limit(5),
     ]);
 
     if (wallet.error) throw wallet.error;
     if (history.error) throw history.error;
+    if (withdrawals.error) throw withdrawals.error;
     return res.json({
       balanceKobo: Number(wallet.data?.balance_kobo || 0),
       transactions: history.data || [],
+      withdrawals: withdrawals.data || [],
     });
   } catch (error) {
     console.error("Could not load wallet:", error.message);
     return res.status(500).json({ error: "Could not load your Hokada Change." });
+  }
+});
+
+// Customer asks HOKADA to send their Hokada Change to a bank account.
+// The money leaves the wallet now; an admin pays it and marks it paid, or
+// rejects it and the money goes back.
+const MIN_WITHDRAWAL_NAIRA = 500;
+
+app.post("/api/wallet/withdrawals", chatLimiter, requireCustomer, async (req, res) => {
+  const amount = Number(req.body?.amount);
+  const bankName = cleanText(req.body?.bankName, 80);
+  const accountNumber = String(req.body?.accountNumber || "").replace(/\s+/g, "");
+  const accountName = cleanText(req.body?.accountName, 120);
+
+  if (!Number.isInteger(amount) || amount < MIN_WITHDRAWAL_NAIRA) {
+    return res.status(400).json({ error: `You can withdraw from ${nairaText(MIN_WITHDRAWAL_NAIRA)}, in whole naira.` });
+  }
+  if (bankName.length < 2 || accountName.length < 2) {
+    return res.status(400).json({ error: "Enter your bank name and account name." });
+  }
+  if (!/^[0-9]{10}$/.test(accountNumber)) {
+    return res.status(400).json({ error: "Account number must be 10 digits." });
+  }
+
+  try {
+    const { data: id, error } = await supabase.rpc("request_wallet_withdrawal", {
+      p_customer_id: req.customer.id,
+      p_amount_kobo: amount * 100,
+      p_bank_name: bankName,
+      p_account_number: accountNumber,
+      p_account_name: accountName,
+    });
+    if (error) {
+      if (/Not enough Hokada Change/.test(error.message)) {
+        return res.status(400).json({ error: "You don't have that much Hokada Change." });
+      }
+      if (/already being processed|wallet_withdrawals_one_open/.test(error.message)) {
+        return res.status(409).json({ error: "You already have a withdrawal on its way. Wait for it to arrive first." });
+      }
+      throw error;
+    }
+    push.toAdmins({
+      title: "Withdrawal request 🏦",
+      body: `A customer asked for ${nairaText(amount)} of Hokada Change to ${bankName}. Pay it under Money.`,
+      url: ADMIN_MONEY_URL,
+      tag: `withdrawal-${id}`,
+    });
+    return res.json({ id });
+  } catch (error) {
+    console.error("Could not request withdrawal:", error.message);
+    return res.status(500).json({ error: "Could not send your withdrawal request." });
   }
 });
 
@@ -3838,6 +3916,77 @@ app.post("/api/rider/bank-details", requireRider, async (req, res) => {
   }
 });
 
+// Customer withdrawals of Hokada Change waiting for HOKADA to pay.
+app.get("/api/admin/withdrawals", ...admin, async (_req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from("wallet_withdrawals")
+      .select("id, customer_id, amount_kobo, bank_name, account_number, account_name, status, admin_note, created_at, handled_at")
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) throw error;
+
+    const ids = [...new Set((data || []).map((row) => row.customer_id))];
+    const { data: profiles, error: profileError } = ids.length
+      ? await supabase.from("customer_profiles").select("id, full_name, phone").in("id", ids)
+      : { data: [], error: null };
+    if (profileError) throw profileError;
+    const byId = new Map((profiles || []).map((profile) => [profile.id, profile]));
+
+    res.json({
+      withdrawals: (data || []).map((row) => ({
+        id: row.id,
+        amount: Number(row.amount_kobo) / 100,
+        status: row.status,
+        note: row.admin_note,
+        createdAt: row.created_at,
+        handledAt: row.handled_at,
+        customerName: byId.get(row.customer_id)?.full_name || "Customer",
+        customerPhone: byId.get(row.customer_id)?.phone || null,
+        bank: { bankName: row.bank_name, accountNumber: row.account_number, accountName: row.account_name },
+      })),
+    });
+  } catch (error) {
+    console.error("Could not load withdrawals:", error.message);
+    res.status(500).json({ error: "Could not load withdrawals." });
+  }
+});
+
+app.post("/api/admin/withdrawals/:id/:action", ...admin, async (req, res) => {
+  const { id, action } = req.params;
+  if (!isUuid(id) || !["paid", "rejected"].includes(action)) {
+    return res.status(400).json({ error: "Invalid request." });
+  }
+  try {
+    const { data: row, error } = await supabase.rpc("settle_wallet_withdrawal", {
+      p_withdrawal_id: id,
+      p_status: action,
+      p_admin_id: req.customer.id,
+      p_note: cleanText(req.body?.note, 300) || null,
+    });
+    if (error) {
+      if (/already been handled/.test(error.message)) {
+        return res.status(409).json({ error: "This withdrawal was already handled." });
+      }
+      throw error;
+    }
+    const amount = nairaText(Number(row.amount_kobo) / 100);
+    push.toCustomer(row.customer_id, {
+      title: action === "paid" ? "Withdrawal sent 🏦" : "Withdrawal not sent",
+      body:
+        action === "paid"
+          ? `${amount} has been sent to your ${row.bank_name} account.`
+          : `We couldn't send ${amount} to your bank${row.admin_note ? `: ${row.admin_note}` : ""}. It's back in your Hokada Change.`,
+      url: "/hokada/#/wallet",
+      tag: `withdrawal-${row.id}`,
+    });
+    res.json({ status: row.status });
+  } catch (error) {
+    console.error("Could not settle withdrawal:", error.message);
+    res.status(500).json({ error: "Could not update this withdrawal." });
+  }
+});
+
 app.get("/api/admin/money", ...admin, async (_req, res) => {
   try {
     const [{ data: riders, error }, money] = await Promise.all([
@@ -4044,27 +4193,18 @@ app.post("/api/rider/deliveries/:deliveryId/nothing-found", chatLimiter, require
     if (cancelError) throw cancelError;
     if (!cancelled) return res.status(409).json({ error: "This order changed. Refresh and try again." });
 
-    const refundStatus =
-      cardKobo > 0 ? await settleRefund(errand.id, errand.payment_reference, cardKobo) : "credited";
+    const refundStatus = cardKobo > 0 ? await refundToWallet(errand.id) : "credited";
 
-    const parts = [
-      cardKobo > 0 ? `${nairaText(cardKobo / 100)} back to the card or bank account you paid with` : null,
-      walletKobo > 0 ? `${nairaText(walletKobo / 100)} back to your Hokada Change` : null,
-    ].filter(Boolean);
     push.toCustomer(errand.customer_id, {
       title: "Nothing on your list was available",
-      body: `Your rider couldn't find any of your items, so the order is cancelled and fully refunded${parts.length ? `: ${parts.join(" and ")}` : ""}.`,
+      body:
+        refundStatus === "credited"
+          ? `Your rider couldn't find any of your items, so the order is cancelled and ${nairaText((cardKobo + walletKobo) / 100)} is back in your Hokada Change. Use it on your next order or withdraw it to your bank.`
+          : "Your rider couldn't find any of your items, so the order is cancelled. Your refund is on its way.",
       url: customerOrderUrl(errand.id),
       tag: `order-${errand.id}`,
     });
-    if (refundStatus === "failed") {
-      push.toAdmins({
-        title: "Refund failed ⚠️",
-        body: `Card refund for a nothing-found shopping order (${errand.id.slice(0, 8)}) failed. Retry it from Orders.`,
-        url: ADMIN_ORDERS_URL,
-        tag: `refund-${errand.id}`,
-      });
-    }
+    if (refundStatus === "failed") alertRefundProblem(errand.id);
     return res.json({ delivery: cancelled, refundStatus });
   } catch (error) {
     console.error("Could not close nothing-found errand:", error.message);

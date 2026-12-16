@@ -9,6 +9,7 @@ function formatNaira(kobo) {
 function useHokadaChange() {
   const [wallet, setWallet] = useState(null);
   const [error, setError] = useState("");
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -18,9 +19,9 @@ function useHokadaChange() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [version]);
 
-  return { wallet, error };
+  return { wallet, error, reload: () => setVersion((value) => value + 1) };
 }
 
 // Small balance badge for the home page; hidden while the balance is zero.
@@ -38,7 +39,7 @@ export function HokadaChangeBadge({ onOpen }) {
 
 // Balance and recent history, shown on the profile page.
 export function HokadaChangeCard() {
-  const { wallet, error } = useHokadaChange();
+  const { wallet, error, reload } = useHokadaChange();
   const history = visibleHistory(wallet?.transactions);
 
   return (
@@ -56,8 +57,11 @@ export function HokadaChangeCard() {
       </div>
 
       <p className="hokada-change-help">
-        Change from your shopping and refunds are saved here. Use it to pay for any order.
+        Change from your shopping and refunds are saved here. Use it to pay for any order, or withdraw it to
+        your bank.
       </p>
+
+      {wallet && <Withdrawals wallet={wallet} onChanged={reload} />}
 
       {error && <p className="live-price-hint live-price-error">{error}</p>}
 
@@ -94,6 +98,9 @@ function describeEntry(entry) {
   if (entry.kind === "payment") return `Used to pay for order${order}`;
   if (entry.kind === "refund") return `Given back: order${order} was cancelled`;
   if (entry.kind === "errand_change") return `Change from shopping order${order}`;
+  if (entry.kind === "card_refund") return `Refund: order${order} was cancelled`;
+  if (entry.kind === "withdrawal") return "Withdrawn to your bank";
+  if (entry.kind === "withdrawal_returned") return "Withdrawal not sent, money returned";
   return entry.description;
 }
 
@@ -115,3 +122,164 @@ function visibleHistory(transactions = []) {
     return !(item && item.payment && item.refund && item.sum === 0);
   });
 }
+
+const WITHDRAWAL_STATUS = {
+  requested: "On its way, usually within 1 working day",
+  paid: "Sent to your bank",
+  rejected: "Not sent, money returned",
+};
+
+// "Withdraw to my bank": the money leaves Hokada Change now and HOKADA sends
+// it by bank transfer.
+function Withdrawals({ wallet, onChanged }) {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ amount: "", bankName: "", accountNumber: "", accountName: "" });
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState({ error: "", done: "" });
+  const balanceNaira = Math.floor(Number(wallet.balanceKobo || 0) / 100);
+  const withdrawals = wallet.withdrawals || [];
+  const pending = withdrawals.find((entry) => entry.status === "requested");
+
+  function update(field, value) {
+    setForm((current) => ({ ...current, [field]: value }));
+  }
+
+  function start() {
+    const last = withdrawals[0];
+    setForm({
+      amount: String(balanceNaira),
+      bankName: last?.bank_name || "",
+      accountNumber: last?.account_number || "",
+      accountName: last?.account_name || "",
+    });
+    setMessage({ error: "", done: "" });
+    setOpen(true);
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage({ error: "", done: "" });
+    try {
+      await customerApiRequest("/api/wallet/withdrawals", {
+        method: "POST",
+        body: JSON.stringify({ ...form, amount: Number(String(form.amount).replace(/[₦,\s]/g, "")) }),
+      });
+      setOpen(false);
+      setMessage({ error: "", done: "Request sent. HOKADA will transfer it to your bank, usually within 1 working day." });
+      onChanged();
+    } catch (submitError) {
+      setMessage({ error: submitError.message, done: "" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="hokada-withdraw">
+      {!open && !pending && balanceNaira >= 500 && (
+        <button type="button" className="secondary-button full-width" onClick={start}>
+          Withdraw to my bank
+        </button>
+      )}
+
+      {open && (
+        <form className="hokada-withdraw-form" onSubmit={submit}>
+          <label>
+            Amount (₦)
+            <input
+              inputMode="numeric"
+              value={form.amount}
+              onChange={(event) => update("amount", event.target.value)}
+              placeholder={`Up to ${balanceNaira.toLocaleString("en-NG")}`}
+              required
+            />
+          </label>
+          <label>
+            Bank
+            <input
+              list="hokada-banks"
+              value={form.bankName}
+              onChange={(event) => update("bankName", event.target.value)}
+              placeholder="e.g. GTBank, Opay, Moniepoint"
+              required
+            />
+          </label>
+          <datalist id="hokada-banks">
+            {NIGERIAN_BANKS.map((bank) => (
+              <option key={bank} value={bank} />
+            ))}
+          </datalist>
+          <label>
+            Account number
+            <input
+              inputMode="numeric"
+              maxLength={10}
+              value={form.accountNumber}
+              onChange={(event) => update("accountNumber", event.target.value.replace(/\D/g, ""))}
+              placeholder="10 digits"
+              required
+            />
+          </label>
+          <label>
+            Account name
+            <input
+              value={form.accountName}
+              onChange={(event) => update("accountName", event.target.value)}
+              placeholder="Name on the account"
+              required
+            />
+          </label>
+          <div className="hokada-withdraw-actions">
+            <button type="submit" className="primary-button" disabled={busy}>
+              {busy ? "Sending…" : "Send request"}
+            </button>
+            <button type="button" className="secondary-button" disabled={busy} onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {message.error && <p className="live-price-hint live-price-error">{message.error}</p>}
+      {message.done && <p className="live-price-hint">{message.done}</p>}
+
+      {withdrawals.length > 0 && (
+        <ul className="hokada-withdraw-list">
+          {withdrawals.map((entry) => (
+            <li key={entry.id} className={`is-${entry.status}`}>
+              <span>
+                {formatNaira(entry.amount_kobo)} to {entry.bank_name} ····{String(entry.account_number).slice(-4)}
+                <small>
+                  {WITHDRAWAL_STATUS[entry.status]}
+                  {entry.status === "rejected" && entry.admin_note ? `: ${entry.admin_note}` : ""}
+                </small>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const NIGERIAN_BANKS = [
+  "Access Bank",
+  "First Bank",
+  "GTBank",
+  "UBA",
+  "Zenith Bank",
+  "Fidelity Bank",
+  "FCMB",
+  "Union Bank",
+  "Sterling Bank",
+  "Stanbic IBTC",
+  "Wema Bank",
+  "Polaris Bank",
+  "Keystone Bank",
+  "Ecobank",
+  "Opay",
+  "Moniepoint",
+  "PalmPay",
+  "Kuda",
+];

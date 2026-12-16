@@ -248,7 +248,12 @@ export default function AdminApp() {
         {tab === "orders" && <Orders />}
         {tab === "riders" && <Riders />}
         {tab === "customers" && <Customers />}
-        {tab === "money" && <Money />}
+        {tab === "money" && (
+          <>
+            <CustomerWithdrawals />
+            <Money />
+          </>
+        )}
         {tab === "prices" && <Prices />}
       </main>
 
@@ -1560,6 +1565,109 @@ function BankDetails({ bank }) {
         {copied ? "Copied" : "Copy"}
       </button>
     </div>
+  );
+}
+
+// Customers asking for their Hokada Change by bank transfer.
+function CustomerWithdrawals() {
+  const { data, error, loading, reload } = useAdminData("/api/admin/withdrawals");
+  const [busy, setBusy] = useState(null);
+  const [notice, setNotice] = useState({ error: "", message: "" });
+  const rows = data?.withdrawals || [];
+  const open = rows.filter((row) => row.status === "requested");
+  const done = rows.filter((row) => row.status !== "requested").slice(0, 10);
+
+  async function settle(row, action) {
+    let note = null;
+    if (action === "paid") {
+      if (!window.confirm(`Have you sent ${formatNaira(row.amount)} to ${row.bank.accountName} (${row.bank.bankName})?`)) return;
+    } else {
+      note = window.prompt("Why can't it be sent? The customer will see this. Their money goes back to Hokada Change.", "");
+      if (note === null) return;
+    }
+    setBusy(row.id);
+    setNotice({ error: "", message: "" });
+    try {
+      await customerApiRequest(`/api/admin/withdrawals/${row.id}/${action}`, {
+        method: "POST",
+        body: JSON.stringify({ note }),
+      });
+      setNotice({
+        error: "",
+        message:
+          action === "paid"
+            ? `Marked ${formatNaira(row.amount)} to ${row.customerName} as paid. They've been told.`
+            : `Rejected. ${formatNaira(row.amount)} went back to ${row.customerName}'s Hokada Change.`,
+      });
+      await reload();
+    } catch (settleError) {
+      setNotice({ error: settleError.message, message: "" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section>
+      <SectionHeader title="Customer withdrawals" loading={loading} onReload={reload} />
+      <Notice error={error || notice.error} message={notice.message} />
+      <p className="admin-footnote">
+        Customers can send their Hokada Change to their bank. Transfer the amount from HOKADA's account, then tap
+        “Mark as paid”. The money already left their wallet when they asked.
+      </p>
+      {!loading && open.length === 0 && <p className="admin-empty">No withdrawals waiting.</p>}
+
+      <div className="admin-list">
+        {open.map((row) => (
+          <article key={row.id} className="admin-card">
+            <div className="admin-card-top">
+              <strong className="admin-rider-name">{row.customerName}</strong>
+              <span className="admin-pill tone-orange">Send {formatNaira(row.amount)}</span>
+            </div>
+            <dl className="admin-facts">
+              <div>
+                <dt>Asked</dt>
+                <dd>{whenLabel(row.createdAt)}</dd>
+              </div>
+              {row.customerPhone && (
+                <div>
+                  <dt>Phone</dt>
+                  <dd>
+                    <a href={`tel:${row.customerPhone}`} className="admin-call">
+                      <Phone size={13} /> {row.customerPhone}
+                    </a>
+                  </dd>
+                </div>
+              )}
+            </dl>
+            <BankDetails bank={row.bank} />
+            <div className="admin-actions">
+              <button type="button" className="primary-button" disabled={busy === row.id} onClick={() => settle(row, "paid")}>
+                Mark as paid
+              </button>
+              <button type="button" className="secondary-button" disabled={busy === row.id} onClick={() => settle(row, "rejected")}>
+                Reject
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+
+      {done.length > 0 && (
+        <ul className="admin-payments">
+          {done.map((row) => (
+            <li key={row.id}>
+              <span>
+                {row.customerName} · {row.status === "paid" ? "Paid" : "Rejected"}
+              </span>
+              <span>
+                {formatNaira(row.amount)} · {whenLabel(row.handledAt || row.createdAt)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

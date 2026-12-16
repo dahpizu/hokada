@@ -19,7 +19,14 @@ const REFUND_LABELS = {
 // A cancelled order gives back every part of what was paid: the card part
 // through Paystack and the Hokada Change part to the wallet.
 function cancelledRefundText(refundStatus, refundKobo, walletKobo) {
-  const cardKobo = refundStatus === "credited" ? 0 : Number(refundKobo) || 0;
+  // "credited": everything (card and Hokada Change parts) went to the wallet.
+  if (refundStatus === "credited") {
+    const totalKobo = Number(refundKobo) || walletKobo;
+    return totalKobo > 0
+      ? `Fully refunded ${formatNaira(totalKobo / 100)} to your Hokada Change. Use it on your next order or withdraw it to your bank.`
+      : "Order cancelled.";
+  }
+  const cardKobo = Number(refundKobo) || 0;
   const totalKobo = cardKobo + walletKobo;
   const parts = [
     cardKobo > 0 &&

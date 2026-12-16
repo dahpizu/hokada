@@ -1209,7 +1209,7 @@ function App() {
     const usedChange = Number(orderData.wallet_paid_kobo ?? orderData.walletPaidKobo ?? 0) > 0;
     const confirmed = window.confirm(
       refundCancel
-        ? "Cancel this errand? Your payment will be refunded (card payments to your card, Hokada Change to your wallet)."
+        ? "Cancel this errand? Everything you paid goes back to your Hokada Change straight away. You can use it on your next order or withdraw it to your bank."
         : `Cancel this order? Nothing will be charged.${usedChange ? " The Hokada Change you used goes back to your wallet." : ""}`
     );
 

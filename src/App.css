@@ -11142,3 +11142,70 @@ body:has(.customer-tabs) .app-footer {
 .rider-nothing-found button:disabled {
   opacity: 0.6;
 }
+
+.hokada-withdraw {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.hokada-withdraw-form {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #f8f7f6;
+}
+
+.hokada-withdraw-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #4b4945;
+}
+
+.hokada-withdraw-form input {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #dedad5;
+  border-radius: 10px;
+  font-size: 15px;
+  background: #fff;
+}
+
+.hokada-withdraw-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.hokada-withdraw-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.hokada-withdraw-list li {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f8f7f6;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.hokada-withdraw-list small {
+  display: block;
+  font-weight: 500;
+  color: #706d68;
+}
+
+.hokada-withdraw-list li.is-requested small {
+  color: #b45309;
+}
+
+.hokada-withdraw-list li.is-paid small {
+  color: #15803d;
+}
