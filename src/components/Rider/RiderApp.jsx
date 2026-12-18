@@ -10,6 +10,8 @@ import RiderMoneyCard from "./RiderMoneyCard";
 import RiderProfilePage from "./RiderProfilePage";
 import RiderVerification from "./RiderVerification";
 import UpcomingJobs from "./UpcomingJobs";
+import TripPanel from "./TripPanel";
+import { MAX_TRIP_JOBS } from "../../../shared/trips.js";
 import { scrollToTop } from "../../lib/scrollToTop";
 import NotificationPrompt from "../NotificationPrompt";
 import AnnouncementBanner from "../AnnouncementBanner";
@@ -71,7 +73,28 @@ export default function RiderApp() {
 
   const [isOnline, setIsOnline] = useState(false);
   const [availableDelivery, setAvailableDelivery] = useState(null);
-  const [activeDelivery, setActiveDelivery] = useState(null);
+  const [activeDelivery, setActiveDeliveryState] = useState(null);
+  // A combined scheduled trip: every delivery the rider is carrying.
+  const [trip, setTrip] = useState([]);
+  const [tripSuggestions, setTripSuggestions] = useState([]);
+  const focusIdRef = useRef(null);
+
+  // Show one delivery of the trip, and keep the trip list in step with it.
+  function setActiveDelivery(next) {
+    setActiveDeliveryState(next);
+    if (next?.id) {
+      focusIdRef.current = next.id;
+      setTrip((list) => list.map((item) => (item.id === next.id ? next : item)));
+    }
+  }
+
+  function focusDelivery(id) {
+    const next = trip.find((item) => item.id === id);
+    if (next) {
+      setActiveDelivery(next);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -289,11 +312,22 @@ export default function RiderApp() {
         setMessage("");
       }
 
-      const { activeDelivery: active, availableDelivery: available } =
-        await riderApiRequest("/api/rider/deliveries");
+      const {
+        activeDelivery: serverActive,
+        activeDeliveries = [],
+        availableDelivery: available,
+        tripSuggestions: suggestions = [],
+      } = await riderApiRequest("/api/rider/deliveries");
+
+      const allActive = activeDeliveries.length ? activeDeliveries : serverActive ? [serverActive] : [];
+      setTrip(allActive);
+      setTripSuggestions(suggestions);
+      // Stay on the delivery the rider was looking at, if it's still active.
+      const active = allActive.find((item) => item.id === focusIdRef.current) || allActive[0] || null;
+      if (active) focusIdRef.current = active.id;
 
       if (active) {
-        setActiveDelivery((previous) => {
+        setActiveDeliveryState((previous) => {
           if (
             previous?.id === active.id &&
             previous.status === active.status &&
@@ -315,12 +349,14 @@ export default function RiderApp() {
          * Complete the delivery when the latest database row confirms
          * payment and the rider has reached the destination.
          */
-        if (
-          active.delivery_kind !== "errand" &&
-          active.status === "arrived_at_dropoff" &&
-          active.payment_status === "paid"
-        ) {
-          void finalizePaidDeliveryRef.current?.(active, currentRiderId);
+        for (const item of allActive) {
+          if (
+            item.delivery_kind !== "errand" &&
+            item.status === "arrived_at_dropoff" &&
+            item.payment_status === "paid"
+          ) {
+            void finalizePaidDeliveryRef.current?.(item, currentRiderId);
+          }
         }
 
         return;
@@ -338,7 +374,8 @@ export default function RiderApp() {
         return available || null;
       });
 
-      setActiveDelivery(null);
+      setActiveDeliveryState(null);
+      focusIdRef.current = null;
 
       if (activeDeliveryRef.current?.id) {
         void Promise.all([
@@ -483,6 +520,7 @@ export default function RiderApp() {
       setActiveDelivery(completed);
       setAvailableDelivery(null);
       setMessage("Payment confirmed. Delivery completed successfully.");
+      void loadDeliveryRef.current?.(false, riderId);
 
       // Refresh history and today's statistics from the database.
       // Delivery earnings are calculated securely by the database.
@@ -536,6 +574,7 @@ export default function RiderApp() {
       );
 
       setActiveDelivery(delivery);
+      if (delivery?.status === "delivered" && trip.length > 1) void loadDelivery(false);
     } catch (error) {
       console.error("Status update error:", error);
       setMessage(error.message || "Could not update delivery status.");
@@ -744,7 +783,11 @@ export default function RiderApp() {
             <span className="rider-eyebrow">RIDER DASHBOARD</span>
 
             <h1>
-              {activeDelivery ? "Your active delivery" : "Available deliveries"}
+              {trip.length > 1
+                ? `Your trip · ${trip.length} deliveries`
+                : activeDelivery
+                  ? "Your active delivery"
+                  : "Available deliveries"}
             </h1>
           </div>
 
@@ -765,6 +808,18 @@ export default function RiderApp() {
           </div>
         ) : activeDelivery ? (
           <>
+            {(trip.length > 1 || tripSuggestions.length > 0) && (
+              <TripPanel
+                trip={trip}
+                focusedId={activeDelivery.id}
+                suggestions={isOnline ? tripSuggestions : []}
+                onFocus={focusDelivery}
+                onAdded={(delivery) => {
+                  setActiveDelivery(delivery);
+                  void loadDelivery(false);
+                }}
+              />
+            )}
             <section className="rider-active-card">
               <div className="rider-active-top">
                 <div className="rider-active-label">
@@ -1241,9 +1296,9 @@ export default function RiderApp() {
             {/* GPS TRACKING */}
 
             <RiderLocationBroadcaster
-              deliveryId={activeDelivery.id}
+              deliveryId={(trip.find((item) => ACTIVE_STATUSES.includes(item.status)) || activeDelivery).id}
               riderId={riderProfile?.id}
-              enabled={ACTIVE_STATUSES.includes(activeDelivery.status)}
+              enabled={trip.some((item) => ACTIVE_STATUSES.includes(item.status)) || ACTIVE_STATUSES.includes(activeDelivery.status)}
             />
 
             <RiderTrackingChat
@@ -1398,7 +1453,19 @@ export default function RiderApp() {
           </div>
         )}
 
-        <UpcomingJobs hasActive={Boolean(activeDelivery)} onStarted={() => loadDelivery(false)} />
+        <UpcomingJobs
+          blockReason={
+            !activeDelivery
+              ? null
+              : !trip.every((item) => item.scheduled_start)
+                ? "Finish current job first"
+                : trip.length >= MAX_TRIP_JOBS
+                  ? "Trip is full"
+                  : null
+          }
+          onTrip={trip.length > 0}
+          onStarted={() => loadDelivery(false)}
+        />
 
           </>
         )}

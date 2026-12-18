@@ -31,7 +31,7 @@ function JobLine({ job }) {
 
 // Scheduled jobs (Afternoon, Tonight, Tomorrow): book them now, start them
 // when their time window opens. Nothing is picked up before then.
-export default function UpcomingJobs({ hasActive, onStarted }) {
+export default function UpcomingJobs({ blockReason, onTrip, onStarted }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState({ error: "", message: "" });
@@ -114,10 +114,10 @@ export default function UpcomingJobs({ hasActive, onStarted }) {
             <button
               type="button"
               className="upcoming-start"
-              disabled={!job.canStart || hasActive || busy === job.id}
+              disabled={!job.canStart || Boolean(blockReason) || busy === job.id}
               onClick={() => act(job, "start")}
             >
-              {job.canStart ? (hasActive ? "Finish current job first" : "Start job") : "Starts 30 min before"}
+              {job.canStart ? blockReason || (onTrip ? "Add to my trip" : "Start job") : "Starts 30 min before"}
             </button>
             <button type="button" className="upcoming-drop" disabled={busy === job.id} onClick={() => act(job, "unbook")}>
               Drop

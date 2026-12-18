@@ -12,6 +12,7 @@ const REFUND_LABELS = {
   none: "No change this time — the rider used the full grocery amount.",
   credited: "Your change was added to your Hokada Change wallet.",
   pending: "Refund in progress via Paystack.",
+  processing: "Refund on its way to your card or bank account (this can take a few working days).",
   refunded: "Refunded to your original payment method.",
   failed: "Refund delayed — HOKADA support will complete it.",
 };
@@ -35,7 +36,7 @@ function cancelledRefundText(refundStatus, refundKobo, walletKobo) {
           ? "back to the card or bank account you paid with"
           : refundStatus === "failed"
             ? "to the card or bank account you paid with (delayed, HOKADA support will complete it)"
-            : "on its way to the card or bank account you paid with"
+            : "on its way to the card or bank account you paid with (this can take a few working days)"
       }`,
     walletKobo > 0 && `${formatNaira(walletKobo / 100)} back to your Hokada Change`,
   ].filter(Boolean);

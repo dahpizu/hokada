@@ -27,6 +27,7 @@ import {
   slotWindow,
 } from "../shared/deliverySlots.js";
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
+import { distanceToTrip, MAX_TRIP_JOBS, tripBlockReason } from "../shared/trips.js";
 import {
   CUSTOMER_CANCELLABLE_STATUSES,
   canRefundCancelErrand,
@@ -429,12 +430,12 @@ async function refundPaymentForCancelledOrder(reference) {
   push.toCustomer(delivery.customer_id, {
     title: "Payment returned",
     body: `You paid ${nairaText(amountKobo / 100)} for an order you had cancelled. ${
-      refundStatus === "refunded" ? "It's being sent back to you." : "HOKADA will refund it shortly."
+      refundStatus === "failed" ? "HOKADA will refund it shortly." : "It's being sent back to you."
     }`,
     url: customerOrderUrl(delivery.id),
     tag: `order-${delivery.id}`,
   });
-  if (refundStatus !== "refunded") {
+  if (refundStatus === "failed") {
     push.toAdmins({
       title: "Refund failed ⚠️",
       body: `Late payment ${reference} on a cancelled order could not be refunded automatically.`,
@@ -709,6 +710,14 @@ app.post(
 
     try {
       const event = JSON.parse(req.body.toString("utf8"));
+
+      if (/^refund\.(processed|failed|needs-attention)$/.test(event.event) && event.data?.transaction_reference) {
+        await finishCardRefund(
+          event.data.transaction_reference,
+          event.event === "refund.processed" ? "processed" : "failed"
+        );
+        return res.sendStatus(200);
+      }
 
       if (event.event === "charge.success" && event.data?.reference) {
         if (await refundPaymentForCancelledOrder(event.data.reference)) {
@@ -1237,18 +1246,55 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
       .eq("rider_id", req.rider.id)
       .in("status", RIDER_ACTIVE_STATUSES)
       .order("updated_at", { ascending: false })
-      .limit(1);
+      .limit(10);
 
     if (assignedError) throw assignedError;
-    let activeDelivery = assignedRows?.[0] || null;
-
-    if (activeDelivery?.payment_status === "pending" && (await recheckPendingPayment(activeDelivery.id))) {
-      // The payment was confirmed and the delivery completed; the rider is free.
-      activeDelivery = null;
+    const activeDeliveries = [];
+    for (const delivery of assignedRows || []) {
+      // A confirmed payment completes the delivery, so it leaves the list.
+      if (delivery.payment_status === "pending" && (await recheckPendingPayment(delivery.id))) continue;
+      activeDeliveries.push(delivery);
     }
+    const activeDelivery = activeDeliveries[0] || null;
 
-    if (activeDelivery || !req.riderProfile.is_online) {
-      return res.json({ activeDelivery, availableDelivery: null });
+    if (activeDelivery && !req.riderProfile.is_online) {
+      return res.json({ activeDelivery, activeDeliveries, availableDelivery: null, tripSuggestions: [] });
+    }
+    if (activeDelivery) {
+      // On a scheduled trip: suggest nearby jobs from the same window.
+      let tripSuggestions = [];
+      if (activeDeliveries.length < MAX_TRIP_JOBS && activeDeliveries.every((d) => d.scheduled_start)) {
+        const [{ data: openRows, error: openError }, { data: declined, error: declinedErr }] = await Promise.all([
+          supabase
+            .from("deliveries")
+            .select(DELIVERY_SELECT)
+            .is("rider_id", null)
+            .in("status", RIDER_AVAILABLE_STATUSES)
+            .eq("delivery_type", activeDelivery.delivery_type)
+            .eq("scheduled_start", activeDelivery.scheduled_start)
+            .limit(40),
+          supabase.from("rider_declined_deliveries").select("delivery_id").eq("rider_id", req.rider.id),
+        ]);
+        if (openError) throw openError;
+        if (declinedErr) throw declinedErr;
+        await refreshSettings();
+        const skip = new Set((declined || []).map((row) => row.delivery_id));
+        tripSuggestions = (openRows || [])
+          .filter(
+            (job) =>
+              !skip.has(job.id) &&
+              isReleasedToRiders(job) &&
+              riderCanTake(req.riderProfile, job) &&
+              !tripBlockReason(activeDeliveries, job)
+          )
+          .map((job) => ({ ...job, km_from_trip: Number(distanceToTrip(activeDeliveries, job).toFixed(1)) }))
+          .sort((a, b) => a.km_from_trip - b.km_from_trip)
+          .slice(0, 3);
+      }
+      return res.json({ activeDelivery, activeDeliveries, availableDelivery: null, tripSuggestions });
+    }
+    if (!req.riderProfile.is_online) {
+      return res.json({ activeDelivery: null, activeDeliveries: [], availableDelivery: null, tripSuggestions: [] });
     }
 
     const { data: declinedRows, error: declinedError } = await supabase
@@ -1280,7 +1326,9 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
 
     return res.json({
       activeDelivery: null,
+      activeDeliveries: [],
       availableDelivery,
+      tripSuggestions: [],
     });
   } catch (error) {
     console.error("Could not load rider deliveries:", error.message);
@@ -1497,6 +1545,19 @@ app.post("/api/rider/online-status", requireRider, async (req, res) => {
  * Booking scheduled jobs ahead. "booked" = reserved by a rider, not started.
  */
 const UPCOMING_SELECT = `${DELIVERY_SELECT}, riders_notified_at`;
+const TRIP_COLUMNS =
+  "id, status, delivery_kind, delivery_type, scheduled_start, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng";
+
+// The rider's deliveries in progress (one, or a combined scheduled trip).
+async function riderActiveTrip(riderId) {
+  const { data, error } = await supabase
+    .from("deliveries")
+    .select(TRIP_COLUMNS)
+    .eq("rider_id", riderId)
+    .in("status", RIDER_ACTIVE_STATUSES);
+  if (error) throw error;
+  return data || [];
+}
 
 function riderCanBook(riderProfile, delivery) {
   if (!canBookAhead(delivery)) return false;
@@ -1627,7 +1688,7 @@ app.post("/api/rider/deliveries/:deliveryId/start", requireRider, async (req, re
   try {
     const { data: job, error } = await supabase
       .from("deliveries")
-      .select("id, status, scheduled_start")
+      .select(TRIP_COLUMNS)
       .eq("id", req.params.deliveryId)
       .eq("rider_id", req.rider.id)
       .maybeSingle();
@@ -1636,6 +1697,8 @@ app.post("/api/rider/deliveries/:deliveryId/start", requireRider, async (req, re
     if (!isReleasedToRiders(job)) {
       return res.status(409).json({ error: "You can start this job 30 minutes before its time window." });
     }
+    const tripBlock = tripBlockReason(await riderActiveTrip(req.rider.id), job);
+    if (tripBlock) return res.status(409).json({ error: tripBlock });
 
     const { data, error: updateError } = await supabase
       .from("deliveries")
@@ -1670,25 +1733,18 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
   }
 
   try {
-    const { data: activeRows, error: activeError } = await supabase
-      .from("deliveries")
-      .select("id")
-      .eq("rider_id", req.rider.id)
-      .in("status", RIDER_ACTIVE_STATUSES)
-      .limit(1);
-
-    if (activeError) throw activeError;
-    if (activeRows?.length) {
-      return res.status(409).json({ error: "Complete your active delivery before accepting another one." });
-    }
-
     const { data: offered, error: offeredError } = await supabase
       .from("deliveries")
-      .select("id, delivery_kind, package_type, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, scheduled_start")
+      .select(TRIP_COLUMNS + ", package_type, distance_km")
       .eq("id", req.params.deliveryId)
       .maybeSingle();
     if (offeredError) throw offeredError;
     if (!offered) return res.status(404).json({ error: "This delivery no longer exists." });
+
+    // Riders can combine nearby scheduled jobs from the same window into
+    // one trip; anything else waits until the current delivery is done.
+    const tripBlock = tripBlockReason(await riderActiveTrip(req.rider.id), offered);
+    if (tripBlock) return res.status(409).json({ error: tripBlock });
     await refreshSettings();
     if (needsVerifiedIdentity(req.riderProfile, offered)) {
       return res.status(403).json({ error: "Shopping jobs are only for riders with a verified identity." });
@@ -1888,19 +1944,21 @@ app.post("/api/rider/deliveries/:deliveryId/location", riderLocationLimiter, req
   }
 
   try {
-    const { data: delivery, error: readError } = await supabase
+    // On a combined trip, one GPS fix updates every delivery the rider carries.
+    const { data: trip, error: readError } = await supabase
       .from("deliveries")
-      .select("id, rider_id, status")
-      .eq("id", req.params.deliveryId)
+      .select("id")
       .eq("rider_id", req.rider.id)
-      .in("status", RIDER_ACTIVE_STATUSES)
-      .maybeSingle();
+      .in("status", RIDER_ACTIVE_STATUSES);
 
     if (readError) throw readError;
-    if (!delivery) return res.status(403).json({ error: "This rider is not assigned to an active delivery." });
+    if (!(trip || []).some((delivery) => delivery.id === req.params.deliveryId)) {
+      return res.status(403).json({ error: "This rider is not assigned to an active delivery." });
+    }
 
+    const updatedAt = new Date().toISOString();
     const { error } = await supabase.from("delivery_live_locations").upsert(
-      {
+      trip.map((delivery) => ({
         delivery_id: delivery.id,
         rider_id: req.rider.id,
         latitude,
@@ -1908,8 +1966,8 @@ app.post("/api/rider/deliveries/:deliveryId/location", riderLocationLimiter, req
         heading: heading ?? null,
         speed: speed ?? null,
         accuracy: accuracy ?? null,
-        updated_at: new Date().toISOString(),
-      },
+        updated_at: updatedAt,
+      })),
       { onConflict: "delivery_id" }
     );
 
@@ -2427,23 +2485,81 @@ function alertRefundProblem(deliveryId) {
   });
 }
 
+// Paystack accepts a refund first and pays it out later (days for bank
+// transfers). Map its refund status to ours: only "processed" is "refunded".
+function refundStatusFromPaystack(status) {
+  const value = String(status || "").toLowerCase();
+  if (value === "processed") return "refunded";
+  if (value === "failed") return "failed";
+  return "processing";
+}
+
 async function settleRefund(deliveryId, reference, amountKobo) {
+  let refundStatus;
   try {
-    await paystackRefund(reference, amountKobo);
-    await supabase
-      .from("deliveries")
-      .update({ refund_status: "refunded" })
-      .eq("id", deliveryId);
-    return "refunded";
+    const refund = await paystackRefund(reference, amountKobo);
+    refundStatus = refundStatusFromPaystack(refund?.status);
   } catch (error) {
     console.error(`Paystack refund failed for delivery ${deliveryId}:`, error.message);
-    await supabase
-      .from("deliveries")
-      .update({ refund_status: "failed" })
-      .eq("id", deliveryId);
-    return "failed";
+    refundStatus = "failed";
+  }
+  await supabase.from("deliveries").update({ refund_status: refundStatus }).eq("id", deliveryId);
+  return refundStatus;
+}
+
+// Record Paystack's final word on a card refund (webhook or periodic check).
+async function finishCardRefund(reference, paystackStatus) {
+  const refundStatus = refundStatusFromPaystack(paystackStatus);
+  if (refundStatus === "processing") return;
+  const { data: delivery, error } = await supabase
+    .from("deliveries")
+    .update({ refund_status: refundStatus })
+    .eq("payment_reference", reference)
+    .in("refund_status", ["processing", "pending"])
+    .select("id, customer_id, refund_amount_kobo")
+    .maybeSingle();
+  if (error) throw error;
+  if (!delivery) return;
+  if (refundStatus === "refunded") {
+    push.toCustomer(delivery.customer_id, {
+      title: "Refund sent ✅",
+      body: `${nairaText(Number(delivery.refund_amount_kobo) / 100)} has been sent back to the card or bank account you paid with.`,
+      url: customerOrderUrl(delivery.id),
+      tag: `order-${delivery.id}`,
+    });
+  } else {
+    alertRefundProblem(delivery.id);
   }
 }
+
+// Backup for missed webhooks: ask Paystack about refunds still processing.
+async function checkProcessingRefunds() {
+  if (!supabase || !PAYSTACK_SECRET_KEY) return;
+  try {
+    const { data, error } = await supabase
+      .from("deliveries")
+      .select("payment_reference")
+      .eq("refund_status", "processing")
+      .not("payment_reference", "is", null)
+      .limit(20);
+    if (error) throw error;
+    for (const { payment_reference: reference } of data || []) {
+      try {
+        const payment = await paystackRequest(`/transaction/verify/${encodeURIComponent(reference)}`);
+        const refunds = await paystackRequest(`/refund?transaction=${encodeURIComponent(payment.id)}`);
+        const latest = (Array.isArray(refunds) ? refunds : [])
+          .sort((a, b) => Date.parse(b.createdAt || b.created_at || 0) - Date.parse(a.createdAt || a.created_at || 0))[0];
+        if (latest) await finishCardRefund(reference, latest.status);
+      } catch (error) {
+        console.error(`Could not check refund for ${reference}:`, error.message);
+      }
+    }
+  } catch (error) {
+    console.error("Refund check failed:", error.message);
+  }
+}
+setInterval(checkProcessingRefunds, 15 * 60 * 1000).unref();
+setTimeout(checkProcessingRefunds, 60 * 1000).unref();
 
 async function cancelPrepaidErrand(delivery, res) {
   // The card part goes back through Paystack; any Hokada Change part goes
@@ -3573,6 +3689,12 @@ function adminAttentionReason(delivery) {
   if (delivery.payment_status === "pending") return "Payment stuck on pending";
   if (delivery.refund_status === "failed") return "Refund failed";
   if (delivery.refund_status === "pending") return "Refund not confirmed";
+  if (
+    delivery.refund_status === "processing" &&
+    Date.now() - Date.parse(delivery.updated_at || delivery.created_at) > 7 * 24 * 60 * 60 * 1000
+  ) {
+    return "Card refund still processing after 7 days";
+  }
   if (needsGroceryMoney(delivery)) return `Send ${nairaText(delivery.goods_budget)} grocery money to the rider`;
   const age = Date.now() - Date.parse(delivery.created_at);
   if (delivery.status === "searching" && age > ADMIN_STALE_SEARCH_MS) return "No rider for 30+ minutes";
@@ -3781,7 +3903,7 @@ app.get("/api/admin/deliveries", ...admin, async (req, res) => {
     else if (filter === "today") query = query.gte("created_at", startOfLagosDay().toISOString());
     else if (filter === "attention") {
       query = query.or(
-        `status.in.(${ACTIVE_DELIVERY_STATUSES.join(",")}),payment_status.eq.pending,refund_status.in.(failed,pending)`
+        `status.in.(${ACTIVE_DELIVERY_STATUSES.join(",")}),payment_status.eq.pending,refund_status.in.(failed,pending,processing)`
       );
     }
 
