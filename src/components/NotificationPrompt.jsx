@@ -82,7 +82,7 @@ export default function NotificationPrompt({ app, apiRequest, className = "" }) 
                 <b className="ios-share-chip">
                   <Share size={15} aria-hidden="true" /> Share
                 </b>{" "}
-                in Safari (the square with an arrow, at the bottom of the screen; top right on iPad).
+                in Safari.
               </li>
               <li>
                 Scroll down and tap{" "}
