@@ -37,6 +37,8 @@ export function computeRiderBalance({ deliveries = [], payments = [] }) {
   for (const payment of payments) {
     if (payment.kind === "payout") paidOut += naira(payment.amount);
     if (payment.kind === "float_returned") floatReturned += naira(payment.amount);
+    // HOKADA paid the rider back for groceries bought with their own money.
+    if (payment.kind === "grocery_reimbursed") floatReturned -= naira(payment.amount);
   }
 
   const round = (value) => Math.round(value * 100) / 100;

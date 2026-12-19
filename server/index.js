@@ -4285,6 +4285,125 @@ app.get("/api/rider/money", requireRider, async (req, res) => {
   }
 });
 
+/*
+ * "Delete my account" (customers and riders; required by the app stores).
+ * Orders stay as business records with the person's name removed. A rider's
+ * identity check is archived for 2 years (privacy policy), then deleted.
+ */
+const CUSTOMER_OPEN_STATUSES = ["awaiting_payment", "searching", "pending", "booked", ...RIDER_ACTIVE_STATUSES];
+const CLOSED_RIDER_RECORD_FIELDS = "rider_id, document_paths";
+
+// Why this account can't be deleted yet, or null.
+async function accountDeletionBlock(userId) {
+  const [asCustomer, asRider, wallet, withdrawal, riderProfile] = await Promise.all([
+    supabase.from("deliveries").select("id", { count: "exact", head: true })
+      .eq("customer_id", userId).in("status", CUSTOMER_OPEN_STATUSES),
+    supabase.from("deliveries").select("id", { count: "exact", head: true })
+      .eq("rider_id", userId).in("status", ["booked", ...RIDER_ACTIVE_STATUSES]),
+    supabase.from("wallets").select("balance_kobo").eq("customer_id", userId).maybeSingle(),
+    supabase.from("wallet_withdrawals").select("id", { count: "exact", head: true })
+      .eq("customer_id", userId).eq("status", "requested"),
+    supabase.from("rider_profiles").select("id").eq("id", userId).maybeSingle(),
+  ]);
+  for (const result of [asCustomer, asRider, wallet, withdrawal, riderProfile]) if (result.error) throw result.error;
+
+  if (asCustomer.count) return "You have an order that isn't finished. Cancel it or wait for it to be delivered first.";
+  if (asRider.count) return "You have a delivery or booked job. Finish or drop it first.";
+  if (withdrawal.count) return "Your withdrawal to the bank is still being processed. Try again once it's paid.";
+  const balanceKobo = Number(wallet.data?.balance_kobo) || 0;
+  if (balanceKobo >= 50000) {
+    return `You still have ${nairaText(balanceKobo / 100)} Hokada Change. Withdraw it to your bank first.`;
+  }
+  if (riderProfile.data) {
+    const money = await loadRiderMoney([userId]);
+    const balance = computeRiderBalance(money.get(userId) || { deliveries: [], payments: [] });
+    if (balance.netToPay !== 0) {
+      return balance.netToPay > 0
+        ? `HOKADA still owes you ${nairaText(balance.netToPay)}. Ask HOKADA to pay you before deleting your account.`
+        : `You still owe HOKADA ${nairaText(-balance.netToPay)}. Settle it before deleting your account.`;
+    }
+  }
+  return null;
+}
+
+app.get("/api/account/deletion-check", requireCustomer, async (req, res) => {
+  try {
+    res.json({ blockedReason: await accountDeletionBlock(req.customer.id) });
+  } catch (error) {
+    console.error("Could not check account deletion:", error.message);
+    res.status(500).json({ error: "Could not check your account. Try again." });
+  }
+});
+
+app.post("/api/account/delete", chatLimiter, requireCustomer, async (req, res) => {
+  const userId = req.customer.id;
+  if (req.body?.confirm !== "DELETE") {
+    return res.status(400).json({ error: "Type DELETE to confirm." });
+  }
+  if (req.customer.app_metadata?.role === "admin") {
+    return res.status(403).json({ error: "Admin accounts can't be deleted from the app." });
+  }
+  try {
+    const blockedReason = await accountDeletionBlock(userId);
+    if (blockedReason) return res.status(409).json({ error: blockedReason });
+
+    // Keep a rider's identity check for 2 years, away from the live tables.
+    const { data: kyc, error: kycError } = await supabase.from("rider_kyc").select("*").eq("rider_id", userId).maybeSingle();
+    if (kycError) throw kycError;
+    const { data: files, error: filesError } = await supabase.storage.from(RIDER_DOCUMENTS_BUCKET).list(userId, { limit: 100 });
+    if (filesError) throw filesError;
+    const documentPaths = (files || []).map((file) => `${userId}/${file.name}`);
+    if (kyc || documentPaths.length) {
+      const { error } = await supabase
+        .from("closed_rider_records")
+        .upsert({ rider_id: userId, kyc: kyc || null, document_paths: documentPaths });
+      if (error) throw error;
+    }
+
+    // Orders stay for HOKADA's records, without the person's name.
+    const [asCustomer, asRider] = await Promise.all([
+      supabase.from("deliveries").update({ customer_name: "Deleted customer" }).eq("customer_id", userId),
+      supabase.from("deliveries").update({ rider_name: "Deleted rider" }).eq("rider_id", userId),
+    ]);
+    if (asCustomer.error) throw asCustomer.error;
+    if (asRider.error) throw asRider.error;
+
+    // Removes the login and everything linked to it (profiles, Hokada Change,
+    // ratings, notifications); orders lose their link to the person.
+    const { error: deleteError } = await supabase.auth.admin.deleteUser(userId);
+    if (deleteError) throw deleteError;
+    res.json({ deleted: true });
+  } catch (error) {
+    console.error("Account deletion failed:", error.message);
+    res.status(500).json({ error: "Could not delete your account. Please try again or contact HOKADA support." });
+  }
+});
+
+// Daily: delete archived rider identity records once their 2 years are up.
+async function purgeClosedRiderRecords() {
+  if (!supabase) return;
+  try {
+    const { data, error } = await supabase
+      .from("closed_rider_records")
+      .select(CLOSED_RIDER_RECORD_FIELDS)
+      .lt("delete_after", new Date().toISOString())
+      .limit(50);
+    if (error) throw error;
+    for (const record of data || []) {
+      if (record.document_paths?.length) {
+        const { error: removeError } = await supabase.storage.from(RIDER_DOCUMENTS_BUCKET).remove(record.document_paths);
+        if (removeError) throw removeError;
+      }
+      const { error: deleteError } = await supabase.from("closed_rider_records").delete().eq("rider_id", record.rider_id);
+      if (deleteError) throw deleteError;
+    }
+  } catch (error) {
+    console.error("Could not purge closed rider records:", error.message);
+  }
+}
+setInterval(purgeClosedRiderRecords, 24 * 60 * 60 * 1000).unref();
+setTimeout(purgeClosedRiderRecords, 5 * 60 * 1000).unref();
+
 app.post("/api/rider/bank-details", requireRider, async (req, res) => {
   const bankName = cleanText(req.body?.bankName, 80);
   const accountNumber = String(req.body?.accountNumber || "").replace(/\s+/g, "");

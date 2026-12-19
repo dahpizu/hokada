@@ -4,6 +4,7 @@ import { riderApiRequest } from "../../lib/riderApi";
 import { supportWhatsAppLink } from "../../../shared/support.js";
 import { WhatsAppIcon } from "../WhatsAppButton";
 import NotificationPrompt from "../NotificationPrompt";
+import DeleteAccount from "../DeleteAccount";
 
 const APPROVAL_LABELS = {
   approved: { label: "Approved", tone: "approved" },
@@ -22,7 +23,7 @@ function emptyForm(profile) {
   };
 }
 
-export default function RiderProfilePage({ profile, vehicle, email, onSaved, onLogout }) {
+export default function RiderProfilePage({ profile, vehicle, email, onSaved, onLogout, onAccountDeleted }) {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(() => emptyForm(profile));
   const [saving, setSaving] = useState(false);
@@ -211,6 +212,8 @@ export default function RiderProfilePage({ profile, vehicle, email, onSaved, onL
         <LogOut size={18} />
         Log out
       </button>
+
+      <DeleteAccount apiRequest={riderApiRequest} isRider onDeleted={onAccountDeleted} />
     </div>
   );
 }

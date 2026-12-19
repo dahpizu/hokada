@@ -61,3 +61,17 @@ test("grocery money for an errand in progress is not deducted yet", () => {
   assert.equal(balance.groceryHeld, 0);
   assert.equal(balance.netToPay, 0);
 });
+
+test("paying a rider back for groceries they bought clears what HOKADA owes", async () => {
+  const { computeRiderBalance } = await import("../shared/riderMoney.js");
+  const balance = computeRiderBalance({
+    deliveries: [{ status: "delivered", delivery_kind: "errand", rider_earnings: 1000, float_sent: null, goods_spent: 5000 }],
+    payments: [
+      { kind: "payout", amount: 1000 },
+      { kind: "grocery_reimbursed", amount: 5000 },
+    ],
+  });
+  assert.equal(balance.owedEarnings, 0);
+  assert.equal(balance.groceryHeld, 0);
+  assert.equal(balance.netToPay, 0);
+});

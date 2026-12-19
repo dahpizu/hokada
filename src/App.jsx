@@ -20,6 +20,7 @@ import { HokadaChangeBadge, HokadaChangeCard } from "./components/Wallet/HokadaC
 import { supportWhatsAppLink } from "../shared/support.js";
 import { WhatsAppIcon } from "./components/WhatsAppButton";
 import { rememberAccount } from "./lib/recentAccounts";
+import DeleteAccount from "./components/DeleteAccount";
 import CompleteProfile from "./components/CompleteProfile";
 import NotificationPrompt from "./components/NotificationPrompt";
 import { scrollToTop } from "./lib/scrollToTop";
@@ -1491,7 +1492,8 @@ function App() {
             onBack={goHome}
             onLogout={async () => {
               if (supabase) {
-                await supabase.auth.signOut();
+                // Local sign-out also works after the account was deleted.
+                await supabase.auth.signOut({ scope: "local" }).catch(() => {});
               }
 
               setCustomerUser(null);
@@ -2753,6 +2755,8 @@ function ProfilePage({ customerUser, onBack, onLogout }) {
       >
         Log out
       </button>
+
+      <DeleteAccount apiRequest={paymentApiRequest} onDeleted={onLogout} />
     </div>
   );
 }

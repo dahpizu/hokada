@@ -275,6 +275,16 @@ export default function RiderApp() {
       return;
     }
 
+    clearRiderSession();
+  }
+
+  // The account no longer exists, so just drop the local session.
+  async function handleAccountDeleted() {
+    await supabase?.auth.signOut({ scope: "local" }).catch(() => {});
+    clearRiderSession();
+  }
+
+  function clearRiderSession() {
     setSession(null);
     setRiderProfile(null);
     setAvailableDelivery(null);
@@ -1610,6 +1620,7 @@ export default function RiderApp() {
               riderProfileRef.current = profile;
             }}
             onLogout={handleLogout}
+            onAccountDeleted={handleAccountDeleted}
           />
         )}
       </main>

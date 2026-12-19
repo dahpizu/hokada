@@ -1798,7 +1798,13 @@ function Money() {
                 <ul className="admin-payments">
                   {rider.payments.map((payment) => (
                     <li key={payment.id}>
-                      <span>{payment.kind === "payout" ? "Paid to rider" : "Grocery money returned"}</span>
+                      <span>
+                        {payment.kind === "payout"
+                          ? "Paid to rider"
+                          : payment.kind === "grocery_reimbursed"
+                            ? "Groceries paid back to rider"
+                            : "Grocery money returned"}
+                      </span>
                       <span>
                         {formatNaira(payment.amount)} · {whenLabel(payment.created_at)}
                       </span>

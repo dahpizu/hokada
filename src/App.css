@@ -11727,3 +11727,103 @@ body:has(.customer-tabs) .app-footer {
   background: #e7e5e4;
   color: #78716c;
 }
+
+/* Delete my account (customer and rider profile) */
+.delete-account-link {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 14px;
+  padding: 10px;
+  border: 0;
+  background: none;
+  color: #b91c1c;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.delete-account {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid #fecaca;
+  background: #fff7f7;
+  font-size: 14px;
+  color: #44403c;
+}
+
+.delete-account-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: #b91c1c;
+  font-size: 16px;
+}
+
+.delete-account p,
+.delete-account ul {
+  margin: 0;
+}
+
+.delete-account ul {
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.delete-account label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.delete-account input {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #e7e5e4;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 16px;
+  letter-spacing: 2px;
+}
+
+.delete-account-error {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.delete-account-confirm,
+.delete-account-cancel {
+  min-height: 46px;
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.delete-account-confirm {
+  border: 0;
+  background: #dc2626;
+  color: #fff;
+}
+
+.delete-account-confirm:disabled {
+  background: #e7e5e4;
+  color: #78716c;
+  cursor: default;
+}
+
+.delete-account-cancel {
+  border: 1px solid #e7e5e4;
+  background: #fff;
+  color: #44403c;
+}
