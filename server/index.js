@@ -4196,8 +4196,34 @@ app.post("/api/admin/deliveries/:deliveryId/retry-refund", requireConfiguration,
   }
 });
 
+// Riders who signed up but haven't signed in yet have no profile; add them as
+// pending so they show up in Admin straight away.
+async function addMissingRiderProfiles(users) {
+  const { data: existing, error } = await supabase.from("rider_profiles").select("id");
+  if (error) throw error;
+  const known = new Set((existing || []).map((row) => row.id));
+  const missing = users.filter((user) => user.user_metadata?.role === "rider" && !known.has(user.id));
+  if (missing.length === 0) return;
+  const { error: insertError } = await supabase.from("rider_profiles").upsert(
+    missing.map((user) => ({
+      id: user.id,
+      full_name: String(user.user_metadata?.full_name || "HOKADA Rider").trim().slice(0, 150) || "HOKADA Rider",
+      approval_status: "pending",
+      rating: 5,
+      total_deliveries: 0,
+      total_earnings: 0,
+      is_online: false,
+      vehicle_type: isVehicleType(user.user_metadata?.vehicle_type) ? user.user_metadata.vehicle_type : DEFAULT_VEHICLE_TYPE,
+    })),
+    { onConflict: "id", ignoreDuplicates: true }
+  );
+  if (insertError) throw insertError;
+}
+
 app.get("/api/admin/riders", ...admin, async (_req, res) => {
   try {
+    const authUsers = await listAllAuthUsers();
+    await addMissingRiderProfiles(authUsers);
     const { data, error } = await supabase
       .from("rider_profiles")
       .select("id, full_name, phone, bike_model, plate_number, vehicle_type, approval_status, is_online, rating, rating_count, total_deliveries, total_earnings, created_at, identity_verified, booking_strikes")
@@ -4208,7 +4234,7 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
       .select("rider_id, status, submitted_at");
     if (kycError) throw kycError;
     const kycById = new Map((kycRows || []).map((row) => [row.rider_id, row]));
-    const usersById = new Map((await listAllAuthUsers()).map((user) => [user.id, user]));
+    const usersById = new Map(authUsers.map((user) => [user.id, user]));
     res.json({
       riders: (data || []).map((rider) => ({
         ...rider,
