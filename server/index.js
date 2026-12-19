@@ -4829,6 +4829,24 @@ app.get("/api/admin/money", ...admin, async (_req, res) => {
   }
 });
 
+// Simple per-rider queue (the API runs as one process): the next caller waits
+// until the previous one has finished.
+const riderLocks = new Map();
+async function lockRider(riderId) {
+  const previous = riderLocks.get(riderId) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => {
+    release = resolve;
+  });
+  const chained = previous.then(() => current);
+  riderLocks.set(riderId, chained);
+  await previous;
+  return () => {
+    release();
+    if (riderLocks.get(riderId) === chained) riderLocks.delete(riderId);
+  };
+}
+
 app.post("/api/admin/riders/:riderId/payments", ...admin, async (req, res) => {
   const kind = req.body?.kind;
   const amount = Number(req.body?.amount);
@@ -4840,7 +4858,32 @@ app.post("/api/admin/riders/:riderId/payments", ...admin, async (req, res) => {
     return res.status(400).json({ error: "Enter the amount in whole naira." });
   }
 
+  // One payment per rider at a time, so a double tap (or two admins at once)
+  // can't both pass the checks below.
+  const release = await lockRider(req.params.riderId);
   try {
+    const records = (await loadRiderMoney([req.params.riderId])).get(req.params.riderId) || { deliveries: [], payments: [] };
+    const balance = computeRiderBalance(records);
+    if (kind === "payout" && amount > balance.owedEarnings) {
+      return res.status(409).json({
+        error: `This rider is only owed ${nairaText(Math.max(0, balance.owedEarnings))} in earnings. Check the amount.`,
+      });
+    }
+    if (kind === "float_returned" && amount > balance.groceryHeld) {
+      return res.status(409).json({
+        error: `This rider only holds ${nairaText(Math.max(0, balance.groceryHeld))} of grocery money. Check the amount.`,
+      });
+    }
+    const twoMinutesAgo = Date.now() - 2 * 60 * 1000;
+    const repeat = (records.payments || []).find(
+      (payment) => payment.kind === kind && Number(payment.amount) === amount && Date.parse(payment.created_at) > twoMinutesAgo
+    );
+    if (repeat) {
+      return res.status(409).json({
+        error: "You recorded this exact payment less than 2 minutes ago. If it's really a second payment, wait 2 minutes and try again.",
+      });
+    }
+
     const { data, error } = await supabase
       .from("rider_payments")
       .insert({ rider_id: req.params.riderId, kind, amount, note, created_by: req.customer.id })
@@ -4861,6 +4904,8 @@ app.post("/api/admin/riders/:riderId/payments", ...admin, async (req, res) => {
   } catch (error) {
     console.error("Could not record rider payment:", error.message);
     res.status(500).json({ error: "Could not record this payment." });
+  } finally {
+    release();
   }
 });
 
