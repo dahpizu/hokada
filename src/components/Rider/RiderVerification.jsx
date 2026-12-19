@@ -3,7 +3,7 @@ import { Bike, Camera, CheckCircle2, Clock3, IdCard, ImageUp, ShieldCheck, UserR
 import { riderSupabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
 import { compressPhoto } from "../../lib/compressPhoto";
-import { ID_TYPES } from "../../../shared/riderKyc.js";
+import { ID_TYPES, vehicleNeedsPlate } from "../../../shared/riderKyc.js";
 import CameraCapture from "./CameraCapture";
 
 const IN_PAGE_CAMERA = typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
@@ -136,7 +136,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
   if (!status && !error) return <p className="kyc-loading">Loading your verification…</p>;
 
   const update = (field) => (event) => setForm((previous) => ({ ...previous, [field]: event.target.value }));
-  const bicycle = vehicleType === "bicycle";
+  const needsPlate = vehicleNeedsPlate(vehicleType);
   const fullRequired = Boolean(status?.fullCheckRequired);
   const wantId = fullRequired || addIdNow;
   const photoPicker = (kind) => (
@@ -298,7 +298,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         <h2>
           <Bike size={18} /> Your vehicle
         </h2>
-        {!bicycle && (
+        {needsPlate && (
           <>
             <label>
               Plate number

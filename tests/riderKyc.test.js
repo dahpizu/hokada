@@ -84,10 +84,11 @@ test("basic check still validates optional fields that are filled in", () => {
   assert.equal(parseKyc({ ...basic, nin: "12345678901", idType: "nin_slip" }, BASIC).ok, true);
 });
 
-test("motorised vehicles need a plate number; bicycles don't", () => {
+test("only motorcycles need a plate number", () => {
   assert.equal(parseKyc({ ...basic, plateNumber: "" }, BASIC).ok, false);
-  assert.equal(parseKyc({ ...basic, plateNumber: "" }, { ...BASIC, vehicleType: "scooter" }).ok, false);
-  assert.equal(parseKyc({ ...basic, plateNumber: "" }, { ...BASIC, vehicleType: "bicycle" }).ok, true);
+  for (const vehicleType of ["scooter", "ladies_bike", "bicycle"]) {
+    assert.equal(parseKyc({ ...basic, plateNumber: "" }, { ...BASIC, vehicleType }).ok, true);
+  }
 });
 
 test("a saved check is full only with NIN, ID photo, birth date, guarantor details and emergency contact", () => {

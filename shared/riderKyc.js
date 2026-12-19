@@ -41,14 +41,14 @@ function ageOn(dateOfBirth, now) {
   return age;
 }
 
-// Vehicles that must show a number plate (everything with an engine).
+// Only motorcycles must give a plate number (and may add a licence).
 export function vehicleNeedsPlate(vehicleType) {
-  return vehicleType !== "bicycle";
+  return vehicleType === "motorcycle";
 }
 
 /*
  * Two levels of rider check:
- *  - basic: name, date of birth (18+), phone, home address, selfie, vehicle (+ plate),
+ *  - basic: name, date of birth (18+), phone, home address, selfie, vehicle (+ plate for motorcycles),
  *           guarantor name and phone.
  *  - full:  basic + NIN, ID photo, guarantor relationship and
  *           address, emergency contact. Shopping jobs need the full check.
