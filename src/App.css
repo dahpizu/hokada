@@ -12063,3 +12063,60 @@ body:has(.customer-tabs) .app-footer {
   font-weight: 700;
   cursor: pointer;
 }
+
+/* Inline field errors and the password strength bar (sign-up) */
+.field-error {
+  margin: 6px 2px 0;
+  color: #b42318;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.password-strength {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: #4b5563;
+}
+
+.password-strength-bar {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.password-strength-bar span {
+  height: 6px;
+  border-radius: 99px;
+  background: #e5e7eb;
+  transition: background 0.2s;
+}
+
+.password-strength.weak .password-strength-bar span.on { background: #ef4444; }
+.password-strength.fair .password-strength-bar span.on { background: #f59e0b; }
+.password-strength.strong .password-strength-bar span.on { background: #16a34a; }
+.password-strength.weak strong { color: #b42318; }
+.password-strength.fair strong { color: #b45309; }
+.password-strength.strong strong { color: #15803d; }
+
+.password-strength ul {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.password-strength li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #9ca3af;
+}
+
+.password-strength li svg { color: #ef4444; flex: 0 0 auto; }
+.password-strength li.ok { color: #15803d; }
+.password-strength li.ok svg { color: #16a34a; }

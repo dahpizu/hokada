@@ -30,7 +30,7 @@ const PHOTOS = {
   id_front: { kind: "id_front", label: "Photo of your ID", hint: "The whole ID, readable, no glare.", capture: "environment" },
 };
 
-const FULL_FIELDS = ["dateOfBirth", "idType", "guarantorRelationship", "guarantorAddress", "emergencyName", "emergencyPhone"];
+const FULL_FIELDS = ["idType", "guarantorRelationship", "guarantorAddress", "emergencyName", "emergencyPhone"];
 
 // "I'll add later": send the basic details, and keep whatever was saved before for the rest.
 function basicOnly(form, saved) {
@@ -195,11 +195,23 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
       <section className="kyc-intro">
         <ShieldCheck size={26} />
         <div>
-          <strong>Verify your identity</strong>
-          <span>
-            HOKADA riders carry customers’ goods and money, so we check every rider. This takes about 3 minutes.
-            Only HOKADA sees these details; customers never do.
-          </span>
+          {status?.status === "incomplete" ? (
+            <>
+              <strong>Your account is ready. Last step: tell us about yourself</strong>
+              <span>
+                Fill this in (about 3 minutes) and HOKADA will review and approve you, usually within 24 hours.
+                Only HOKADA sees these details; customers never do.
+              </span>
+            </>
+          ) : (
+            <>
+              <strong>Verify your identity</strong>
+              <span>
+                HOKADA riders carry customers’ goods and money, so we check every rider. This takes about 3 minutes.
+                Only HOKADA sees these details; customers never do.
+              </span>
+            </>
+          )}
         </div>
       </section>
 
@@ -216,6 +228,10 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         <label>
           Full name (as on your ID)
           <input value={form.legalName} onChange={update("legalName")} autoComplete="name" required />
+        </label>
+        <label>
+          Date of birth <span>(you must be 18 or older)</span>
+          <input type="date" value={form.dateOfBirth || ""} onChange={update("dateOfBirth")} max={new Date().toISOString().slice(0, 10)} required />
         </label>
         <label>
           Phone number
@@ -296,10 +312,6 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
               />
             </label>
             <label>
-              Date of birth
-              <input type="date" value={form.dateOfBirth || ""} onChange={update("dateOfBirth")} required />
-            </label>
-            <label>
               ID you’re uploading
               <select value={form.idType || "nin_slip"} onChange={update("idType")}>
                 {Object.entries(ID_TYPES).map(([value, label]) => (
@@ -342,7 +354,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
       {error && <p className="kyc-error">{error}</p>}
 
       <button type="submit" className="rider-primary-button kyc-submit" disabled={saving}>
-        {saving ? "Sending…" : "Send for verification"}
+        {saving ? "Sending…" : status?.status === "incomplete" ? "Finish and send for approval" : "Send for verification"}
       </button>
     </form>
   );

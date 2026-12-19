@@ -48,8 +48,9 @@ export function vehicleNeedsPlate(vehicleType) {
 
 /*
  * Two levels of rider check:
- *  - basic: name, phone, home address, selfie, vehicle (+ plate), guarantor name and phone.
- *  - full:  basic + NIN, ID photo, date of birth (18+), guarantor relationship and
+ *  - basic: name, date of birth (18+), phone, home address, selfie, vehicle (+ plate),
+ *           guarantor name and phone.
+ *  - full:  basic + NIN, ID photo, guarantor relationship and
  *           address, emergency contact. Shopping jobs need the full check.
  */
 export const FULL_CHECK_ITEMS = Object.freeze({
@@ -89,6 +90,15 @@ export function parseKyc(input, { full = true, vehicleType = null, now = Date.no
   const homeAddress = text(input?.homeAddress, 10, 200);
   if (!homeAddress) return { ok: false, error: "Enter your full home address (street, area, state)." };
 
+  // Date of birth is part of the basic check (riders must be 18+).
+  const dateOfBirth = typeof input?.dateOfBirth === "string" ? input.dateOfBirth.trim() : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth) || Number.isNaN(Date.parse(dateOfBirth))) {
+    return { ok: false, error: "Enter your date of birth." };
+  }
+  const age = ageOn(dateOfBirth, now);
+  if (age < MIN_RIDER_AGE) return { ok: false, error: `Riders must be at least ${MIN_RIDER_AGE} years old.` };
+  if (age > 75) return { ok: false, error: "Check your date of birth." };
+
   const plateNumber = text(input?.plateNumber, 0, 20);
   if (vehicleType && vehicleNeedsPlate(vehicleType) && (!plateNumber || plateNumber.length < 4)) {
     return { ok: false, error: "Enter your vehicle's plate number." };
@@ -102,16 +112,6 @@ export function parseKyc(input, { full = true, vehicleType = null, now = Date.no
   }
   if (guarantorPhone === phone) return { ok: false, error: "Your guarantor must have a different phone number from you." };
 
-  // Full-check fields: required when full, otherwise optional but must be valid if filled in.
-  const dateOfBirth = typeof input?.dateOfBirth === "string" ? input.dateOfBirth.trim() : "";
-  if (dateOfBirth || full) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth) || Number.isNaN(Date.parse(dateOfBirth))) {
-      return { ok: false, error: "Enter your date of birth." };
-    }
-    const age = ageOn(dateOfBirth, now);
-    if (age < MIN_RIDER_AGE) return { ok: false, error: `Riders must be at least ${MIN_RIDER_AGE} years old.` };
-    if (age > 75) return { ok: false, error: "Check your date of birth." };
-  }
 
   const nin = String(input?.nin || "").replace(/\s+/g, "");
   if ((nin || full) && !/^\d{11}$/.test(nin)) return { ok: false, error: "Your NIN must be 11 digits." };
@@ -144,7 +144,7 @@ export function parseKyc(input, { full = true, vehicleType = null, now = Date.no
     ok: true,
     value: {
       legalName,
-      dateOfBirth: dateOfBirth || null,
+      dateOfBirth,
       phone,
       homeAddress,
       nin: nin || null,

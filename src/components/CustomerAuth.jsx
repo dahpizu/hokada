@@ -5,7 +5,9 @@ import { supabase } from "../lib/supabase";
 import SocialSignIn from "./SocialSignIn";
 import CheckEmail, { CreatingAccount } from "./CheckEmail";
 import { friendlySignUpError, isExistingAccount } from "../lib/signUp";
-import { isStrongPassword, PASSWORD_RULE } from "../lib/passwordRules";
+import { isStrongPassword } from "../lib/passwordRules";
+import { emailProblem } from "../lib/emailCheck";
+import PasswordStrength from "./PasswordStrength";
 
 async function ensureCustomerProfile(user, fullName, phone) {
   if (!supabase || !user?.id) return;
@@ -48,6 +50,8 @@ export default function CustomerAuth({ onAuthenticated }) {
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [sentTo, setSentTo] = useState("");
+  const [emailTouched, setEmailTouched] = useState(false);
+  const emailError = emailTouched ? emailProblem(email) : null;
   const submittingRef = useRef(false);
   const confirmRedirect = `${window.location.origin}${import.meta.env.BASE_URL}`;
 
@@ -136,6 +140,13 @@ export default function CustomerAuth({ onAuthenticated }) {
       return;
     }
 
+    const badEmail = emailProblem(email);
+    if (badEmail) {
+      setEmailTouched(true);
+      setErrorMessage(badEmail);
+      return;
+    }
+
     if (mode === "signup" && !fullName.trim()) {
       setErrorMessage("Please enter your full name.");
       return;
@@ -148,7 +159,7 @@ export default function CustomerAuth({ onAuthenticated }) {
 
     if (mode === "signup") {
       if (!isStrongPassword(password)) {
-        setErrorMessage(PASSWORD_RULE);
+        setErrorMessage("Your password isn't strong enough yet. Follow the checklist under the password box.");
         return;
       }
     }
@@ -159,7 +170,7 @@ export default function CustomerAuth({ onAuthenticated }) {
     }
 
     if (!captchaToken) {
-      setErrorMessage("Please complete the security verification.");
+      setErrorMessage("Please tick the security check below.");
       return;
     }
 
@@ -301,9 +312,6 @@ export default function CustomerAuth({ onAuthenticated }) {
             <CreatingAccount />
           ) : (
           <>
-          {errorMessage && (
-            <div className="auth-message error">{errorMessage}</div>
-          )}
 
           {successMessage && (
             <div className="auth-message success">{successMessage}</div>
@@ -370,11 +378,15 @@ export default function CustomerAuth({ onAuthenticated }) {
                 <input
                   type="email"
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => setEmail(event.target.value.trim())}
+                  onBlur={() => email && setEmailTouched(true)}
                   placeholder="you@example.com"
                   autoComplete="email"
+                  inputMode="email"
+                  aria-invalid={Boolean(emailError)}
                 />
               </div>
+              {emailError && <p className="field-error">{emailError}</p>}
             </div>
 
             <div className="form-section">
@@ -400,8 +412,7 @@ export default function CustomerAuth({ onAuthenticated }) {
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  placeholder={mode === "signup" ? "At least 12 characters" : "Enter your password"}
-                  minLength={mode === "signup" ? 12 : undefined}
+                  placeholder={mode === "signup" ? "Create a strong password" : "Enter your password"}
                   autoComplete={
                     mode === "login" ? "current-password" : "new-password"
                   }
@@ -415,6 +426,7 @@ export default function CustomerAuth({ onAuthenticated }) {
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
+              {mode === "signup" && <PasswordStrength password={password} />}
             </div>
 
             {turnstileSiteKey ? (
@@ -433,6 +445,10 @@ export default function CustomerAuth({ onAuthenticated }) {
               }}
             />
 ) : null}
+
+            {errorMessage && (
+              <div className="auth-message error" role="alert">{errorMessage}</div>
+            )}
 
             <button
               type="submit"

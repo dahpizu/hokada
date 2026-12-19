@@ -14,6 +14,8 @@ import { riderSupabase as supabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
 import CheckEmail, { CreatingAccount } from "../CheckEmail";
 import { friendlySignUpError, isExistingAccount } from "../../lib/signUp";
+import { emailProblem } from "../../lib/emailCheck";
+import PasswordStrength from "../PasswordStrength";
 import { VEHICLE_TYPES, isVehicleType } from "../../../shared/vehicles.js";
 
 async function ensureRiderProfile(user, fullName, vehicleType) {
@@ -41,6 +43,8 @@ export default function RiderAuth({ onLogin }) {
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [sentTo, setSentTo] = useState("");
+  const [emailTouched, setEmailTouched] = useState(false);
+  const emailError = emailTouched ? emailProblem(email) : null;
   const submittingRef = useRef(false);
   const confirmRedirect = `${window.location.origin}${window.location.pathname}`;
 
@@ -69,8 +73,15 @@ export default function RiderAuth({ onLogin }) {
       return;
     }
 
+    const badEmail = emailProblem(email);
+    if (badEmail) {
+      setEmailTouched(true);
+      setError(badEmail);
+      return;
+    }
+
     if (!captchaToken) {
-      setError("Please complete the security verification.");
+      setError("Please tick the security check below.");
       return;
     }
 
@@ -94,7 +105,7 @@ export default function RiderAuth({ onLogin }) {
 
       if (!validPassword) {
         setError(
-          "Use at least 12 characters, including uppercase and lowercase letters, a number and a symbol."
+          "Your password isn't strong enough yet. Follow the checklist under the password box."
         );
         return;
       }
@@ -253,8 +264,6 @@ export default function RiderAuth({ onLogin }) {
           <CreatingAccount />
         ) : (
         <>
-        {error && <div className="rider-auth-error">{error}</div>}
-
         {message && <div className="rider-auth-message">{message}</div>}
 
         <form onSubmit={handleSubmit}>
@@ -308,10 +317,15 @@ export default function RiderAuth({ onLogin }) {
                 type="email"
                 placeholder="you@example.com"
                 value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                onChange={(event) => setEmail(event.target.value.trim())}
+                onBlur={() => email && setEmailTouched(true)}
+                autoComplete="email"
+                inputMode="email"
+                aria-invalid={Boolean(emailError)}
                 required
               />
             </div>
+            {emailError && <p className="field-error">{emailError}</p>}
           </div>
 
           <div className="rider-auth-field">
@@ -335,10 +349,10 @@ export default function RiderAuth({ onLogin }) {
 
               <input
                 type={showPassword ? "text" : "password"}
-                placeholder="Enter your password"
+                placeholder={mode === "signup" ? "Create a strong password" : "Enter your password"}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                minLength={mode === "signup" ? 12 : undefined}
+                autoComplete={mode === "signup" ? "new-password" : "current-password"}
                 required
               />
 
@@ -351,6 +365,7 @@ export default function RiderAuth({ onLogin }) {
                 {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
             </div>
+            {mode === "signup" && <PasswordStrength password={password} />}
           </div>
 
           {turnstileSiteKey ? (
@@ -369,6 +384,8 @@ export default function RiderAuth({ onLogin }) {
               }}
             />
           ) : null}
+
+          {error && <div className="rider-auth-error" role="alert">{error}</div>}
 
           <button
             type="submit"

@@ -58,6 +58,7 @@ test("phone numbers and NIN masking", () => {
 
 const basic = {
   legalName: "Tunde Bakare",
+  dateOfBirth: "1998-04-20",
   phone: "08031234567",
   homeAddress: "12 Allen Avenue, Ikeja, Lagos",
   guarantorName: "Bola Bakare",
@@ -66,11 +67,12 @@ const basic = {
 };
 const BASIC = { full: false, vehicleType: "motorcycle", now: NOW };
 
-test("basic check: NIN, ID, date of birth and emergency contact can come later", () => {
+test("basic check: NIN, ID and emergency contact can come later, but date of birth can't", () => {
   const result = parseKyc(basic, BASIC);
   assert.equal(result.ok, true);
   assert.equal(result.value.nin, null);
-  assert.equal(result.value.dateOfBirth, null);
+  assert.equal(result.value.dateOfBirth, "1998-04-20");
+  assert.equal(parseKyc({ ...basic, dateOfBirth: "" }, BASIC).ok, false);
   assert.equal(result.value.idType, null);
   assert.equal(parseKyc(basic, { ...BASIC, full: true }).ok, false);
 });
