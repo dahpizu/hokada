@@ -39,7 +39,9 @@ export default function OrderDetailsPage({
     });
   const fee = Number(delivery.deliveryFee ?? delivery.delivery_fee ?? delivery.pricing?.total ?? 0);
   const walletAlreadyKobo = Number(delivery.walletPaidKobo ?? delivery.wallet_paid_kobo ?? 0);
-  const amountDue = (errand ? orderTotal(delivery) : fee) - walletAlreadyKobo / 100;
+  const amountDue = orderTotal(delivery) - walletAlreadyKobo / 100;
+  const serviceFee = Number(delivery.service_fee ?? 0);
+  const cancelFeeKobo = Number(delivery.cancellation_fee_kobo ?? 0);
 
   return (
     <div className="page order-details">
@@ -140,6 +142,18 @@ export default function OrderDetailsPage({
             <div>
               <dt>Groceries (paid upfront)</dt>
               <dd>{formatNaira(delivery.goods_budget)}</dd>
+            </div>
+          )}
+          {serviceFee > 0 && (
+            <div>
+              <dt>Service fee</dt>
+              <dd>{formatNaira(serviceFee)}</dd>
+            </div>
+          )}
+          {cancelFeeKobo > 0 && (
+            <div>
+              <dt>Cancellation fee (paid to the rider)</dt>
+              <dd>{formatNaira(cancelFeeKobo / 100)}</dd>
             </div>
           )}
           <div className="order-total">

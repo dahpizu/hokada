@@ -126,7 +126,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
   const basketTotals = useMemo(() => priceBasket(errand.basket), [errand.basket]);
   const itemCount = errand.basket.reduce((sum, line) => sum + line.quantity, 0);
   const store = stores?.find((entry) => entry.id === supermarketId);
-  const totalDue = quote ? quote.total + basketTotals.goodsTotal : null;
+  const totalDue = quote ? quote.total + basketTotals.goodsTotal + basketTotals.serviceFee : null;
   const split = walletSplit(wallet, totalDue);
   const payNow = totalDue ? split.cardNaira : null;
 
@@ -448,6 +448,12 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
               <span>Errand &amp; delivery fee</span>
               <strong>{quoteLoading ? "Calculating…" : quote ? formatNaira(quote.total) : "—"}</strong>
             </div>
+            {basketTotals.serviceFee > 0 && (
+              <div className="errand-price-row">
+                <span>Service fee (3% of groceries)</span>
+                <strong>{formatNaira(basketTotals.serviceFee)}</strong>
+              </div>
+            )}
             {totalDue > 0 && <WalletPayToggle wallet={wallet} amountNaira={totalDue} />}
             {split.usedNaira > 0 && (
               <div className="errand-price-row errand-price-change">

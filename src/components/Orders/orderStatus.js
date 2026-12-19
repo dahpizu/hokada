@@ -9,7 +9,16 @@ export function describeOrder(order) {
   const paid = (order.paymentStatus ?? order.payment_status) === "paid";
 
   if (status === "cancelled") {
-    return { label: "Cancelled", tone: "grey", group: "cancelled", detail: "This order was cancelled." };
+    const refundKobo = Number(order.refund_amount_kobo ?? 0);
+    const refunded = paid && order.refund_status === "credited" && refundKobo > 0;
+    return {
+      label: "Cancelled",
+      tone: "grey",
+      group: "cancelled",
+      detail: refunded
+        ? `This order was cancelled. ₦${Math.round(refundKobo / 100).toLocaleString("en-NG")} went back to your Hokada Change.`
+        : "This order was cancelled.",
+    };
   }
   if (status === "delivered") {
     return {
@@ -30,7 +39,12 @@ export function describeOrder(order) {
 
   switch (status) {
     case "awaiting_payment":
-      return active("Awaiting payment", "Pay to send a rider to the store.", "amber", true);
+      return active(
+        "Awaiting payment",
+        errand ? "Pay to send a rider to the store." : "Pay to book your rider. Riders see your order once it’s paid.",
+        "amber",
+        true
+      );
     case "searching":
     case "pending":
       return active("Finding a rider", "We’re matching you with a nearby rider.");
@@ -73,7 +87,7 @@ export function storeName(order) {
 export function orderTotal(order) {
   const fee = Number(order.deliveryFee ?? order.delivery_fee ?? order.pricing?.total ?? 0);
   const goods = isErrand(order) ? Number(order.goods_budget ?? 0) : 0;
-  return fee + goods;
+  return fee + goods + Number(order.service_fee ?? 0);
 }
 
 export function orderDayLabel(value) {

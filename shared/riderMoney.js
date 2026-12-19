@@ -1,6 +1,7 @@
 // Money between HOKADA and one rider, in whole naira.
 //
-//   earned        80% of the fee on every delivered job (set by the database)
+//   earned        80% of the fee on every delivered job (set by the database),
+//                 plus cancellation fees on jobs the customer cancelled
 //   paidOut       payouts HOKADA has recorded
 //   groceryHeld   grocery money the rider still holds from finished errands:
 //                 money sent minus the receipt total, minus anything returned.
@@ -21,7 +22,9 @@ export function computeRiderBalance({ deliveries = [], payments = [] }) {
   let floatInUse = 0;
 
   for (const delivery of deliveries) {
-    if (delivery.status === "delivered") earned += naira(delivery.rider_earnings);
+    if (delivery.status === "delivered" || delivery.status === "cancelled") {
+      earned += naira(delivery.rider_earnings);
+    }
     if (delivery.delivery_kind !== "errand") continue;
 
     const sent = naira(delivery.float_sent);

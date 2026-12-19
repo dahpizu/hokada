@@ -8,15 +8,16 @@ import {
   isDeliveryComplete,
 } from "../shared/deliveryState.js";
 
-test("paid delivery is displayed as delivered for both API and history shapes", () => {
+test("a paid order is only complete once delivered (orders are paid at booking)", () => {
   for (const delivery of [
     { status: "arrived_at_dropoff", payment_status: "paid" },
     { status: "arrived_at_dropoff", paymentStatus: "paid" },
   ]) {
     assert.equal(getDeliveryPaymentStatus(delivery), "paid");
-    assert.equal(getDisplayDeliveryStatus(delivery), "delivered");
-    assert.equal(isDeliveryComplete(delivery), true);
+    assert.equal(getDisplayDeliveryStatus(delivery), "arrived_at_dropoff");
+    assert.equal(isDeliveryComplete(delivery), false);
   }
+  assert.equal(isDeliveryComplete({ status: "delivered", payment_status: "paid" }), true);
 });
 
 test("unpaid arrival remains at drop-off and can be paid only with a valid fee", () => {

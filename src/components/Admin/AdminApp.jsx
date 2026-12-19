@@ -369,6 +369,7 @@ function Overview({ onOpen }) {
             <Stat label="Riders online" value={`${data.ridersOnline} / ${data.ridersApproved}`} />
             <Stat label="Customers" value={data.customers ?? "–"} onClick={() => onOpen("customers")} />
             <Stat label="Delivery fees today" value={formatNaira(data.feesToday)} wide />
+            <Stat label="Grocery service fees today" value={formatNaira(data.serviceFeesToday || 0)} wide />
             <Stat label="Grocery money taken today" value={formatNaira(data.groceriesToday)} wide />
           </div>
           <p className="admin-footnote">

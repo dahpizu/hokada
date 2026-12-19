@@ -99,6 +99,7 @@ function describeEntry(entry) {
   if (entry.kind === "refund") return `Given back: order${order} was cancelled`;
   if (entry.kind === "errand_change") return `Change from shopping order${order}`;
   if (entry.kind === "card_refund") return `Refund: order${order} was cancelled`;
+  if (entry.kind === "cancellation_fee") return `Cancellation fee for order${order} (paid to the rider)`;
   if (entry.kind === "withdrawal") return "Withdrawn to your bank";
   if (entry.kind === "withdrawal_returned") return "Withdrawal not sent, money returned";
   return entry.description;

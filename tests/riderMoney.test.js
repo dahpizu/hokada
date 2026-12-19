@@ -75,3 +75,16 @@ test("paying a rider back for groceries they bought clears what HOKADA owes", as
   assert.equal(balance.groceryHeld, 0);
   assert.equal(balance.netToPay, 0);
 });
+
+test("a cancellation fee on a cancelled job counts as rider earnings", async () => {
+  const { computeRiderBalance } = await import("../shared/riderMoney.js");
+  const balance = computeRiderBalance({
+    deliveries: [
+      { status: "delivered", delivery_kind: "parcel", rider_earnings: 1000 },
+      { status: "cancelled", delivery_kind: "parcel", rider_earnings: 300 },
+      { status: "cancelled", delivery_kind: "parcel", rider_earnings: 0 },
+    ],
+  });
+  assert.equal(balance.earned, 1300);
+  assert.equal(balance.netToPay, 1300);
+});

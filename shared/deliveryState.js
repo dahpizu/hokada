@@ -2,31 +2,27 @@ export function getDeliveryPaymentStatus(delivery) {
   return delivery?.payment_status ?? delivery?.paymentStatus ?? null;
 }
 
-// Grocery errands are prepaid, so "paid" does not mean "delivered" for them.
 export function isErrand(delivery) {
   return (delivery?.delivery_kind ?? delivery?.deliveryKind) === "errand";
 }
 
+// Every order is paid when booked, so "paid" never means "delivered".
+// (Older parcels were paid at the drop-off; the server marked those
+// delivered in the same step, so their status already says so.)
 export function getDisplayDeliveryStatus(delivery) {
-  if (!isErrand(delivery) && getDeliveryPaymentStatus(delivery) === "paid") {
-    return "delivered";
-  }
   return delivery?.status || "searching";
 }
 
 export function isDeliveryComplete(delivery) {
-  if (isErrand(delivery)) return delivery?.status === "delivered";
-  return (
-    delivery?.status === "delivered" ||
-    getDeliveryPaymentStatus(delivery) === "paid"
-  );
+  return delivery?.status === "delivered";
 }
 
 export function canPayDeliveryFee(delivery) {
   const fee = Number(delivery?.delivery_fee ?? delivery?.deliveryFee);
+  // Parcels: at booking now; "arrived_at_dropoff" covers older pay-on-arrival orders.
   const payableStatuses = isErrand(delivery)
     ? ["awaiting_payment"]
-    : ["arrived_at_dropoff", "delivered"];
+    : ["awaiting_payment", "arrived_at_dropoff"];
   return (
     payableStatuses.includes(delivery?.status) &&
     getDeliveryPaymentStatus(delivery) === "unpaid" &&

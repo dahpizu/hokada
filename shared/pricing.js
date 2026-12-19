@@ -62,6 +62,19 @@ export function priceErrand(distanceKm, packageType, deliveryType) {
   };
 }
 
+// Grocery service fee: 3% of the items (not the price buffer), at least ₦200
+// and at most ₦3,000, rounded to the nearest ₦50. HOKADA keeps it: it pays the
+// card fee on the whole basket and the cost of sending the rider grocery money.
+export const SERVICE_FEE_RATE = 0.03;
+export const MIN_SERVICE_FEE = 200;
+export const MAX_SERVICE_FEE = 3000;
+
+export function serviceFeeFor(itemsTotal) {
+  if (!Number.isFinite(itemsTotal) || itemsTotal <= 0) return 0;
+  const fee = Math.round((itemsTotal * SERVICE_FEE_RATE) / 50) * 50;
+  return Math.min(MAX_SERVICE_FEE, Math.max(MIN_SERVICE_FEE, fee));
+}
+
 // Buffer rounded up to the next ₦100.
 export function priceBuffer(itemsTotal) {
   return Math.ceil((itemsTotal * PRICE_BUFFER_RATE) / 100) * 100;
@@ -71,7 +84,7 @@ export function priceBuffer(itemsTotal) {
 export function priceBasket(lines) {
   const itemsTotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
   const buffer = priceBuffer(itemsTotal);
-  return { itemsTotal, buffer, goodsTotal: itemsTotal + buffer };
+  return { itemsTotal, buffer, goodsTotal: itemsTotal + buffer, serviceFee: serviceFeeFor(itemsTotal) };
 }
 
 export function isValidQuantity(value) {

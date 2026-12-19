@@ -15,7 +15,7 @@ import {
   isErrand,
 } from "../shared/deliveryState.js";
 import { VEHICLE_TYPES } from "../shared/vehicles.js";
-import { canRefundCancelErrand } from "../shared/cancellation.js";
+import { canCustomerCancel, canRefundCancel, cancellationFeeFor } from "../shared/cancellation.js";
 import ErrandBookingPage from "./components/Errand/ErrandBookingPage";
 import { HokadaChangeBadge, HokadaChangeCard } from "./components/Wallet/HokadaChange";
 import { supportWhatsAppLink } from "../shared/support.js";
@@ -69,7 +69,7 @@ const TrackingMap = lazy(() => import("./components/TrackingMap"));
 
 // Columns the customer may read (see the per-column grants in migrations).
 const CUSTOMER_DELIVERY_COLUMNS =
-  "id, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, delivery_type, package_type, recipient_name, recipient_phone, notes, status, delivery_fee, payment_status, created_at, rider_name, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, refund_status, refund_amount_kobo, wallet_paid_kobo, scheduled_start, scheduled_end";
+  "id, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, delivery_type, package_type, recipient_name, recipient_phone, notes, status, delivery_fee, payment_status, created_at, rider_name, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, refund_status, refund_amount_kobo, wallet_paid_kobo, scheduled_start, scheduled_end, service_fee, cancellation_fee_kobo";
 
 const ERRAND_FIELDS = [
   "delivery_kind",
@@ -80,6 +80,8 @@ const ERRAND_FIELDS = [
   "errand_items",
   "refund_status",
   "refund_amount_kobo",
+  "service_fee",
+  "cancellation_fee_kobo",
   "delivery_type",
   "scheduled_start",
   "scheduled_end",
@@ -809,7 +811,7 @@ function App() {
 
   /*
    * =========================================================
-   * CREATE DELIVERY — NO PAYMENT YET
+   * CREATE DELIVERY, THEN PAY (riders only see paid orders)
    * =========================================================
    */
 
@@ -866,14 +868,17 @@ function App() {
           ...serverQuote.pricing,
           total: Number(delivery.delivery_fee),
         },
-        status: "searching",
+        status: delivery.status,
         createdAt: delivery.created_at,
         delivery: {
           id: delivery.id,
-          status: "searching",
+          status: delivery.status,
           payment_status: "unpaid",
           delivery_fee: delivery.delivery_fee,
           rider_name: delivery.rider_name ?? null,
+          delivery_type: delivery.delivery_type,
+          scheduled_start: delivery.scheduled_start,
+          scheduled_end: delivery.scheduled_end,
         },
         rider: null,
       };
@@ -881,17 +886,14 @@ function App() {
       setCurrentBooking(newBooking);
 
       setDeliveries((previous) => [
-        mapDeliveryHistory({
-          ...delivery,
-          status: "searching",
-          payment_status: "unpaid",
-        }),
+        mapDeliveryHistory(delivery),
         ...previous.filter((item) => item.id !== delivery.id),
       ]);
 
-      setIsMatching(true);
-      setIsPaying(false);
-      setPage("matching");
+      // Straight on to payment. If the customer leaves checkout, the order
+      // waits on the tracking page with a Pay button.
+      setPage("tracking");
+      await startCheckout(delivery.id);
     } catch (error) {
       console.error("HOKADA booking error:", error);
 
@@ -906,7 +908,7 @@ function App() {
 
   /*
    * =========================================================
-   * PAY ONLY WHEN RIDER REACHES THE DESTINATION
+   * PAY FOR AN ORDER (at booking; older parcels at the drop-off)
    * =========================================================
    */
 
@@ -917,7 +919,10 @@ function App() {
     }
 
     if (isPaying) return;
+    await startCheckout(deliveryId);
+  }
 
+  async function startCheckout(deliveryId) {
     try {
       setIsPaying(true);
       const payment = await paymentApiRequest("/api/payments/initialize", {
@@ -1225,12 +1230,22 @@ function App() {
     }
 
     const orderData = order.delivery || order;
-    const refundCancel = canRefundCancelErrand(orderData);
+    const orderInfo = {
+      ...orderData,
+      status: orderData.status ?? order.status,
+      payment_status: orderData.payment_status ?? orderData.paymentStatus,
+      delivery_kind: orderData.delivery_kind ?? orderData.deliveryKind,
+    };
+    const errandOrder = orderInfo.delivery_kind === "errand";
+    const refundCancel = canRefundCancel(orderInfo);
+    const fee = cancellationFeeFor(orderInfo);
     const usedChange = Number(orderData.wallet_paid_kobo ?? orderData.walletPaidKobo ?? 0) > 0;
     const confirmed = window.confirm(
-      refundCancel
-        ? "Cancel this errand? Everything you paid goes back to your Hokada Change straight away. You can use it on your next order or withdraw it to your bank."
-        : `Cancel this order? Nothing will be charged.${usedChange ? " The Hokada Change you used goes back to your wallet." : ""}`
+      fee > 0
+        ? `Cancel this delivery? Your rider is already on the way, so ₦${fee.toLocaleString("en-NG")} goes to them for their time. The rest goes back to your Hokada Change straight away.`
+        : refundCancel
+          ? `Cancel this ${errandOrder ? "errand" : "delivery"}? Everything you paid goes back to your Hokada Change straight away. You can use it on your next order or withdraw it to your bank.`
+          : `Cancel this order? Nothing will be charged.${usedChange ? " The Hokada Change you used goes back to your wallet." : ""}`
     );
 
     if (!confirmed) return;
@@ -1242,7 +1257,7 @@ function App() {
       );
 
       if (refundStatus === "failed") {
-        alert("Your errand was cancelled. The refund is delayed — HOKADA support will complete it.");
+        alert("Your order was cancelled. The refund is delayed — HOKADA support will complete it.");
       }
 
       setDeliveries((previous) =>
@@ -1419,6 +1434,7 @@ function App() {
             booking={booking}
             pricing={pricing}
             isPaying={isPaying}
+            wallet={walletPay}
             onBack={() => setPage("booking")}
             onConfirm={confirmBooking}
           />
@@ -1800,7 +1816,14 @@ function BookingPage({ booking, updateBooking, pricing, quoteLoading, quoteError
  * =========================================================
  */
 
-function ReviewPage({ booking, pricing, isPaying, onBack, onConfirm }) {
+function ReviewPage({ booking, pricing, isPaying, wallet, onBack, onConfirm }) {
+  const split = walletSplit(wallet, pricing.total);
+  const payLabel =
+    split.usedNaira > 0
+      ? split.cardNaira === 0
+        ? "Pay with Hokada Change & book"
+        : `Pay ${formatNaira(split.cardNaira)} by card & book`
+      : `Pay ${formatNaira(pricing.total)} & book`;
   return (
     <div className="page">
       <PageHeader
@@ -1912,10 +1935,13 @@ function ReviewPage({ booking, pricing, isPaying, onBack, onConfirm }) {
         </div>
 
         <p className="price-note">
-          You will pay when your rider reaches the drop-off location. Final
-          price may change when HOKADA connects to live road-distance and
-          traffic data.
+          You pay now, and riders see your order once it’s paid. Cancel before
+          a rider accepts and you get it all back in Hokada Change. After a
+          rider accepts (before pickup), ₦300 goes to the rider for their time.
+          If no rider is free, we refund you automatically.
         </p>
+
+        <WalletPayToggle wallet={wallet} amountNaira={pricing.total} />
       </section>
 
       <button
@@ -1923,8 +1949,8 @@ function ReviewPage({ booking, pricing, isPaying, onBack, onConfirm }) {
         onClick={onConfirm}
         disabled={isPaying}
       >
-        {isPaying ? "Creating your booking..." : "Confirm booking"}
-        {!isPaying && <Bike size={19} />}
+        {isPaying ? "Opening secure checkout..." : payLabel}
+        {!isPaying && <Wallet size={19} />}
       </button>
     </div>
   );
@@ -1946,11 +1972,11 @@ function MatchingPage({ booking, pricing, isMatching, onCancel }) {
         <h1 className="matching-title">{slot.label}</h1>
         <p className="matching-text">
           We'll send a HOKADA rider for pickup {slot.hint.toLowerCase()}. You'll get a notification when
-          your rider is on the way, and you pay when they reach the drop-off.
+          your rider is on the way.
         </p>
         <div className="matching-summary">
           <div>
-            <span>Delivery fee due at destination</span>
+            <span>Delivery fee</span>
             <strong>{formatNaira(pricing.total)}</strong>
           </div>
           <div>
@@ -1987,13 +2013,13 @@ function MatchingPage({ booking, pricing, isMatching, onCancel }) {
       </h1>
 
       <p className="matching-text">
-        We're finding an available HOKADA rider. You will pay when your rider
-        reaches the drop-off location.
+        We're finding an available HOKADA rider. If nobody is free within an
+        hour, we cancel and refund you automatically.
       </p>
 
       <div className="matching-summary">
         <div>
-          <span>Delivery fee due at destination</span>
+          <span>Delivery fee</span>
           <strong>{formatNaira(pricing.total)}</strong>
         </div>
 
@@ -2029,9 +2055,11 @@ function TrackingPage({
   const delivery = booking?.delivery || booking;
   const errand = isErrand(delivery) || isErrand(booking);
   const walletAlreadyKobo = Number(delivery?.wallet_paid_kobo ?? delivery?.walletPaidKobo ?? 0);
+  const serviceFee = Number(delivery?.service_fee ?? 0);
   const amountDue =
     Number(delivery?.delivery_fee ?? delivery?.deliveryFee ?? 0) +
-    (errand ? Number(delivery?.goods_budget ?? 0) : 0) -
+    (errand ? Number(delivery?.goods_budget ?? 0) : 0) +
+    serviceFee -
     walletAlreadyKobo / 100;
   const walletToggle =
     walletAlreadyKobo > 0 ? (
@@ -2059,8 +2087,9 @@ function TrackingPage({
   // Customers only see the rider on the map once the rider is at the
   // store / pickup or carrying the order to them (the database enforces this too).
   const riderMapVisible = liveTrackingActive && ["arrived", "collected", "going_to_dropoff"].includes(status);
-  // Errands are prepaid, so payment must not switch off chat or the map.
-  const trackingPaymentStatus = errand ? null : paymentStatus;
+  // Orders are prepaid, so payment must not switch off chat or the map.
+  const trackingPaymentStatus = null;
+  const parcelCancelFee = cancellationFeeFor(delivery);
   const paymentIsAvailable = canPayDeliveryFee(delivery);
 
   const trackingStatus = {
@@ -2109,11 +2138,13 @@ function TrackingPage({
 
     arrived_at_dropoff: {
       title: "Delivery reached drop-off",
-      description: paymentIsPending
-        ? "Your delivery is at the destination. We’re confirming the payment status."
-        : canPayDeliveryFee(delivery)
-          ? "Your rider has reached the delivery location. You can now pay your delivery fee."
-          : "Your rider has reached the destination. The final delivery status is being confirmed.",
+      description: paymentIsPaid
+        ? "Your rider is at the drop-off with your package."
+        : paymentIsPending
+          ? "Your delivery is at the destination. We’re confirming the payment status."
+          : canPayDeliveryFee(delivery)
+            ? "Your rider has reached the delivery location. You can now pay your delivery fee."
+            : "Your rider has reached the destination. The final delivery status is being confirmed.",
       icon: <Flag size={22} />,
     },
   };
@@ -2154,7 +2185,11 @@ function TrackingPage({
 
   const currentStatus = trackingStatus[status] || (status === "awaiting_payment" ? {
     title: "Waiting for payment",
-    description: "Complete payment to send a rider to the supermarket.",
+    description: errand
+      ? "Complete payment to send a rider to the supermarket."
+      : paymentIsPending
+        ? "We’re confirming your payment with Paystack. Don’t pay again."
+        : "Pay to book your rider. Riders see your order once it’s paid.",
     icon: <Wallet size={22} />,
   } : null) || {
     title: "Finding your rider...",
@@ -2367,12 +2402,16 @@ function TrackingPage({
             <h3>
               {errand
                 ? "Pay to send your rider shopping"
-                : "Your rider has reached the destination"}
+                : status === "awaiting_payment"
+                  ? "Pay to book your rider"
+                  : "Your rider has reached the destination"}
             </h3>
             <p>
               {errand
                 ? "Riders see your errand once the fee and grocery budget are paid through Paystack."
-                : "Your delivery fee is now due. Complete payment securely through Paystack."}
+                : status === "awaiting_payment"
+                  ? "Riders see your delivery once it’s paid. If no rider is free, you get it all back in Hokada Change."
+                  : "Your delivery fee is now due. Complete payment securely through Paystack."}
             </p>
 
             <div className="review-row">
@@ -2387,6 +2426,13 @@ function TrackingPage({
               </div>
             )}
 
+            {serviceFee > 0 && (
+              <div className="review-row">
+                <span>Service fee</span>
+                <strong>{formatNaira(serviceFee)}</strong>
+              </div>
+            )}
+
             {walletToggle}
             <button
               className="primary-button full-width"
@@ -2396,9 +2442,17 @@ function TrackingPage({
               <Wallet size={18} />
               {isPaying
                 ? "Opening secure checkout..."
-                : payLabel(errand ? "Pay & send rider" : "Pay delivery fee")}
+                : payLabel(errand ? "Pay & send rider" : status === "awaiting_payment" ? "Pay & book rider" : "Pay delivery fee")}
             </button>
           </section>
+        )}
+
+        {!errand && onCancel && canCustomerCancel(delivery) && (
+          <button type="button" className="secondary-button full-width" onClick={() => onCancel()}>
+            {parcelCancelFee > 0
+              ? `Cancel delivery (₦${parcelCancelFee.toLocaleString("en-NG")} goes to the rider)`
+              : "Cancel delivery"}
+          </button>
         )}
 
         {paymentIsPaid && (
@@ -2409,7 +2463,7 @@ function TrackingPage({
               <span>
                 {errand
                   ? "Your errand fee and grocery budget were prepaid."
-                  : "Your delivery payment has been verified."}
+                  : "Your delivery is paid. Nothing to pay the rider."}
               </span>
             </div>
           </div>

@@ -31,7 +31,9 @@ import { inServiceArea, SERVICE_AREA_MESSAGE } from "../shared/serviceArea.js";
 import { distanceToTrip, MAX_TRIP_JOBS, tripBlockReason } from "../shared/trips.js";
 import {
   CUSTOMER_CANCELLABLE_STATUSES,
-  canRefundCancelErrand,
+  canCancelWithFee,
+  canRefundCancel,
+  cancellationFeeFor,
 } from "../shared/cancellation.js";
 import {
   DELIVERY_TYPES,
@@ -192,18 +194,21 @@ const RECEIPT_PATH_PATTERN =
   /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp)$/i;
 
 // Statuses in which each kind of delivery accepts its Paystack payment.
+// Every order is paid when booked ("awaiting_payment"). Parcels booked before
+// that change were paid at the drop-off ("arrived_at_dropoff").
 function payableStatusesFor(delivery) {
   return delivery.delivery_kind === "errand"
     ? ["awaiting_payment"]
-    : ["arrived_at_dropoff", "delivered"];
+    : ["awaiting_payment", "arrived_at_dropoff"];
 }
 
-// Errands are prepaid: delivery fee plus the goods budget.
+// Delivery fee, plus the grocery budget and service fee on errands.
 function paymentAmountNaira(delivery) {
   const fee = Number(delivery.delivery_fee);
+  const serviceFee = Number(delivery.service_fee || 0);
   return delivery.delivery_kind === "errand"
-    ? fee + Number(delivery.goods_budget)
-    : fee;
+    ? fee + Number(delivery.goods_budget) + serviceFee
+    : fee + serviceFee;
 }
 
 async function requireCustomer(req, res, next) {
@@ -388,7 +393,7 @@ async function getDelivery(deliveryId) {
   const { data, error } = await supabase
     .from("deliveries")
     .select(
-      "id, customer_id, rider_id, status, delivery_kind, delivery_fee, goods_budget, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, updated_at, wallet_paid_kobo"
+      "id, customer_id, rider_id, status, delivery_kind, delivery_fee, goods_budget, service_fee, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, updated_at, wallet_paid_kobo, refund_status, pickup_address, scheduled_start, scheduled_end, delivery_type"
     )
     .eq("id", deliveryId)
     .maybeSingle();
@@ -452,7 +457,7 @@ async function verifyAndRecordPayment(reference) {
   const { data: delivery, error } = await supabase
     .from("deliveries")
     .select(
-      "id, customer_id, status, delivery_kind, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at"
+      "id, customer_id, status, delivery_kind, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, scheduled_start, scheduled_end, delivery_type, delivery_fee"
     )
     .eq("payment_reference", reference)
     .maybeSingle();
@@ -517,8 +522,15 @@ async function verifyAndRecordPayment(reference) {
     };
   }
 
-  if (delivery.delivery_kind === "errand") {
-    return recordErrandPrepayment(delivery, reference, expectedAmountKobo);
+  // Paid at booking (every errand, and every parcel booked since prepayment
+  // started). Only older parcels still pay at the drop-off.
+  // Repeated callbacks/webhooks for a payment already recorded.
+  if (delivery.payment_status === "paid" && delivery.payment_reference === reference) {
+    return { verified: true, delivery };
+  }
+  const payAtDropoff = delivery.delivery_kind !== "errand" && delivery.status !== "awaiting_payment";
+  if (!payAtDropoff) {
+    return recordPrepayment(delivery, reference, expectedAmountKobo);
   }
 
   if (!["arrived_at_dropoff", "delivered"].includes(delivery.status)) {
@@ -610,12 +622,25 @@ async function verifyAndRecordPayment(reference) {
   };
 }
 
-// A verified errand prepayment releases the errand to riders. Unlike parcels,
-// payment does not complete the delivery.
+// A paid order is released to riders: now, or (scheduled parcels) when its
+// time window is near.
+function releasePaidOrder(delivery) {
+  if (delivery.scheduled_start) {
+    push.toAdmins({
+      title: "New scheduled delivery 🗓️",
+      body: `${describeSchedule(delivery.delivery_type, delivery.scheduled_start, delivery.scheduled_end)} · ${nairaText(Number(delivery.delivery_fee))} paid`,
+      url: ADMIN_ORDERS_URL,
+      tag: `order-${delivery.id}`,
+    });
+  } else {
+    announceNewOrder(delivery.id);
+  }
+}
+
 // An order paid entirely with Hokada Change: same follow-ups as a card payment.
 function afterWalletPayment(delivery) {
-  if (delivery.delivery_kind === "errand") {
-    announceNewOrder(delivery.id);
+  if (delivery.status === "awaiting_payment") {
+    releasePaidOrder(delivery);
   } else if (delivery.rider_id) {
     push.toRiders([delivery.rider_id], {
       title: "Paid ✅",
@@ -626,8 +651,10 @@ function afterWalletPayment(delivery) {
   }
 }
 
-async function recordErrandPrepayment(delivery, reference, expectedAmountKobo) {
-  const select = "id, customer_id, status, payment_status, payment_reference, paid_at";
+// A verified prepayment releases the order to riders. Payment does not
+// complete the delivery.
+async function recordPrepayment(delivery, reference, expectedAmountKobo) {
+  const select = "id, customer_id, status, payment_status, payment_reference, paid_at, scheduled_start, scheduled_end, delivery_type, delivery_fee";
 
   if (delivery.payment_status === "paid" && delivery.payment_reference === reference) {
     return { verified: true, delivery };
@@ -637,7 +664,7 @@ async function recordErrandPrepayment(delivery, reference, expectedAmountKobo) {
     return {
       verified: false,
       status: "unverified",
-      message: "This errand is no longer waiting for payment. Contact support before paying again.",
+      message: "This order is no longer waiting for payment. Contact support before paying again.",
     };
   }
 
@@ -652,7 +679,6 @@ async function recordErrandPrepayment(delivery, reference, expectedAmountKobo) {
       updated_at: paidAt,
     })
     .eq("id", delivery.id)
-    .eq("delivery_kind", "errand")
     .eq("status", "awaiting_payment")
     .eq("payment_reference", reference)
     .eq("payment_amount_kobo", expectedAmountKobo)
@@ -662,7 +688,7 @@ async function recordErrandPrepayment(delivery, reference, expectedAmountKobo) {
 
   if (error) throw error;
   if (updated) {
-    announceNewOrder(updated.id);
+    releasePaidOrder(updated);
     return { verified: true, delivery: updated };
   }
 
@@ -906,7 +932,7 @@ const RIDER_ACTIVE_STATUSES = [
 ];
 const RIDER_AVAILABLE_STATUSES = ["searching", "pending"];
 const DELIVERY_SELECT =
-  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, float_sent, float_sent_at, scheduled_start, scheduled_end, wallet_paid_kobo";
+  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, float_sent, float_sent_at, scheduled_start, scheduled_end, wallet_paid_kobo, service_fee";
 
 function isUuid(value) {
   return typeof value === "string" &&
@@ -1137,6 +1163,127 @@ async function addBookingStrike(riderId) {
   }
 }
 setInterval(releaseScheduledDeliveries, 2 * 60 * 1000).unref();
+
+// Paid orders nobody took are cancelled and refunded in full to Hokada
+// Change: instant orders 60 minutes after payment (admins are alerted at 30),
+// scheduled ones when their time window ends. Orders never paid are closed
+// after 2 hours.
+const NO_RIDER_REFUND_MS = 60 * 60 * 1000;
+const UNPAID_EXPIRY_MS = 2 * 60 * 60 * 1000;
+const SWEEP_COLUMNS =
+  "id, customer_id, rider_id, status, delivery_kind, delivery_fee, goods_budget, service_fee, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, wallet_paid_kobo, refund_status, pickup_address, scheduled_start, scheduled_end";
+
+async function sweepStaleOrders() {
+  if (!supabase) return;
+  try {
+    const now = Date.now();
+    const { data: waiting, error } = await supabase
+      .from("deliveries")
+      .select(SWEEP_COLUMNS)
+      .eq("status", "searching")
+      .eq("payment_status", "paid")
+      .is("rider_id", null)
+      .is("refund_status", null)
+      .limit(50);
+    if (error) throw error;
+    for (const order of waiting || []) {
+      const giveUpAt = order.scheduled_end
+        ? Date.parse(order.scheduled_end)
+        : Date.parse(order.paid_at) + NO_RIDER_REFUND_MS;
+      if (!(giveUpAt <= now)) continue;
+      await cancelPaidOrder(order, null, { reason: "no_rider" }).catch((cancelError) =>
+        console.error(`Could not auto-cancel order ${order.id}:`, cancelError.message)
+      );
+    }
+
+    const { error: expiryError } = await supabase
+      .from("deliveries")
+      .update({ status: "cancelled", updated_at: new Date().toISOString() })
+      .eq("status", "awaiting_payment")
+      .eq("payment_status", "unpaid")
+      .lt("created_at", new Date(now - UNPAID_EXPIRY_MS).toISOString());
+    if (expiryError) throw expiryError;
+  } catch (error) {
+    console.error("Order sweep failed:", error.message);
+  }
+}
+setInterval(sweepStaleOrders, 5 * 60 * 1000).unref();
+
+// A paid order nobody has accepted after 5 minutes: tell approved riders who
+// are offline (and whose vehicle suits the job) to go online. Once per order.
+// Instant orders don't wake riders between 10pm and 6am Lagos time.
+const OFFLINE_NUDGE_AFTER_MS = 5 * 60 * 1000;
+
+function isLagosQuietHours(now = Date.now()) {
+  const hour = new Date(now + 60 * 60 * 1000).getUTCHours(); // Lagos is UTC+1
+  return hour >= 22 || hour < 6;
+}
+
+async function nudgeOfflineRiders() {
+  if (!supabase || !push.enabled) return;
+  try {
+    const now = Date.now();
+    const { data: waiting, error } = await supabase
+      .from("deliveries")
+      .select(DELIVERY_SELECT + ", paid_at, riders_notified_at")
+      .eq("status", "searching")
+      .eq("payment_status", "paid")
+      .is("rider_id", null)
+      .is("offline_nudged_at", null)
+      .not("riders_notified_at", "is", null)
+      .limit(20);
+    if (error) throw error;
+
+    const due = (waiting || []).filter((order) => {
+      const since = Math.max(Date.parse(order.paid_at) || 0, Date.parse(order.riders_notified_at) || 0);
+      if (now - since < OFFLINE_NUDGE_AFTER_MS) return false;
+      return Boolean(order.scheduled_start) || !isLagosQuietHours(now);
+    });
+    if (due.length === 0) return;
+
+    await refreshSettings();
+    const { data: riders, error: ridersError } = await supabase
+      .from("rider_profiles")
+      .select(RIDER_PROFILE_COLUMNS)
+      .eq("approval_status", "approved")
+      .eq("is_online", false);
+    if (ridersError) throw ridersError;
+
+    for (const order of due) {
+      // Claim it first so two server instances never both send it.
+      const { data: claimed, error: claimError } = await supabase
+        .from("deliveries")
+        .update({ offline_nudged_at: new Date().toISOString() })
+        .eq("id", order.id)
+        .is("offline_nudged_at", null)
+        .select("id")
+        .maybeSingle();
+      if (claimError) throw claimError;
+      if (!claimed) continue;
+
+      const { data: declined } = await supabase
+        .from("rider_declined_deliveries")
+        .select("rider_id")
+        .eq("delivery_id", order.id);
+      const declinedIds = new Set((declined || []).map((row) => row.rider_id));
+      const riderIds = (riders || [])
+        .filter((rider) => !declinedIds.has(rider.id) && riderCanTake(rider, order))
+        .map((rider) => rider.id);
+      if (riderIds.length === 0) continue;
+
+      const errand = order.delivery_kind === "errand";
+      push.toRiders(riderIds, {
+        title: errand ? "🛒 Shopping job waiting" : "🛵 Delivery waiting",
+        body: `${shortPlace(order.pickup_address)} → ${shortPlace(order.dropoff_address)} · you earn about ${nairaText(Number(order.delivery_fee) * 0.8)}. Go online to accept it.`,
+        url: RIDER_APP_URL,
+        tag: `job-${order.id}`,
+      });
+    }
+  } catch (error) {
+    console.error("Offline rider alert failed:", error.message);
+  }
+}
+setInterval(nudgeOfflineRiders, 2 * 60 * 1000).unref();
 setTimeout(releaseScheduledDeliveries, 15 * 1000).unref();
 
 async function announceNewOrder(deliveryId) {
@@ -1152,11 +1299,11 @@ async function announceNewOrder(deliveryId) {
 
     const errand = delivery.delivery_kind === "errand";
     const route = `${shortPlace(delivery.pickup_address)} → ${shortPlace(delivery.dropoff_address)}`;
-    const total = Number(delivery.delivery_fee) + (errand ? Number(delivery.goods_budget || 0) : 0);
+    const total = paymentAmountNaira(delivery);
 
     push.toAdmins({
       title: errand ? "New shopping order 🛒" : "New delivery order 📦",
-      body: `${route} · ${nairaText(total)}${errand ? " paid" : ""}`,
+      body: `${route} · ${nairaText(total)} paid`,
       url: ADMIN_ORDERS_URL,
       tag: `order-${delivery.id}`,
     });
@@ -1209,7 +1356,9 @@ function customerStatusMessage(delivery) {
     case "arrived_at_dropoff":
       return errand
         ? { title: "Your shopping has arrived 🛍️", body: `${rider} is at the drop-off with your groceries.` }
-        : { title: "Rider has arrived 📍", body: `${rider} is at the drop-off. Pay ${nairaText(delivery.delivery_fee)} to complete the delivery.` };
+        : delivery.payment_status === "paid"
+          ? { title: "Rider has arrived 📍", body: `${rider} is at the drop-off with your package.` }
+          : { title: "Rider has arrived 📍", body: `${rider} is at the drop-off. Pay ${nairaText(delivery.delivery_fee)} to complete the delivery.` };
     case "delivered":
       return errand
         ? {
@@ -1403,19 +1552,20 @@ app.get("/api/rider/today-stats", requireRider, async (req, res) => {
   try {
     const { data, error } = await supabase
       .from("deliveries")
-      .select("rider_earnings")
+      .select("rider_earnings, status")
       .eq("rider_id", req.rider.id)
-      .eq("status", "delivered")
+      // Cancelled jobs can carry a cancellation fee paid to the rider.
+      .in("status", ["delivered", "cancelled"])
       .gte("updated_at", startDate.toISOString());
 
     if (error) throw error;
-    const deliveries = data || [];
-    const earnings = deliveries.reduce(
+    const rows = data || [];
+    const earnings = rows.reduce(
       (total, delivery) => total + Number(delivery.rider_earnings || 0),
       0
     );
 
-    return res.json({ deliveries: deliveries.length, earnings });
+    return res.json({ deliveries: rows.filter((row) => row.status === "delivered").length, earnings });
   } catch (error) {
     console.error("Could not load rider stats:", error.message);
     return res.status(500).json({ error: "Could not load today's rider stats." });
@@ -2182,7 +2332,8 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       delivery_type: slot.id,
       scheduled_start: window?.start.toISOString() || null,
       scheduled_end: window?.end.toISOString() || null,
-      // Scheduled jobs are announced to riders when their window is near.
+      // Riders only see it once paid. Scheduled jobs are announced to riders
+      // when their window is near; instant ones as soon as they are paid.
       riders_notified_at: window ? null : new Date().toISOString(),
       notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
 
@@ -2192,7 +2343,7 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
 
       // Initial state is controlled by the server.
       rider_earnings: 0,
-      status: "searching",
+      status: "awaiting_payment",
       payment_status: "unpaid",
       payment_provider: null,
       payment_reference: null,
@@ -2207,16 +2358,7 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       .single();
 
     if (error) throw error;
-    if (window) {
-      push.toAdmins({
-        title: "New scheduled delivery 🗓️",
-        body: `${slot.label} · ${nairaText(deliveryFee)}`,
-        url: ADMIN_ORDERS_URL,
-        tag: `order-${delivery.id}`,
-      });
-    } else {
-      announceNewOrder(delivery.id);
-    }
+    // Riders and admins hear about it once it is paid (releasePaidOrder).
 
     return res.status(201).json({
       delivery,
@@ -2284,8 +2426,11 @@ app.post("/api/deliveries/:deliveryId/cancel", requireCustomer, async (req, res)
 
   try {
     const existing = await getDelivery(req.params.deliveryId);
-    if (existing?.customer_id === req.customer.id && canRefundCancelErrand(existing)) {
-      return cancelPrepaidErrand(existing, res);
+    if (
+      existing?.customer_id === req.customer.id &&
+      (canRefundCancel(existing) || canCancelWithFee(existing))
+    ) {
+      return cancelPaidOrder(existing, res);
     }
     if (
       existing?.customer_id === req.customer.id &&
@@ -2570,43 +2715,65 @@ async function checkProcessingRefunds() {
 setInterval(checkProcessingRefunds, 15 * 60 * 1000).unref();
 setTimeout(checkProcessingRefunds, 60 * 1000).unref();
 
-async function cancelPrepaidErrand(delivery, res) {
-  // The card part goes back through Paystack; any Hokada Change part goes
-  // back to the wallet automatically (database trigger) when it's cancelled.
+// Cancel a paid order and refund it to Hokada Change (the card part by the
+// API, the Hokada Change part by a database trigger). A parcel a rider is
+// already heading to keeps back PARCEL_CANCEL_FEE, which is paid to the rider.
+// reason: "customer" or "no_rider".
+async function cancelPaidOrder(delivery, res, { reason = "customer" } = {}) {
+  const feeNaira = reason === "customer" ? cancellationFeeFor(delivery) : 0;
   const cardKobo = delivery.payment_provider === "paystack" ? Number(delivery.payment_amount_kobo) || 0 : 0;
-  const walletKobo = Number(delivery.wallet_paid_kobo) || 0;
-  const amountKobo = cardKobo > 0 ? cardKobo : walletKobo;
 
-  // Claim the cancellation only if no rider has accepted in the meantime.
-  const { data: cancelled, error } = await supabase
+  // Claim the cancellation only if the order hasn't moved on in the meantime.
+  let claim = supabase
     .from("deliveries")
     .update({
       status: "cancelled",
-      refund_status: cardKobo > 0 ? "pending" : "credited",
-      refund_amount_kobo: amountKobo,
+      refund_status: "pending",
+      cancellation_fee_kobo: feeNaira * 100,
+      ...(feeNaira > 0 ? { rider_earnings: feeNaira } : {}),
       updated_at: new Date().toISOString(),
     })
     .eq("id", delivery.id)
-    .eq("delivery_kind", "errand")
-    .eq("status", "searching")
+    .eq("status", delivery.status)
     .eq("payment_status", "paid")
-    .is("rider_id", null)
-    .is("refund_status", null)
-    .select("id, status")
-    .maybeSingle();
+    .is("refund_status", null);
+  claim = delivery.rider_id ? claim.eq("rider_id", delivery.rider_id) : claim.is("rider_id", null);
+  const { data: cancelled, error } = await claim.select("id, status").maybeSingle();
 
   if (error) throw error;
   if (!cancelled) {
-    return res.status(409).json({
-      error: "A rider has already accepted this errand, so it can no longer be cancelled.",
+    const message = "This order has changed (a rider may have just accepted or collected it). Refresh and try again.";
+    return res ? res.status(409).json({ error: message }) : null;
+  }
+
+  // Wallet-only payments were already returned by the trigger, but the fee
+  // (if any) is still kept back by the refund function.
+  const refundStatus = await refundToWallet(delivery.id);
+  if (refundStatus === "failed") alertRefundProblem(delivery.id);
+
+  if (delivery.rider_id) {
+    push.toRiders([delivery.rider_id], {
+      title: "Order cancelled",
+      body:
+        feeNaira > 0
+          ? `The customer cancelled the delivery from ${shortPlace(delivery.pickup_address)}. You get ${nairaText(feeNaira)} for your time.`
+          : `The customer cancelled the delivery from ${shortPlace(delivery.pickup_address)}.`,
+      url: RIDER_APP_URL,
+      tag: `order-${delivery.id}`,
+    });
+  }
+  if (reason === "no_rider") {
+    const paidNaira = (cardKobo + (Number(delivery.wallet_paid_kobo) || 0)) / 100;
+    push.toCustomer(delivery.customer_id, {
+      title: "No rider was free 😔",
+      body: `We couldn't find a rider for your order, so we cancelled it. ${nairaText(paidNaira)} is back in your Hokada Change.`,
+      url: customerOrderUrl(delivery.id),
+      tag: `order-${delivery.id}`,
     });
   }
 
-  if (cardKobo <= 0) return res.json({ delivery: cancelled, refundStatus: "credited" });
-
-  const refundStatus = await refundToWallet(delivery.id);
-  if (refundStatus === "failed") alertRefundProblem(delivery.id);
-  return res.json({ delivery: cancelled, refundStatus });
+  const result = { delivery: cancelled, refundStatus, feeNaira };
+  return res ? res.json(result) : result;
 }
 
 /*
@@ -3085,6 +3252,7 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
         errand_items: basket.lines,
         goods_estimate: basket.itemsTotal,
         goods_budget: basket.goodsTotal,
+        service_fee: basket.serviceFee,
 
         customer_id: req.customer.id,
         customer_name: req.customer.user_metadata?.full_name || "HOKADA Customer",
@@ -3872,7 +4040,8 @@ app.get("/api/admin/overview", ...admin, async (_req, res) => {
     ]);
     for (const result of [today, active, riders]) if (result.error) throw result.error;
 
-    const paidToday = (today.data || []).filter((d) => d.payment_status === "paid");
+    // Paid and not cancelled (cancelled orders are refunded to Hokada Change).
+    const paidToday = (today.data || []).filter((d) => d.payment_status === "paid" && d.status !== "cancelled");
     const pendingRefunds = await supabase
       .from("deliveries")
       .select("id", { count: "exact", head: true })
@@ -3890,6 +4059,7 @@ app.get("/api/admin/overview", ...admin, async (_req, res) => {
       deliveredToday: (today.data || []).filter((d) => d.status === "delivered").length,
       activeOrders: (active.data || []).length,
       feesToday: paidToday.reduce((sum, d) => sum + Number(d.delivery_fee || 0), 0),
+      serviceFeesToday: paidToday.reduce((sum, d) => sum + Number(d.service_fee || 0), 0),
       groceriesToday: paidToday
         .filter((d) => d.delivery_kind === "errand")
         .reduce((sum, d) => sum + Number(d.goods_budget || 0), 0),
@@ -3950,7 +4120,10 @@ app.post("/api/admin/deliveries/:deliveryId/cancel", ...admin, async (req, res) 
   try {
     const existing = await getDelivery(req.params.deliveryId);
     if (!existing) return res.status(404).json({ error: "Delivery not found." });
-    if (canRefundCancelErrand(existing)) return cancelPrepaidErrand(existing, res);
+    // Admin cancellations of paid orders are always a full refund.
+    if (canRefundCancel(existing) || canCancelWithFee(existing)) {
+      return cancelPaidOrder(existing, res, { reason: "admin" });
+    }
     if (existing.payment_status === "pending" && CUSTOMER_CANCELLABLE_STATUSES.includes(existing.status)) {
       const released = await releaseUnfinishedCheckout(existing);
       if (!released.ok) return res.status(409).json({ error: released.error });
@@ -3967,7 +4140,7 @@ app.post("/api/admin/deliveries/:deliveryId/cancel", ...admin, async (req, res) 
     if (error) throw error;
     if (!data) {
       return res.status(409).json({
-        error: "Only unpaid orders that haven't been picked up, or paid errands with no rider yet, can be cancelled here.",
+        error: "Only orders that haven't been picked up can be cancelled here (paid shopping orders only before a rider accepts).",
       });
     }
     res.json({ delivery: data });

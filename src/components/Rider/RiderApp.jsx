@@ -120,9 +120,7 @@ export default function RiderApp() {
 
   const activeDeliveryRef = useRef(null);
   const riderProfileRef = useRef(null);
-  const finalizingDeliveryRef = useRef(new Set());
   const loadDeliveryRef = useRef(null);
-  const finalizePaidDeliveryRef = useRef(null);
 
   useEffect(() => {
     activeDeliveryRef.current = activeDelivery;
@@ -357,21 +355,6 @@ export default function RiderApp() {
 
         if (showLoading) setLoading(false);
 
-        /*
-         * A payment may have completed while the rider was offline.
-         * Complete the delivery when the latest database row confirms
-         * payment and the rider has reached the destination.
-         */
-        for (const item of allActive) {
-          if (
-            item.delivery_kind !== "errand" &&
-            item.status === "arrived_at_dropoff" &&
-            item.payment_status === "paid"
-          ) {
-            void finalizePaidDeliveryRef.current?.(item, currentRiderId);
-          }
-        }
-
         return;
       }
 
@@ -477,83 +460,7 @@ export default function RiderApp() {
     }
   }
 
-  /*
-   * =========================================
-   * COMPLETE DELIVERY AFTER VERIFIED PAYMENT
-   * =========================================
-   *
-   * IMPORTANT:
-   * The backend must be the only trusted component that
-   * sets payment_status = "paid" after verifying Paystack.
-   *
-   * The rider API provides the current delivery snapshot and checks the
-   * verified payment again before allowing the final transition.
-   */
-
-  async function finalizePaidDelivery(delivery, riderId) {
-    if (!supabase || !delivery?.id || !riderId) return;
-
-    const deliveryId = delivery.id;
-
-    if (finalizingDeliveryRef.current.has(deliveryId)) return;
-
-    finalizingDeliveryRef.current.add(deliveryId);
-
-    try {
-      const latest = delivery;
-
-      /*
-       * Payment must be confirmed by the backend.
-       */
-      if (latest.payment_status !== "paid") return;
-
-      /*
-       * Already completed: refresh the history and stats,
-       * but do not add earnings again.
-       */
-      if (latest.status === "delivered") {
-        await Promise.all([
-          loadDeliveryHistory(riderId),
-          loadTodayStats(riderId),
-        ]);
-
-        return;
-      }
-
-      /*
-       * Only complete a delivery at the destination.
-       */
-      if (latest.status !== "arrived_at_dropoff") return;
-
-      const { delivery: completed } = await riderApiRequest(
-        `/api/rider/deliveries/${encodeURIComponent(deliveryId)}/status`,
-        { method: "POST", body: JSON.stringify({ status: "delivered" }) }
-      );
-
-      setActiveDelivery(completed);
-      setAvailableDelivery(null);
-      setMessage("Payment confirmed. Delivery completed successfully.");
-      void loadDeliveryRef.current?.(false, riderId);
-
-      // Refresh history and today's statistics from the database.
-      // Delivery earnings are calculated securely by the database.
-      await Promise.all([
-        loadDeliveryHistory(riderId),
-        loadTodayStats(riderId),
-      ]);
-    } catch (error) {
-      console.error("Could not complete paid delivery:", error);
-
-      setMessage(
-        "Payment may be confirmed, but completion failed. Refresh and try again."
-      );
-    } finally {
-      finalizingDeliveryRef.current.delete(deliveryId);
-    }
-  }
-
   loadDeliveryRef.current = loadDelivery;
-  finalizePaidDeliveryRef.current = finalizePaidDelivery;
 
   /*
    * =========================================
@@ -644,7 +551,7 @@ export default function RiderApp() {
       case "going_to_dropoff":
         return "Going to drop-off";
       case "arrived_at_dropoff":
-        return "Awaiting payment";
+        return "At drop-off";
       case "delivered":
         return "Delivered";
       default:
@@ -1284,35 +1191,47 @@ export default function RiderApp() {
                     )}
 
                   {activeDelivery.status === "arrived_at_dropoff" &&
-                    activeDelivery.delivery_kind !== "errand" && (
+                    activeDelivery.delivery_kind !== "errand" &&
+                    activeDelivery.payment_status === "paid" && (
+                      <>
+                        <div className="rider-dropoff-action-icon">
+                          <Package size={26} />
+                        </div>
+
+                        <div className="rider-dropoff-action-text">
+                          <strong>Hand over the package</strong>
+                          <span>
+                            This delivery is prepaid. Don't collect any money. Confirm once the recipient has the package.
+                          </span>
+                        </div>
+
+                        <button
+                          className="rider-pickup-button"
+                          onClick={() => updateDeliveryStatus("delivered")}
+                          disabled={actionLoading}
+                        >
+                          <CheckCircle2 size={18} />
+                          Package handed over
+                        </button>
+                      </>
+                    )}
+
+                  {activeDelivery.status === "arrived_at_dropoff" &&
+                    activeDelivery.delivery_kind !== "errand" &&
+                    activeDelivery.payment_status !== "paid" && (
                     <>
                       <div className="rider-dropoff-action-icon">
-                        {activeDelivery.payment_status === "paid" ? (
-                          <CheckCircle2 size={26} />
-                        ) : (
-                          <Package size={26} />
-                        )}
+                        <Package size={26} />
                       </div>
 
                       <div className="rider-dropoff-action-text">
-                        <strong>
-                          {activeDelivery.payment_status === "paid"
-                            ? "Payment confirmed"
-                            : "Waiting for customer payment"}
-                        </strong>
-
+                        <strong>Waiting for customer payment</strong>
                         <span>
-                          {activeDelivery.payment_status === "paid"
-                            ? "HOKADA is completing this delivery automatically."
-                            : "The delivery will be completed automatically after Paystack payment is verified."}
+                          This older order is paid on arrival. It completes automatically once Paystack confirms the payment.
                         </span>
                       </div>
 
-                      {activeDelivery.payment_status !== "paid" && (
-                        <span className="rider-status-pill">
-                          Payment pending
-                        </span>
-                      )}
+                      <span className="rider-status-pill">Payment pending</span>
                     </>
                   )}
                 </div>

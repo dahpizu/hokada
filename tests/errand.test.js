@@ -79,7 +79,7 @@ test("paid errands can be cancelled only before a rider accepts", () => {
   assert.equal(canCustomerCancel(errand({ status: "awaiting_payment", payment_status: "unpaid" })), true);
 });
 
-test("parcel behaviour is unchanged", () => {
-  assert.equal(getDisplayDeliveryStatus({ status: "arrived_at_dropoff", payment_status: "paid" }), "delivered");
+test("parcels can be paid at booking, and older ones on arrival", () => {
+  assert.equal(canPayDeliveryFee({ status: "awaiting_payment", payment_status: "unpaid", delivery_fee: 2000 }), true);
   assert.equal(canPayDeliveryFee({ status: "arrived_at_dropoff", payment_status: "unpaid", delivery_fee: 2000 }), true);
 });
