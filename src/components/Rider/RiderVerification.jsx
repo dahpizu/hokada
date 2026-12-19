@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bike, Camera, CheckCircle2, Clock3, IdCard, ShieldCheck, UserRound, Users } from "lucide-react";
+import { Bike, Camera, CheckCircle2, Clock3, IdCard, ImageUp, ShieldCheck, UserRound, Users } from "lucide-react";
 import { riderSupabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
 import { compressPhoto } from "../../lib/compressPhoto";
@@ -39,24 +39,45 @@ function basicOnly(form, saved) {
   return result;
 }
 
-function PhotoPicker({ item, file, uploaded, onPick }) {
+// Email apps (Gmail, Yahoo…) and social apps open links in their own browser,
+// which often can't use the camera.
+const IN_APP_BROWSER =
+  typeof navigator !== "undefined" &&
+  /FBAN|FBAV|Instagram|Line\/|GSA\/|YahooMobile|YMobile|Snapchat|Twitter|; wv\)/i.test(navigator.userAgent || "");
+
+function PhotoPicker({ item, file, uploaded, onPick, showTip }) {
   const preview = file ? URL.createObjectURL(file) : null;
   useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
+  const pick = (event) => {
+    onPick(item.kind, event.target.files?.[0] || null);
+    event.target.value = "";
+  };
   return (
-    <label className={`kyc-photo ${file || uploaded ? "done" : ""}`}>
-      {preview ? <img src={preview} alt="" /> : <Camera size={22} />}
-      <span>
-        <strong>{item.label}</strong>
-        {file ? "Photo ready ✓" : uploaded ? "Already sent ✓ (tap to replace)" : item.hint}
-      </span>
-      <input
-        type="file"
-        accept="image/*"
-        capture={item.capture}
-        hidden
-        onChange={(event) => onPick(item.kind, event.target.files?.[0] || null)}
-      />
-    </label>
+    <div className={`kyc-photo ${file || uploaded ? "done" : ""}`}>
+      <div className="kyc-photo-top">
+        {preview ? <img src={preview} alt="" /> : <Camera size={22} />}
+        <span>
+          <strong>{item.label}</strong>
+          {file ? "Photo ready ✓" : uploaded ? "Already sent ✓ (you can replace it)" : item.hint}
+        </span>
+      </div>
+      <div className="kyc-photo-actions">
+        <label className="kyc-photo-button primary">
+          <Camera size={16} /> Take photo
+          <input type="file" accept="image/*" capture={item.capture} hidden onChange={pick} />
+        </label>
+        <label className="kyc-photo-button">
+          <ImageUp size={16} /> Choose from gallery
+          <input type="file" accept="image/*" hidden onChange={pick} />
+        </label>
+      </div>
+      {showTip && (
+        <p className="kyc-photo-tip">
+          Camera blank? Tap <strong>Choose from gallery</strong>, or open this page in Chrome or Safari and allow the
+          camera.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -103,6 +124,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
       file={files[kind]}
       uploaded={status?.documents?.[kind]}
       onPick={(picked, file) => setFiles((previous) => ({ ...previous, [picked]: file }))}
+      showTip={kind === "selfie"}
     />
   );
 
@@ -214,6 +236,13 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
           )}
         </div>
       </section>
+
+      {IN_APP_BROWSER && (
+        <p className="kyc-rejected">
+          <strong>Tip:</strong> you opened HOKADA inside another app, where the camera may not work. Tap ⋯ or the
+          menu and choose <strong>Open in Chrome</strong> or <strong>Open in Safari</strong>.
+        </p>
+      )}
 
       {status?.status === "rejected" && status.reviewNote && (
         <p className="kyc-rejected">

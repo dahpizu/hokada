@@ -10790,19 +10790,29 @@ body:has(.customer-tabs) .app-footer {
   font-size: 14px;
 }
 
-.kyc-card label.kyc-photo {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.kyc-photo {
+  display: grid;
+  gap: 10px;
   padding: 12px;
   border: 1.5px dashed #cfcac4;
   border-radius: 14px;
   background: #fbfaf9;
-  cursor: pointer;
 }
 
-.kyc-photo > svg,
-.kyc-photo img {
+.kyc-photo.done {
+  border-style: solid;
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+
+.kyc-photo-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.kyc-photo-top > svg,
+.kyc-photo-top img {
   flex: 0 0 56px;
   width: 56px;
   height: 56px;
@@ -10810,16 +10820,18 @@ body:has(.customer-tabs) .app-footer {
   object-fit: cover;
 }
 
-.kyc-photo > svg {
+.kyc-photo-top > svg {
   padding: 16px;
   background: #fff1e6;
   color: #c2410c;
 }
 
-.kyc-card label.kyc-photo span {
+.kyc-photo-top span {
   display: grid;
   gap: 2px;
   font-size: 12.5px;
+  font-weight: 600;
+  color: #6b665f;
 }
 
 .kyc-photo strong {
@@ -10827,10 +10839,44 @@ body:has(.customer-tabs) .app-footer {
   color: #141210;
 }
 
-.kyc-card label.kyc-photo.done {
-  border-style: solid;
-  border-color: #86efac;
-  background: #f0fdf4;
+.kyc-photo-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.kyc-card label.kyc-photo-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 8px;
+  border: 1.5px solid #ddd9d4;
+  border-radius: 11px;
+  background: #fff;
+  color: #1d3564;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+  cursor: pointer;
+}
+
+.kyc-card label.kyc-photo-button.primary {
+  border-color: #1d3564;
+  background: #1d3564;
+  color: #fff;
+}
+
+.kyc-photo-tip {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #736f69;
+}
+
+.kyc-photo-tip strong {
+  font-size: 12px;
 }
 
 .kyc-consent {
