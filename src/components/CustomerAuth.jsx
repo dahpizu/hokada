@@ -3,6 +3,8 @@ import { Turnstile } from "@marsidev/react-turnstile";
 import { ArrowRight, Bike, Eye, EyeOff, Lock, Mail, Phone, User } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import SocialSignIn from "./SocialSignIn";
+import CheckEmail, { CreatingAccount } from "./CheckEmail";
+import { friendlySignUpError, isExistingAccount } from "../lib/signUp";
 import { isStrongPassword, PASSWORD_RULE } from "../lib/passwordRules";
 
 async function ensureCustomerProfile(user, fullName, phone) {
@@ -45,6 +47,9 @@ export default function CustomerAuth({ onAuthenticated }) {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  const [sentTo, setSentTo] = useState("");
+  const submittingRef = useRef(false);
+  const confirmRedirect = `${window.location.origin}${import.meta.env.BASE_URL}`;
 
   useEffect(() => {
     let mounted = true;
@@ -116,6 +121,7 @@ export default function CustomerAuth({ onAuthenticated }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (submittingRef.current) return;
 
     if (!supabase) {
       setErrorMessage("HOKADA could not connect to Supabase.");
@@ -159,13 +165,14 @@ export default function CustomerAuth({ onAuthenticated }) {
 
     try {
       setLoading(true);
+      submittingRef.current = true;
 
       if (mode === "signup") {
         const { data, error } = await supabase.auth.signUp({
           email: email.trim().toLowerCase(),
           password,
           options: {
-            emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}`,
+            emailRedirectTo: confirmRedirect,
             data: { full_name: fullName.trim(), phone: phone.trim() },
             captchaToken,
           },
@@ -179,17 +186,20 @@ export default function CustomerAuth({ onAuthenticated }) {
           throw new Error("Account could not be created.");
         }
 
+        if (isExistingAccount(data)) {
+          setMode("login");
+          setPassword("");
+          setErrorMessage("This email already has a HOKADA account. Log in instead, or use “Forgot password?”.");
+          return;
+        }
+
         /*
          * If Supabase requires email confirmation,
          * session may be null immediately after signup.
          */
         if (!data.session) {
-          setSuccessMessage(
-            "Account created. Please check your email to confirm your account, then log in."
-          );
-
-          setMode("login");
           setPassword("");
+          setSentTo(email.trim().toLowerCase());
           return;
         }
 
@@ -228,9 +238,12 @@ export default function CustomerAuth({ onAuthenticated }) {
       console.error("Customer authentication error:", error);
 
       setErrorMessage(
-        error?.message || "Authentication failed. Please try again."
+        mode === "signup"
+          ? friendlySignUpError(error)
+          : error?.message || "Authentication failed. Please try again."
       );
     } finally {
+      submittingRef.current = false;
       setLoading(false);
       setCaptchaToken("");
       turnstileRef.current?.reset();
@@ -268,6 +281,26 @@ export default function CustomerAuth({ onAuthenticated }) {
             </p>
           </div>
 
+          {sentTo ? (
+            <CheckEmail
+              client={supabase}
+              email={sentTo}
+              redirectTo={confirmRedirect}
+              onSignIn={() => {
+                setSentTo("");
+                setMode("login");
+                setErrorMessage("");
+                setSuccessMessage("");
+              }}
+              onChangeEmail={() => {
+                setSentTo("");
+                setMode("signup");
+              }}
+            />
+          ) : loading && mode === "signup" ? (
+            <CreatingAccount />
+          ) : (
+          <>
           {errorMessage && (
             <div className="auth-message error">{errorMessage}</div>
           )}
@@ -437,6 +470,8 @@ export default function CustomerAuth({ onAuthenticated }) {
               {mode === "login" ? "Create account" : "Log in"}
             </button>
           </div>
+          </>
+          )}
         </section>
       </main>
     </div>

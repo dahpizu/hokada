@@ -11932,3 +11932,134 @@ body:has(.customer-tabs) .app-footer {
 .ios-share-chip svg {
   color: #007aff; /* Safari's blue */
 }
+
+/* Sign-up: "Creating your account" and "Check your email" */
+.check-email {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 8px 0 4px;
+  text-align: center;
+  color: #172a4f;
+}
+
+.check-email h2 {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.check-email p {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: #4b5563;
+}
+
+.check-email strong {
+  color: #172a4f;
+  word-break: break-word;
+}
+
+.check-email-icon {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 22px;
+  background: #fff1e6;
+  color: #f97316;
+}
+
+.check-email-icon.busy svg {
+  animation: check-email-spin 1s linear infinite;
+}
+
+@keyframes check-email-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.check-email-tips {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  margin: 4px 0 0;
+  padding: 12px 14px 12px 30px;
+  border-radius: 14px;
+  background: #f8fafc;
+  text-align: left;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #4b5563;
+}
+
+.check-email-notice,
+.check-email-error {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 13.5px !important;
+}
+
+.check-email-notice {
+  background: #ecfdf3;
+  color: #166534 !important;
+}
+
+.check-email-error {
+  background: #fff1f1;
+  color: #b42318 !important;
+}
+
+.check-email-resend {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  justify-items: center;
+  font-size: 13.5px;
+  color: #6b7280;
+}
+
+.check-email-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 18px;
+  border: 1.5px solid #f97316;
+  border-radius: 12px;
+  background: #fff;
+  color: #c2410c;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.check-email-primary {
+  width: 100%;
+  min-height: 50px;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 14px;
+  background: #1d3564;
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.check-email-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  color: #6b7280;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}

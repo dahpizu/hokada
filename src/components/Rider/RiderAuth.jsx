@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import { riderSupabase as supabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
+import CheckEmail, { CreatingAccount } from "../CheckEmail";
+import { friendlySignUpError, isExistingAccount } from "../../lib/signUp";
 import { VEHICLE_TYPES, isVehicleType } from "../../../shared/vehicles.js";
 
 async function ensureRiderProfile(user, fullName, vehicleType) {
@@ -38,6 +40,9 @@ export default function RiderAuth({ onLogin }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [sentTo, setSentTo] = useState("");
+  const submittingRef = useRef(false);
+  const confirmRedirect = `${window.location.origin}${window.location.pathname}`;
 
   const switchMode = (nextMode) => {
     setMode(nextMode);
@@ -50,6 +55,7 @@ export default function RiderAuth({ onLogin }) {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (submittingRef.current) return;
     setError("");
     setMessage("");
 
@@ -95,6 +101,7 @@ export default function RiderAuth({ onLogin }) {
     }
 
     setLoading(true);
+    submittingRef.current = true;
 
     try {
       if (mode === "signup") {
@@ -102,6 +109,7 @@ export default function RiderAuth({ onLogin }) {
           email: email.trim(),
           password,
           options: {
+            emailRedirectTo: confirmRedirect,
             data: {
               full_name: name.trim(),
               role: "rider",
@@ -115,13 +123,16 @@ export default function RiderAuth({ onLogin }) {
           throw signUpError;
         }
 
-        if (data.session) {
+        if (isExistingAccount(data)) {
+          setMode("login");
+          setPassword("");
+          setError("This email already has a HOKADA account. Sign in instead, or use “Forgot password?”.");
+        } else if (data.session) {
           await ensureRiderProfile(data.user, name.trim(), vehicleType);
           onLogin(data.user);
         } else {
-          setMessage(
-            "Account created. Please check your email to confirm your account."
-          );
+          setPassword("");
+          setSentTo(email.trim());
         }
       } else {
         const { data, error: loginError } =
@@ -139,8 +150,9 @@ export default function RiderAuth({ onLogin }) {
         onLogin(data.user);
       }
     } catch (authError) {
-      setError(authError.message || "Something went wrong.");
+      setError(mode === "signup" ? friendlySignUpError(authError) : authError.message || "Something went wrong.");
     } finally {
+      submittingRef.current = false;
       setLoading(false);
       setCaptchaToken("");
       turnstileRef.current?.reset();
@@ -221,6 +233,24 @@ export default function RiderAuth({ onLogin }) {
           </p>
         </div>
 
+        {sentTo ? (
+          <CheckEmail
+            client={supabase}
+            email={sentTo}
+            redirectTo={confirmRedirect}
+            onSignIn={() => {
+              setSentTo("");
+              switchMode("login");
+            }}
+            onChangeEmail={() => {
+              setSentTo("");
+              switchMode("signup");
+            }}
+          />
+        ) : loading && mode === "signup" ? (
+          <CreatingAccount />
+        ) : (
+        <>
         {error && <div className="rider-auth-error">{error}</div>}
 
         {message && <div className="rider-auth-message">{message}</div>}
@@ -378,6 +408,8 @@ export default function RiderAuth({ onLogin }) {
             </>
           )}
         </div>
+        </>
+        )}
       </div>
     </div>
   );
