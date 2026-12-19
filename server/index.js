@@ -249,6 +249,27 @@ async function requireCustomer(req, res, next) {
 const RIDER_PROFILE_COLUMNS =
   "id, full_name, approval_status, is_online, rating, rating_count, vehicle_type, phone, bike_model, plate_number, total_deliveries, created_at, identity_verified";
 
+function pendingRiderProfileRow(user) {
+  return {
+    id: user.id,
+    full_name: String(user.user_metadata?.full_name || "HOKADA Rider").trim().slice(0, 150) || "HOKADA Rider",
+    approval_status: "pending",
+    rating: 5,
+    total_deliveries: 0,
+    total_earnings: 0,
+    is_online: false,
+    vehicle_type: isVehicleType(user.user_metadata?.vehicle_type) ? user.user_metadata.vehicle_type : DEFAULT_VEHICLE_TYPE,
+  };
+}
+
+async function createPendingRiderProfile(user) {
+  const { error } = await supabase
+    .from("rider_profiles")
+    .upsert(pendingRiderProfileRow(user), { onConflict: "id", ignoreDuplicates: true });
+  if (error) return { data: null, error };
+  return supabase.from("rider_profiles").select(RIDER_PROFILE_COLUMNS).eq("id", user.id).maybeSingle();
+}
+
 async function requireRider(req, res, next) {
   const authorization = req.headers.authorization || "";
   const match = authorization.match(/^Bearer\s+(.+)$/i);
@@ -264,13 +285,19 @@ async function requireRider(req, res, next) {
       return res.status(401).json({ error: "Your session is invalid or expired." });
     }
 
-    const { data: profile, error: profileError } = await supabase
+    let { data: profile, error: profileError } = await supabase
       .from("rider_profiles")
       .select(RIDER_PROFILE_COLUMNS)
       .eq("id", data.user.id)
       .maybeSingle();
 
     if (profileError) throw profileError;
+    // Someone who signed up in the rider app and arrived from the email
+    // link has no profile yet: create it (pending approval) right away.
+    if (!profile && data.user.user_metadata?.role === "rider") {
+      ({ data: profile, error: profileError } = await createPendingRiderProfile(data.user));
+      if (profileError) throw profileError;
+    }
     if (!profile) {
       return res.status(403).json({ error: "No rider profile exists for this account." });
     }
@@ -4205,16 +4232,7 @@ async function addMissingRiderProfiles(users) {
   const missing = users.filter((user) => user.user_metadata?.role === "rider" && !known.has(user.id));
   if (missing.length === 0) return;
   const { error: insertError } = await supabase.from("rider_profiles").upsert(
-    missing.map((user) => ({
-      id: user.id,
-      full_name: String(user.user_metadata?.full_name || "HOKADA Rider").trim().slice(0, 150) || "HOKADA Rider",
-      approval_status: "pending",
-      rating: 5,
-      total_deliveries: 0,
-      total_earnings: 0,
-      is_online: false,
-      vehicle_type: isVehicleType(user.user_metadata?.vehicle_type) ? user.user_metadata.vehicle_type : DEFAULT_VEHICLE_TYPE,
-    })),
+    missing.map(pendingRiderProfileRow),
     { onConflict: "id", ignoreDuplicates: true }
   );
   if (insertError) throw insertError;
