@@ -13,7 +13,7 @@ import {
 import { riderSupabase as supabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
 import CheckEmail, { CreatingAccount } from "../CheckEmail";
-import { friendlySignUpError, isExistingAccount, signInFailure } from "../../lib/signUp";
+import { emailHasAccount, friendlySignUpError, isExistingAccount, signInFailure, wrongPasswordOrNew } from "../../lib/signUp";
 import NewHereHint from "../NewHereHint";
 import { emailProblem } from "../../lib/emailCheck";
 import PasswordStrength from "../PasswordStrength";
@@ -170,7 +170,8 @@ export default function RiderAuth({ onLogin }) {
       if (mode === "signup") {
         setError(friendlySignUpError(authError));
       } else {
-        const failure = signInFailure(authError);
+        let failure = signInFailure(authError);
+        if (failure.maybeNew) failure = wrongPasswordOrNew(await emailHasAccount(email));
         if (failure.unconfirmed) {
           setSentTo(email.trim());
         } else {

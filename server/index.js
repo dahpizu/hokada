@@ -811,6 +811,37 @@ app.use("/api", apiLimiter);
 
 app.use(express.json({ limit: "32kb" }));
 
+/*
+ * After a failed sign-in, the apps ask whether the email has an account, so
+ * they can say "wrong password" or offer to create one. Tightly rate limited
+ * so it can't be used to test lists of emails.
+ */
+const emailStatusLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 8,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many checks. Please wait a few minutes." },
+});
+let knownEmails = { set: new Set(), loadedAt: 0 };
+
+app.post("/api/auth/email-status", emailStatusLimiter, async (req, res) => {
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return res.status(400).json({ error: "Enter a valid email address." });
+  }
+  try {
+    if (Date.now() - knownEmails.loadedAt > 60_000 || !knownEmails.set.has(email)) {
+      const users = await listAllAuthUsers();
+      knownEmails = { set: new Set(users.map((user) => String(user.email || "").toLowerCase())), loadedAt: Date.now() };
+    }
+    res.json({ exists: knownEmails.set.has(email) });
+  } catch (error) {
+    console.error("Email status check failed:", error.message);
+    res.status(500).json({ error: "Could not check this email." });
+  }
+});
+
 app.post("/api/rider/profile", requireCustomer, async (req, res) => {
   if (!supabase) {
     return res.status(500).json({ error: "Rider service configuration is incomplete." });

@@ -4,7 +4,7 @@ import { ArrowRight, Bike, Eye, EyeOff, Lock, Mail, Phone, User } from "lucide-r
 import { supabase } from "../lib/supabase";
 import SocialSignIn from "./SocialSignIn";
 import CheckEmail, { CreatingAccount } from "./CheckEmail";
-import { friendlySignUpError, isExistingAccount, signInFailure } from "../lib/signUp";
+import { emailHasAccount, friendlySignUpError, isExistingAccount, signInFailure, wrongPasswordOrNew } from "../lib/signUp";
 import NewHereHint from "./NewHereHint";
 import { isStrongPassword } from "../lib/passwordRules";
 import { emailProblem } from "../lib/emailCheck";
@@ -255,7 +255,8 @@ export default function CustomerAuth({ onAuthenticated }) {
       if (mode === "signup") {
         setErrorMessage(friendlySignUpError(error));
       } else {
-        const failure = signInFailure(error);
+        let failure = signInFailure(error);
+        if (failure.maybeNew) failure = wrongPasswordOrNew(await emailHasAccount(email));
         if (failure.unconfirmed) {
           setSentTo(email.trim().toLowerCase());
         } else {

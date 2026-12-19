@@ -5,7 +5,7 @@ export default function NewHereHint({ email, onCreate }) {
   return (
     <div className="new-here-hint">
       <p>
-        <strong>New to HOKADA?</strong> Create your account now with{" "}
+        <strong>New to HOKADA?</strong> Create your account with{" "}
         {email ? <strong className="new-here-email">{email}</strong> : "this email"}. We’ll keep the password you
         typed.
       </p>

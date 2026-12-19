@@ -39,3 +39,32 @@ export function signInFailure(error) {
   }
   return { message: text || "Could not sign in. Please try again." };
 }
+
+const API_URL = (import.meta.env.VITE_PAYMENT_API_URL || "http://localhost:4242").replace(/\/+$/, "");
+
+// true / false, or null if we couldn't check.
+export async function emailHasAccount(email) {
+  try {
+    const response = await fetch(`${API_URL}/api/auth/email-status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: String(email || "").trim().toLowerCase() }),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return typeof data.exists === "boolean" ? data.exists : null;
+  } catch {
+    return null;
+  }
+}
+
+// Message for a failed sign-in once we know whether the email has an account.
+export function wrongPasswordOrNew(exists) {
+  if (exists === true) {
+    return { message: "Wrong password. Try again, or tap “Forgot password?” to reset it.", maybeNew: false };
+  }
+  if (exists === false) {
+    return { message: "No HOKADA account uses this email yet. Check the email, or create your account below.", maybeNew: true };
+  }
+  return { message: "Wrong email or password. Check them and try again.", maybeNew: false };
+}
