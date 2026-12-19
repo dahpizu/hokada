@@ -3924,7 +3924,27 @@ function requireAdmin(req, res, next) {
   return next();
 }
 
-const admin = [adminLimiter, requireCustomer, requireAdmin];
+// Admin actions need two-step login: the session token must say the 6-digit
+// code was entered ("aal2"). The token was already checked by requireCustomer.
+function sessionAssuranceLevel(req) {
+  try {
+    const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
+    return payload.aal || "aal1";
+  } catch {
+    return "aal1";
+  }
+}
+
+function requireAdminTwoStep(req, res, next) {
+  if (sessionAssuranceLevel(req) !== "aal2") {
+    return res.status(403).json({ error: "Enter your 6-digit admin code first.", code: "mfa_required" });
+  }
+  return next();
+}
+
+const adminSignedIn = [adminLimiter, requireCustomer, requireAdmin];
+const admin = [...adminSignedIn, requireAdminTwoStep];
 
 const ADMIN_DELIVERY_COLUMNS = `${DELIVERY_SELECT}, payment_reference, payment_amount_kobo, paid_at, refund_status, refund_amount_kobo`;
 const ACTIVE_DELIVERY_STATUSES = [
@@ -4109,8 +4129,9 @@ app.post("/api/admin/users/:userId/confirm-email", ...admin, async (req, res) =>
   }
 });
 
-app.get("/api/admin/me", ...admin, (req, res) => {
-  res.json({ admin: true, email: req.customer.email });
+// Open before the 6-digit code, so the admin screen knows to ask for it.
+app.get("/api/admin/me", ...adminSignedIn, (req, res) => {
+  res.json({ admin: true, email: req.customer.email, twoStepDone: sessionAssuranceLevel(req) === "aal2" });
 });
 
 app.get("/api/admin/overview", ...admin, async (_req, res) => {
@@ -4464,6 +4485,9 @@ app.post("/api/push/subscribe", chatLimiter, requireCustomer, async (req, res) =
   try {
     if (appName === "admin" && req.customer.app_metadata?.role !== "admin") {
       return res.status(403).json({ error: "This account is not an admin." });
+    }
+    if (appName === "admin" && sessionAssuranceLevel(req) !== "aal2") {
+      return res.status(403).json({ error: "Enter your 6-digit admin code first.", code: "mfa_required" });
     }
     if (appName === "rider") {
       const { data: profile, error } = await supabase

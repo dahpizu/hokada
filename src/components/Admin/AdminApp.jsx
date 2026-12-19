@@ -1,5 +1,6 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
+import AdminTwoStep from "./AdminTwoStep";
 import {
   AlertTriangle,
   Megaphone,
@@ -153,6 +154,8 @@ function AdminSignIn() {
 export default function AdminApp() {
   const [session, setSession] = useState(undefined);
   const [isAdmin, setIsAdmin] = useState(null);
+  const [twoStepDone, setTwoStepDone] = useState(false);
+  const [adminCheck, setAdminCheck] = useState(0);
   const [tab, setTab] = useState(() => {
     const saved = window.location.hash.replace("#/", "");
     return TABS.some((item) => item.id === saved) ? saved : "overview";
@@ -172,9 +175,12 @@ export default function AdminApp() {
   useEffect(() => {
     if (!session) return;
     customerApiRequest("/api/admin/me")
-      .then(() => setIsAdmin(true))
+      .then((result) => {
+        setTwoStepDone(Boolean(result.twoStepDone));
+        setIsAdmin(true);
+      })
       .catch(() => setIsAdmin(false));
-  }, [session]);
+  }, [session, adminCheck]);
 
   useEffect(() => {
     window.history.replaceState(null, "", `#/${tab}`);
@@ -189,7 +195,7 @@ export default function AdminApp() {
     );
   }
 
-  if (!session || !isAdmin) {
+  if (!session || !isAdmin || !twoStepDone) {
     return (
       <main className="admin-gate">
         <div className="admin-gate-card">
@@ -206,6 +212,19 @@ export default function AdminApp() {
               <p>Sign in once on this device and it remembers you.</p>
               <AdminSignIn />
             </>
+          ) : isAdmin ? (
+            <AdminTwoStep
+              email={session.user.email}
+              onDone={async () => {
+                await supabase.auth.refreshSession();
+                setAdminCheck((count) => count + 1);
+              }}
+              onSignOut={() => {
+                setIsAdmin(null);
+                setTwoStepDone(false);
+                supabase.auth.signOut();
+              }}
+            />
           ) : (
             <>
               <p>
