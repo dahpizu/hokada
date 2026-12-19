@@ -115,6 +115,7 @@ function AdminSignIn() {
       </label>
       {siteKey && (
         <Turnstile
+          options={{ theme: "light", size: "flexible" }}
           ref={turnstileRef}
           siteKey={siteKey}
           onSuccess={setCaptchaToken}

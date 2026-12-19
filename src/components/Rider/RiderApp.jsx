@@ -1,6 +1,7 @@
 import { createElement, useEffect, useRef, useState } from "react";
 import RiderLocationBroadcaster from "../RiderLocationBroadcaster";
-import { riderSupabase as supabase } from "../../lib/supabase";
+import { openedFromPasswordReset, riderSupabase as supabase } from "../../lib/supabase";
+import SetNewPassword from "../SetNewPassword";
 import { riderApiRequest } from "../../lib/riderApi";
 import { VEHICLE_TYPES } from "../../../shared/vehicles.js";
 import RiderTrackingChat from "./RiderTrackingChat";
@@ -60,6 +61,7 @@ const ACTIVE_STATUSES = [
 export default function RiderApp() {
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [resettingPassword, setResettingPassword] = useState(openedFromPasswordReset);
   const [riderProfile, setRiderProfile] = useState(null);
   const riderVehicle = riderProfile?.vehicle_type ? VEHICLE_TYPES[riderProfile.vehicle_type] : null;
   const [, setProfileLoading] = useState(false);
@@ -243,7 +245,8 @@ export default function RiderApp() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY") setResettingPassword(true);
       if (mounted) setSession(session);
     });
 
@@ -678,6 +681,19 @@ export default function RiderApp() {
    * LOGIN / SIGNUP
    * =========================================
    */
+
+  if (session && resettingPassword) {
+    return (
+      <SetNewPassword
+        client={supabase}
+        isRider
+        onDone={() => {
+          setResettingPassword(false);
+          window.history.replaceState(null, "", window.location.pathname);
+        }}
+      />
+    );
+  }
 
   if (!session) {
     return (

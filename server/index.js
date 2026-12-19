@@ -27,6 +27,7 @@ import {
   slotWindow,
 } from "../shared/deliverySlots.js";
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
+import { inServiceArea, SERVICE_AREA_MESSAGE } from "../shared/serviceArea.js";
 import { distanceToTrip, MAX_TRIP_JOBS, tripBlockReason } from "../shared/trips.js";
 import {
   CUSTOMER_CANCELLABLE_STATUSES,
@@ -2015,6 +2016,10 @@ app.post("/api/delivery-quote", quoteLimiter, requireCustomer, async (req, res) 
       });
     }
 
+    if (!inServiceArea(pickup_lat, pickup_lng) || !inServiceArea(dropoff_lat, dropoff_lng)) {
+      return res.status(400).json({ error: SERVICE_AREA_MESSAGE });
+    }
+
     const pricing = await calculateParcelFee(
       pickup_lat,
       pickup_lng,
@@ -2111,6 +2116,10 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       return res.status(400).json({
         error: "The pickup or drop-off location is invalid. Please try again.",
       });
+    }
+
+    if (!inServiceArea(pickup_lat, pickup_lng) || !inServiceArea(dropoff_lat, dropoff_lng)) {
+      return res.status(400).json({ error: SERVICE_AREA_MESSAGE });
     }
 
     if (!PACKAGE_TYPES.includes(package_type)) {
@@ -3009,6 +3018,9 @@ app.post("/api/errand-quote", quoteLimiter, requireCustomer, async (req, res) =>
     if (!validErrandRoute(body)) {
       return res.status(400).json({ error: "Select a drop-off address, bag size, and speed." });
     }
+    if (!inServiceArea(body.dropoff_lat, body.dropoff_lng)) {
+      return res.status(400).json({ error: SERVICE_AREA_MESSAGE });
+    }
 
     const branch = await findNearestBranch(body.supermarket_id, body.dropoff_lat, body.dropoff_lng);
     if (!branch) {
@@ -3034,6 +3046,9 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
 
     if (!validErrandRoute(body) || !isText(dropoff_address, 500)) {
       return res.status(400).json({ error: "Select a drop-off address, bag size, and speed." });
+    }
+    if (!inServiceArea(body.dropoff_lat, body.dropoff_lng)) {
+      return res.status(400).json({ error: SERVICE_AREA_MESSAGE });
     }
     if (!isText(recipient_name, 150)) {
       return res.status(400).json({ error: "Enter who will receive the groceries." });
@@ -5315,6 +5330,19 @@ app.post("/api/admin/riders/:riderId/kyc", ...admin, async (req, res) => {
     res.status(500).json({ error: "Could not save the review." });
   }
 });
+
+// Render's free plan sleeps after 15 minutes without requests, and the first
+// customer then waits up to a minute. Ping our own public address every
+// 10 minutes (Render sets RENDER_EXTERNAL_URL) so the API stays awake. The
+// GitHub keep-awake workflow is a backup; GitHub often skips its schedule.
+const SELF_PING_URL = (process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/$/, "");
+if (SELF_PING_URL) {
+  setInterval(() => {
+    fetch(`${SELF_PING_URL}/api/health?db=1`, { signal: AbortSignal.timeout(30000) }).catch((error) =>
+      console.warn("Keep-awake ping failed:", error.message)
+    );
+  }, 10 * 60 * 1000).unref();
+}
 
 app.listen(PORT, () => {
   console.log(`HOKADA payment API listening on port ${PORT}`);

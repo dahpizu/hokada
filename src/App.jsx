@@ -3,7 +3,8 @@ import { createElement, lazy, Suspense, useCallback, useEffect, useMemo, useRef,
 import GoogleAddressInput from "./components/GoogleAddressInput";
 import TrackingChat from "./components/TrackingChat";
 import CustomerAuth from "./components/CustomerAuth";
-import { supabase } from "./lib/supabase";
+import { openedFromPasswordReset, supabase } from "./lib/supabase";
+import SetNewPassword from "./components/SetNewPassword";
 import { customerApiRequest as paymentApiRequest } from "./lib/customerApi";
 import {
   canPayDeliveryFee,
@@ -393,6 +394,7 @@ function App() {
   // Google/Apple accounts arrive without a phone number; ask once.
   const [needsPhone, setNeedsPhone] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
+  const [resettingPassword, setResettingPassword] = useState(openedFromPasswordReset);
 
   const [booking, setBooking] = useState({
     pickup: "",
@@ -470,6 +472,7 @@ function App() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_IN" && session?.user) rememberAccount(session.user);
+      if (event === "PASSWORD_RECOVERY") setResettingPassword(true);
       setCustomerUser(session?.user || null);
       setAuthLoading(false);
     });
@@ -1310,6 +1313,18 @@ function App() {
               ? "payment-callback"
               : "home"
           );
+        }}
+      />
+    );
+  }
+
+  if (resettingPassword) {
+    return (
+      <SetNewPassword
+        client={supabase}
+        onDone={() => {
+          setResettingPassword(false);
+          window.history.replaceState(null, "", import.meta.env.BASE_URL);
         }}
       />
     );

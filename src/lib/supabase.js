@@ -10,6 +10,12 @@ const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const onRiderRoute =
   typeof window !== "undefined" && /\/rider(\/|$)/.test(window.location.pathname);
 
+// A password-reset email link lands with "type=recovery" in the URL hash.
+// Read it now, before the Supabase client signs in from the link and clears it.
+export const openedFromPasswordReset =
+  typeof window !== "undefined" &&
+  /(^#|&)type=recovery(&|$)/.test(window.location.hash);
+
 const clientOptions = {
   auth: {
     autoRefreshToken: true,

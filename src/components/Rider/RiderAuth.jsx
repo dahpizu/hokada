@@ -323,6 +323,7 @@ export default function RiderAuth({ onLogin }) {
 
           {turnstileSiteKey ? (
             <Turnstile
+              options={{ theme: "light", size: "flexible" }}
               ref={turnstileRef}
               siteKey={turnstileSiteKey}
               onSuccess={setCaptchaToken}

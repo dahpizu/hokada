@@ -3,6 +3,7 @@ import { Turnstile } from "@marsidev/react-turnstile";
 import { ArrowRight, Bike, Lock, Mail, Phone, User } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import SocialSignIn from "./SocialSignIn";
+import { isStrongPassword, PASSWORD_RULE } from "../lib/passwordRules";
 
 async function ensureCustomerProfile(user, fullName, phone) {
   if (!supabase || !user?.id) return;
@@ -76,6 +77,42 @@ export default function CustomerAuth({ onAuthenticated }) {
     turnstileRef.current?.reset();
   }
 
+  async function handleForgotPassword() {
+    setErrorMessage("");
+    setSuccessMessage("");
+
+    if (!supabase) {
+      setErrorMessage("HOKADA could not connect to Supabase.");
+      return;
+    }
+    if (!email.trim()) {
+      setErrorMessage("Type your email address above first, then tap 'Forgot password?'.");
+      return;
+    }
+    if (!captchaToken) {
+      setErrorMessage("Please complete the security verification first.");
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+        redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}`,
+        captchaToken,
+      });
+      if (error) throw error;
+      setSuccessMessage(
+        `If ${email.trim()} has a HOKADA account, we've sent it a link to reset your password. Check your inbox and spam folder.`
+      );
+    } catch (error) {
+      setErrorMessage(error?.message || "Could not send the reset email. Please try again.");
+    } finally {
+      setLoading(false);
+      setCaptchaToken("");
+      turnstileRef.current?.reset();
+    }
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
 
@@ -103,17 +140,8 @@ export default function CustomerAuth({ onAuthenticated }) {
     }
 
     if (mode === "signup") {
-      const validPassword =
-        password.length >= 12 &&
-        /[a-z]/.test(password) &&
-        /[A-Z]/.test(password) &&
-        /[0-9]/.test(password) &&
-        /[^A-Za-z0-9]/.test(password);
-
-      if (!validPassword) {
-        setErrorMessage(
-          "Use at least 12 characters, including uppercase and lowercase letters, a number and a symbol."
-        );
+      if (!isStrongPassword(password)) {
+        setErrorMessage(PASSWORD_RULE);
         return;
       }
     }
@@ -316,7 +344,19 @@ export default function CustomerAuth({ onAuthenticated }) {
             </div>
 
             <div className="form-section">
-              <label>Password</label>
+              <div className="auth-label-row">
+                <label>Password</label>
+                {mode === "login" && (
+                  <button
+                    type="button"
+                    className="auth-forgot-button"
+                    onClick={handleForgotPassword}
+                    disabled={loading}
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
 
               <div className="input-with-icon">
                 <Lock size={19} />
@@ -337,6 +377,7 @@ export default function CustomerAuth({ onAuthenticated }) {
 
             {turnstileSiteKey ? (
 <Turnstile
+              options={{ theme: "light", size: "flexible" }}
               ref={turnstileRef}
               siteKey={turnstileSiteKey}
               onSuccess={setCaptchaToken}
