@@ -4,7 +4,8 @@ import { ArrowRight, Bike, Eye, EyeOff, Lock, Mail, Phone, User } from "lucide-r
 import { supabase } from "../lib/supabase";
 import SocialSignIn from "./SocialSignIn";
 import CheckEmail, { CreatingAccount } from "./CheckEmail";
-import { friendlySignUpError, isExistingAccount } from "../lib/signUp";
+import { friendlySignUpError, isExistingAccount, signInFailure } from "../lib/signUp";
+import NewHereHint from "./NewHereHint";
 import { isStrongPassword } from "../lib/passwordRules";
 import { emailProblem } from "../lib/emailCheck";
 import PasswordStrength from "./PasswordStrength";
@@ -51,6 +52,7 @@ export default function CustomerAuth({ onAuthenticated }) {
   const [successMessage, setSuccessMessage] = useState("");
   const [sentTo, setSentTo] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
+  const [maybeNew, setMaybeNew] = useState(false);
   const emailError = emailTouched ? emailProblem(email) : null;
   const submittingRef = useRef(false);
   const confirmRedirect = `${window.location.origin}${import.meta.env.BASE_URL}`;
@@ -81,6 +83,7 @@ export default function CustomerAuth({ onAuthenticated }) {
 
   function switchMode(nextMode) {
     setMode(nextMode);
+    setMaybeNew(false);
     setErrorMessage("");
     setSuccessMessage("");
     setCaptchaToken("");
@@ -126,6 +129,7 @@ export default function CustomerAuth({ onAuthenticated }) {
   async function handleSubmit(event) {
     event.preventDefault();
     if (submittingRef.current) return;
+    setMaybeNew(false);
 
     if (!supabase) {
       setErrorMessage("HOKADA could not connect to Supabase.");
@@ -248,11 +252,17 @@ export default function CustomerAuth({ onAuthenticated }) {
     } catch (error) {
       console.error("Customer authentication error:", error);
 
-      setErrorMessage(
-        mode === "signup"
-          ? friendlySignUpError(error)
-          : error?.message || "Authentication failed. Please try again."
-      );
+      if (mode === "signup") {
+        setErrorMessage(friendlySignUpError(error));
+      } else {
+        const failure = signInFailure(error);
+        if (failure.unconfirmed) {
+          setSentTo(email.trim().toLowerCase());
+        } else {
+          setErrorMessage(failure.message);
+          setMaybeNew(Boolean(failure.maybeNew));
+        }
+      }
     } finally {
       submittingRef.current = false;
       setLoading(false);
@@ -448,6 +458,10 @@ export default function CustomerAuth({ onAuthenticated }) {
 
             {errorMessage && (
               <div className="auth-message error" role="alert">{errorMessage}</div>
+            )}
+
+            {mode === "login" && maybeNew && (
+              <NewHereHint email={email.trim()} onCreate={() => switchMode("signup")} />
             )}
 
             <button

@@ -12120,3 +12120,48 @@ body:has(.customer-tabs) .app-footer {
 .password-strength li svg { color: #ef4444; flex: 0 0 auto; }
 .password-strength li.ok { color: #15803d; }
 .password-strength li.ok svg { color: #16a34a; }
+
+/* Sign-in failed: offer to create an account with the same details */
+.new-here-hint {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 14px;
+  border: 1px solid #ffdcb9;
+  border-radius: 14px;
+  background: #fff7ed;
+  text-align: left;
+}
+
+.new-here-hint p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #4b5563;
+}
+
+.new-here-hint strong {
+  color: #172a4f;
+}
+
+.new-here-hint button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 46px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #f97316;
+  color: #fff;
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.new-here-email {
+  word-break: break-all;
+}

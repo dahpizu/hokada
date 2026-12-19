@@ -13,7 +13,8 @@ import {
 import { riderSupabase as supabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
 import CheckEmail, { CreatingAccount } from "../CheckEmail";
-import { friendlySignUpError, isExistingAccount } from "../../lib/signUp";
+import { friendlySignUpError, isExistingAccount, signInFailure } from "../../lib/signUp";
+import NewHereHint from "../NewHereHint";
 import { emailProblem } from "../../lib/emailCheck";
 import PasswordStrength from "../PasswordStrength";
 import { VEHICLE_TYPES, isVehicleType } from "../../../shared/vehicles.js";
@@ -44,12 +45,14 @@ export default function RiderAuth({ onLogin }) {
   const [showPassword, setShowPassword] = useState(false);
   const [sentTo, setSentTo] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
+  const [maybeNew, setMaybeNew] = useState(false);
   const emailError = emailTouched ? emailProblem(email) : null;
   const submittingRef = useRef(false);
   const confirmRedirect = `${window.location.origin}${window.location.pathname}`;
 
   const switchMode = (nextMode) => {
     setMode(nextMode);
+    setMaybeNew(false);
     setError("");
     setMessage("");
     setPassword("");
@@ -60,6 +63,7 @@ export default function RiderAuth({ onLogin }) {
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (submittingRef.current) return;
+    setMaybeNew(false);
     setError("");
     setMessage("");
 
@@ -163,7 +167,17 @@ export default function RiderAuth({ onLogin }) {
         onLogin(data.user);
       }
     } catch (authError) {
-      setError(mode === "signup" ? friendlySignUpError(authError) : authError.message || "Something went wrong.");
+      if (mode === "signup") {
+        setError(friendlySignUpError(authError));
+      } else {
+        const failure = signInFailure(authError);
+        if (failure.unconfirmed) {
+          setSentTo(email.trim());
+        } else {
+          setError(failure.message);
+          setMaybeNew(Boolean(failure.maybeNew));
+        }
+      }
     } finally {
       submittingRef.current = false;
       setLoading(false);
@@ -386,6 +400,19 @@ export default function RiderAuth({ onLogin }) {
           ) : null}
 
           {error && <div className="rider-auth-error" role="alert">{error}</div>}
+
+          {mode === "login" && maybeNew && (
+            <NewHereHint
+              email={email.trim()}
+              onCreate={() => {
+                setMode("signup");
+                setMaybeNew(false);
+                setError("");
+                setCaptchaToken("");
+                turnstileRef.current?.reset();
+              }}
+            />
+          )}
 
           <button
             type="submit"

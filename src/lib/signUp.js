@@ -20,3 +20,22 @@ export function friendlySignUpError(error) {
 export function isExistingAccount(data) {
   return Array.isArray(data?.user?.identities) && data.user.identities.length === 0;
 }
+
+// Sign-in failures: Supabase doesn't say whether the email exists (on purpose),
+// so a wrong password and a new email look the same.
+export function signInFailure(error) {
+  const text = String(error?.message || "");
+  if (/invalid login credentials/i.test(text)) {
+    return {
+      message: "Wrong password, or there’s no HOKADA account with this email yet.",
+      maybeNew: true,
+    };
+  }
+  if (/email not confirmed/i.test(text)) {
+    return { message: "Please confirm your email first.", unconfirmed: true };
+  }
+  if (/captcha/i.test(text)) {
+    return { message: "The security check expired. Please tick it again and retry." };
+  }
+  return { message: text || "Could not sign in. Please try again." };
+}
