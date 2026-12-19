@@ -4,6 +4,9 @@ import { riderSupabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
 import { compressPhoto } from "../../lib/compressPhoto";
 import { ID_TYPES } from "../../../shared/riderKyc.js";
+import CameraCapture from "./CameraCapture";
+
+const IN_PAGE_CAMERA = typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
 
 const BUCKET = "rider-documents";
 
@@ -46,6 +49,7 @@ const IN_APP_BROWSER =
   /FBAN|FBAV|Instagram|Line\/|GSA\/|YahooMobile|YMobile|Snapchat|Twitter|; wv\)/i.test(navigator.userAgent || "");
 
 function PhotoPicker({ item, file, uploaded, onPick, showTip }) {
+  const [cameraOpen, setCameraOpen] = useState(false);
   const preview = file ? URL.createObjectURL(file) : null;
   useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
   const pick = (event) => {
@@ -62,19 +66,36 @@ function PhotoPicker({ item, file, uploaded, onPick, showTip }) {
         </span>
       </div>
       <div className="kyc-photo-actions">
-        <label className="kyc-photo-button primary">
-          <Camera size={16} /> Take photo
-          <input type="file" accept="image/*" capture={item.capture} hidden onChange={pick} />
-        </label>
+        {IN_PAGE_CAMERA ? (
+          <button type="button" className="kyc-photo-button primary" onClick={() => setCameraOpen(true)}>
+            <Camera size={16} /> Take photo
+          </button>
+        ) : (
+          <label className="kyc-photo-button primary">
+            <Camera size={16} /> Take photo
+            <input type="file" accept="image/*" capture={item.capture} hidden onChange={pick} />
+          </label>
+        )}
         <label className="kyc-photo-button">
           <ImageUp size={16} /> Choose from gallery
           <input type="file" accept="image/*" hidden onChange={pick} />
         </label>
       </div>
+      {cameraOpen && (
+        <CameraCapture
+          facing={item.capture}
+          title={item.label}
+          onClose={() => setCameraOpen(false)}
+          onCapture={(photo) => {
+            onPick(item.kind, photo);
+            setCameraOpen(false);
+          }}
+        />
+      )}
       {showTip && (
         <p className="kyc-photo-tip">
-          Camera blank? Tap <strong>Choose from gallery</strong>, or open this page in Chrome or Safari and allow the
-          camera.
+          Camera not working? Take the photo with your phone’s camera app, then tap{" "}
+          <strong>Choose from gallery</strong>.
         </p>
       )}
     </div>

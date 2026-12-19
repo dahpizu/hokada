@@ -10845,7 +10845,7 @@ body:has(.customer-tabs) .app-footer {
   gap: 8px;
 }
 
-.kyc-card label.kyc-photo-button {
+.kyc-card .kyc-photo-button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -10856,13 +10856,14 @@ body:has(.customer-tabs) .app-footer {
   border-radius: 11px;
   background: #fff;
   color: #1d3564;
+  font: inherit;
   font-size: 13px;
   font-weight: 800;
   text-align: center;
   cursor: pointer;
 }
 
-.kyc-card label.kyc-photo-button.primary {
+.kyc-card .kyc-photo-button.primary {
   border-color: #1d3564;
   background: #1d3564;
   color: #fff;
@@ -12210,4 +12211,101 @@ body:has(.customer-tabs) .app-footer {
 
 .new-here-email {
   word-break: break-all;
+}
+
+/* In-page camera for rider photos */
+.camera-capture {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  background: #000;
+  color: #fff;
+}
+
+.camera-capture-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 12px;
+  font-size: 16px;
+}
+
+.camera-capture-top button,
+.camera-capture-switch {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  cursor: pointer;
+}
+
+.camera-capture-view {
+  position: relative;
+  overflow: hidden;
+}
+
+.camera-capture-view video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.camera-capture-view video.mirrored {
+  transform: scaleX(-1);
+}
+
+.camera-capture-status {
+  position: absolute;
+  inset: auto 20px 50%;
+  margin: 0;
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.6);
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.45;
+  transform: translateY(50%);
+}
+
+.camera-capture-status.error {
+  background: rgba(180, 35, 24, 0.92);
+}
+
+.camera-capture-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: 18px 16px calc(env(safe-area-inset-bottom, 0px) + 22px);
+}
+
+.camera-capture-shutter {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border: 5px solid rgba(255, 255, 255, 0.5);
+  border-radius: 999px;
+  background: #fff;
+  background-clip: padding-box;
+  color: #1d3564;
+  cursor: pointer;
+}
+
+.camera-capture-shutter:disabled {
+  opacity: 0.4;
+}
+
+.camera-capture-spacer {
+  width: 46px;
+}
+
+.camera-capture-top strong {
+  color: #fff;
+  font-size: 16px;
 }
