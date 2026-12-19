@@ -11876,3 +11876,27 @@ body:has(.customer-tabs) .app-footer {
   opacity: 0.55;
   cursor: default;
 }
+
+/* iPhone "Add to Home Screen" steps with Safari's real icons */
+.ios-install-steps {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 2px;
+  padding-left: 18px;
+}
+
+.ios-share-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 1px solid #fdba74;
+  border-radius: 8px;
+  background: #fff;
+  color: #1a2f58;
+  white-space: nowrap;
+}
+
+.ios-share-chip svg {
+  color: #007aff; /* Safari's blue */
+}

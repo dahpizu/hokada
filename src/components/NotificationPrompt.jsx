@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, BellRing, X } from "lucide-react";
+import { Bell, BellRing, Share, SquarePlus, X } from "lucide-react";
 import { enablePush, pushAvailable, pushState } from "../lib/push";
 
 const COPY = {
@@ -74,10 +74,26 @@ export default function NotificationPrompt({ app, apiRequest, className = "" }) 
       <div className="notify-text">
         <strong>Turn on notifications</strong>
         {state === "install-first" ? (
-          <span>
-            On iPhone, first add HOKADA to your Home Screen: tap <b>Share</b> then <b>Add to Home Screen</b>.
-            Open it from there and turn notifications on.
-          </span>
+          <div>
+            On iPhone, first add HOKADA to your Home Screen:
+            <ol className="ios-install-steps">
+              <li>
+                Tap{" "}
+                <b className="ios-share-chip">
+                  <Share size={15} aria-hidden="true" /> Share
+                </b>{" "}
+                in Safari (the square with an arrow, at the bottom of the screen; top right on iPad).
+              </li>
+              <li>
+                Scroll down and tap{" "}
+                <b className="ios-share-chip">
+                  <SquarePlus size={15} aria-hidden="true" /> Add to Home Screen
+                </b>
+                .
+              </li>
+              <li>Open HOKADA from your Home Screen and turn notifications on.</li>
+            </ol>
+          </div>
         ) : state === "denied" ? (
           <span>Notifications are blocked. Allow them for this site in your phone’s settings, then reload.</span>
         ) : (

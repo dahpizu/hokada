@@ -2,6 +2,8 @@ import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import "./App.css";
+// Catch Android's install offer before the app code loads.
+import "./lib/install";
 import PullToRefresh from "./components/PullToRefresh";
 import AppFooter from "./components/AppFooter";
 

@@ -24,6 +24,7 @@ import { rememberAccount } from "./lib/recentAccounts";
 import DeleteAccount from "./components/DeleteAccount";
 import CompleteProfile from "./components/CompleteProfile";
 import NotificationPrompt from "./components/NotificationPrompt";
+import InstallPrompt from "./components/InstallPrompt";
 import { scrollToTop } from "./lib/scrollToTop";
 import OrdersPage from "./components/Orders/OrdersPage";
 import { describeOrder } from "./components/Orders/orderStatus";
@@ -1579,6 +1580,7 @@ function HomePage({ onShop, onBook, onWallet }) {
       <DeliverTo />
       <AnnouncementBanner audience="customers" apiRequest={paymentApiRequest} />
       <HokadaChangeBadge onOpen={onWallet} />
+      <InstallPrompt app="customer" />
       <NotificationPrompt app="customer" apiRequest={paymentApiRequest} />
       <button className="home-choice-card home-choice-dispatch" onClick={onBook}>
         <span className="home-choice-icon">

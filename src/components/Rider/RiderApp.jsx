@@ -15,6 +15,7 @@ import TripPanel from "./TripPanel";
 import { MAX_TRIP_JOBS } from "../../../shared/trips.js";
 import { scrollToTop } from "../../lib/scrollToTop";
 import NotificationPrompt from "../NotificationPrompt";
+import InstallPrompt from "../InstallPrompt";
 import AnnouncementBanner from "../AnnouncementBanner";
 import { describeSchedule } from "../../../shared/deliverySlots.js";
 import {
@@ -706,6 +707,7 @@ export default function RiderApp() {
           </button>
         )}
 
+        <InstallPrompt app="rider" />
         <NotificationPrompt app="rider" apiRequest={riderApiRequest} />
         <AnnouncementBanner audience="riders" apiRequest={riderApiRequest} />
 
