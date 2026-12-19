@@ -973,7 +973,7 @@ const RIDER_GROUPS = [
 const KYC_LABELS = {
   incomplete: "ID not sent",
   submitted: "ID to check",
-  verified: "ID verified",
+  verified: "Full check ✓",
   rejected: "ID sent back",
 };
 
@@ -1016,7 +1016,13 @@ function KycReview({ rider, onDone }) {
     if (decision === "rejected") {
       note = window.prompt("What should the rider fix? (They will see this.)", "Your ID photo is not clear. Please retake it.");
       if (!note?.trim()) return;
-    } else if (!window.confirm(`Verify ${kyc.legalName} and approve them as a rider?`)) {
+    } else if (
+      !window.confirm(
+        kyc.full
+          ? `Verify ${kyc.legalName} (full check) and approve them as a rider?`
+          : `Verify ${kyc.legalName}'s basic check and approve them for deliveries?\n\nThey won't get shopping jobs until they add: ${kyc.missingFull.join(", ")}.`
+      )
+    ) {
       return;
     }
     setSaving(true);
@@ -1050,8 +1056,13 @@ function KycReview({ rider, onDone }) {
           ) : null
         )}
       </div>
+      <p className={`admin-kyc-level ${kyc.full ? "full" : "basic"}`}>
+        {kyc.full ? "Full check: NIN and ID sent" : `Basic check. Not sent yet: ${kyc.missingFull.join(", ")}`}
+      </p>
       <p className="admin-kyc-tip">
-        Check: the selfie matches the ID photo, the name matches, the NIN is on the ID. Then call the guarantor.
+        {kyc.full
+          ? "Check: the selfie matches the ID photo, the name matches, the NIN is on the ID. Then call the guarantor."
+          : "Check: the selfie is clear, the vehicle and plate match. Then call the guarantor."}
       </p>
       <dl className="admin-facts">
         <KycRow label="Legal name">{kyc.legalName}</KycRow>
@@ -1084,7 +1095,7 @@ function KycReview({ rider, onDone }) {
       <div className="admin-actions">
         {kyc.status !== "verified" && (
           <button type="button" className="primary-button" disabled={saving} onClick={() => decide("verified")}>
-            Verify &amp; approve
+            {kyc.full ? "Verify & approve" : "Approve basic check"}
           </button>
         )}
         <button type="button" className="secondary-button danger" disabled={saving} onClick={() => decide("rejected")}>
@@ -1095,24 +1106,51 @@ function KycReview({ rider, onDone }) {
   );
 }
 
-function VerificationSwitch({ value, onChange }) {
+const CHECK_LEVEL_QUESTIONS = {
+  off: "Turn OFF rider checks?\n\nYou can approve riders without checking them, and any approved rider can take shopping jobs.",
+  basic:
+    "Turn ON the basic rider check?\n\nNew riders must send their name, phone, address, selfie, vehicle photo and a guarantor before you approve them. NIN and ID can come later, but only riders with a verified NIN and ID get shopping jobs.",
+  full:
+    "Require the FULL check for every rider?\n\nRiders must add their NIN, ID photo, date of birth, guarantor details and an emergency contact. Approved riders without them stop getting jobs until you verify them.",
+};
+
+function AdminSwitch({ on, label, title, text, disabled, onToggle, children }) {
+  return (
+    <div className={`admin-switch-card ${on ? "on" : "off"}`}>
+      <div>
+        <strong>{title}</strong>
+        <span>{text}</span>
+        {children}
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label={label}
+        className="admin-switch"
+        disabled={disabled}
+        onClick={onToggle}
+      >
+        <span />
+      </button>
+    </div>
+  );
+}
+
+function VerificationSwitch({ level, onChange }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  async function toggle() {
-    const next = !value;
-    const question = next
-      ? "Turn ON rider ID checks?\n\nNew riders must send their NIN, selfie, ID and guarantor before you can approve them, and only verified riders get shopping jobs."
-      : "Turn OFF rider ID checks?\n\nYou can approve riders without an ID check, and any approved rider can take shopping jobs.";
-    if (!window.confirm(question)) return;
+  async function save(next) {
+    if (!window.confirm(CHECK_LEVEL_QUESTIONS[next])) return;
     setSaving(true);
     setError("");
     try {
       const result = await customerApiRequest("/api/admin/settings", {
         method: "POST",
-        body: JSON.stringify({ riderVerificationRequired: next }),
+        body: JSON.stringify({ riderCheckLevel: next }),
       });
-      onChange(result.riderVerificationRequired);
+      onChange(result.riderCheckLevel);
     } catch (saveError) {
       setError(saveError.message);
     } finally {
@@ -1120,29 +1158,38 @@ function VerificationSwitch({ value, onChange }) {
     }
   }
 
+  const on = level === "basic" || level === "full";
   return (
-    <div className={`admin-switch-card ${value ? "on" : "off"}`}>
-      <div>
-        <strong>Rider ID check {value ? "is ON" : "is OFF"}</strong>
-        <span>
-          {value
-            ? "Riders must be ID-verified before approval. Only verified riders get shopping jobs."
-            : "Testing mode: you can approve riders without checking their ID."}
-        </span>
-        <Notice error={error} />
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={value}
-        aria-label="Rider ID check"
-        className="admin-switch"
-        disabled={saving || value == null}
-        onClick={toggle}
+    <>
+      <AdminSwitch
+        on={on}
+        label="Rider check"
+        title={`Rider check ${on ? "is ON" : "is OFF"}`}
+        text={
+          on
+            ? "Riders need a checked selfie, vehicle and guarantor before approval. Only riders with a verified NIN and ID get shopping jobs."
+            : "Testing mode: you can approve riders without checking them."
+        }
+        disabled={saving || level == null}
+        onToggle={() => save(on ? "off" : "basic")}
       >
-        <span />
-      </button>
-    </div>
+        <Notice error={error} />
+      </AdminSwitch>
+      {on && (
+        <AdminSwitch
+          on={level === "full"}
+          label="Require full check"
+          title={`Full check (NIN and ID) ${level === "full" ? "required for everyone" : "is optional"}`}
+          text={
+            level === "full"
+              ? "Every rider needs a verified NIN, ID, date of birth, guarantor details and emergency contact to get any job."
+              : "Turn on when you have about 10 riders: every rider will then need their NIN and ID to get jobs."
+          }
+          disabled={saving}
+          onToggle={() => save(level === "full" ? "basic" : "full")}
+        />
+      )}
+    </>
   );
 }
 
@@ -1151,12 +1198,12 @@ function Riders() {
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState("");
   const [reviewing, setReviewing] = useState(null);
-  const [verificationRequired, setVerificationRequired] = useState(null);
+  const [checkLevel, setCheckLevel] = useState(null);
 
   useEffect(() => {
     customerApiRequest("/api/admin/settings")
-      .then((result) => setVerificationRequired(result.riderVerificationRequired))
-      .catch(() => setVerificationRequired(false));
+      .then((result) => setCheckLevel(result.riderCheckLevel || (result.riderVerificationRequired ? "basic" : "off")))
+      .catch(() => setCheckLevel("off"));
   }, []);
 
   async function setApproval(rider, status) {
@@ -1185,7 +1232,7 @@ function Riders() {
   return (
     <section>
       <SectionHeader title="Riders" loading={loading} onReload={reload} />
-      <VerificationSwitch value={verificationRequired} onChange={setVerificationRequired} />
+      <VerificationSwitch level={checkLevel} onChange={setCheckLevel} />
       <Notice error={error || actionError} />
       {!loading && riders.length === 0 && <p className="admin-empty">No riders have signed up yet.</p>}
 
@@ -1212,7 +1259,9 @@ function Riders() {
                       </span>
                     </div>
                     <span className={`kyc-status ${rider.kyc_status}`}>
-                      {KYC_LABELS[rider.kyc_status] || rider.kyc_status}
+                      {rider.kyc_status === "verified" && !rider.identity_verified
+                        ? "Basic check ✓"
+                        : KYC_LABELS[rider.kyc_status] || rider.kyc_status}
                     </span>
                     <dl className="admin-facts">
                       <div>
@@ -1284,10 +1333,10 @@ function Riders() {
                           className={rider.kyc_status === "submitted" ? "primary-button" : "secondary-button"}
                           onClick={() => setReviewing(reviewing === rider.id ? null : rider.id)}
                         >
-                          {reviewing === rider.id ? "Hide ID" : rider.kyc_status === "submitted" ? "Check ID" : "View ID"}
+                          {reviewing === rider.id ? "Hide details" : rider.kyc_status === "submitted" ? "Check details" : "View details"}
                         </button>
                       )}
-                      {rider.approval_status !== "approved" && (rider.kyc_status === "verified" || verificationRequired === false) && (
+                      {rider.approval_status !== "approved" && (rider.kyc_status === "verified" || checkLevel === "off") && (
                         <button
                           type="button"
                           className="primary-button"

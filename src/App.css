@@ -10758,6 +10758,38 @@ body:has(.customer-tabs) .app-footer {
   gap: 10px;
 }
 
+.kyc-choice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #f3f1ee;
+}
+
+.kyc-choice button {
+  min-height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  color: #6b665f;
+  cursor: pointer;
+}
+
+.kyc-choice button.active {
+  background: #fff;
+  color: #141210;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.kyc-subhead {
+  margin: 6px 0 0;
+  font-size: 14px;
+}
+
 .kyc-card label.kyc-photo {
   display: flex;
   align-items: center;

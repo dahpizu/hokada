@@ -698,7 +698,9 @@ export default function RiderApp() {
           <>
         {riderProfile?.verification_required && riderProfile.approval_status === "approved" && !riderProfile.identity_verified && (
           <button type="button" className="rider-profile-alert kyc-banner" onClick={() => setShowVerification(true)}>
-            Verify your identity to get shopping jobs →
+            {riderProfile.full_check_required
+              ? "HOKADA now needs your NIN and ID. Add them to keep getting jobs →"
+              : "Add your NIN and ID to get shopping jobs too →"}
           </button>
         )}
         {riderProfile && !riderProfile.phone && (

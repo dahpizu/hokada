@@ -10,7 +10,15 @@ import { isChatAvailableStatus } from "../shared/deliveryState.js";
 import { computeRiderBalance } from "../shared/riderMoney.js";
 import { CUSTOMER_CHOICES, itemsLeftToCheck, lineLabel, markLine, nothingFound } from "../shared/errandItems.js";
 import { canRateDelivery, parseRating } from "../shared/ratings.js";
-import { ID_TYPES, KYC_DOCUMENTS, maskNin, normalizeNigerianPhone, parseKyc } from "../shared/riderKyc.js";
+import {
+  ID_TYPES,
+  KYC_DOCUMENTS,
+  isFullKyc,
+  maskNin,
+  missingFullCheck,
+  normalizeNigerianPhone,
+  parseKyc,
+} from "../shared/riderKyc.js";
 import {
   canBookAhead,
   describeSchedule,
@@ -992,8 +1000,14 @@ function deliveryDistanceKm(delivery) {
 /*
  * Admin switches (app_settings). Cached briefly; if the table can't be read
  * the last known value is kept, and the ID check defaults to off.
+ *
+ * rider_verification_required holds the rider check level:
+ *   false  → off (testing): approve riders without a check
+ *   true   → basic check before approval; shopping jobs need the full check
+ *   "full" → everyone needs the full check (NIN, ID…) to get any job
  */
-const settings = { riderVerificationRequired: false, loadedAt: 0 };
+const settings = { riderVerificationRequired: false, riderFullCheckRequired: false, loadedAt: 0 };
+const RIDER_CHECK_LEVELS = { off: false, basic: true, full: "full" };
 const SETTINGS_TTL_MS = 15_000;
 
 async function refreshSettings(force = false) {
@@ -1002,7 +1016,9 @@ async function refreshSettings(force = false) {
     const { data, error } = await supabase.from("app_settings").select("key, value");
     if (error) throw error;
     const byKey = new Map((data || []).map((row) => [row.key, row.value]));
-    settings.riderVerificationRequired = byKey.get("rider_verification_required") === true;
+    const level = byKey.get("rider_verification_required");
+    settings.riderVerificationRequired = level === true || level === "full";
+    settings.riderFullCheckRequired = level === "full";
     settings.loadedAt = Date.now();
   } catch (error) {
     console.error("Could not load app settings:", error.message);
@@ -1010,18 +1026,17 @@ async function refreshSettings(force = false) {
   return settings;
 }
 
+// identity_verified = HOKADA verified the rider's full check (NIN, ID photo…).
 function needsVerifiedIdentity(riderProfile, delivery) {
-  return (
-    settings.riderVerificationRequired &&
-    delivery.delivery_kind === "errand" &&
-    !riderProfile.identity_verified
-  );
+  if (!settings.riderVerificationRequired || riderProfile.identity_verified) return false;
+  return settings.riderFullCheckRequired || delivery.delivery_kind === "errand";
 }
 
 function riderCanTake(riderProfile, delivery) {
   // Scheduled jobs wait until shortly before their window.
   if (!isReleasedToRiders(delivery)) return false;
-  // With the ID check on, shopping (holding the customer's money) is for verified riders only.
+  // With the check on, shopping (holding the customer's money) needs the full check;
+  // once the full check is required for everyone, every job does.
   if (needsVerifiedIdentity(riderProfile, delivery)) return false;
   return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
 }
@@ -1520,8 +1535,14 @@ app.post("/api/rider/profile/details", requireRider, async (req, res) => {
 });
 
 app.get("/api/rider/profile", requireRider, async (req, res) => {
-  const { riderVerificationRequired } = await refreshSettings();
-  res.json({ profile: { ...req.riderProfile, verification_required: riderVerificationRequired } });
+  const { riderVerificationRequired, riderFullCheckRequired } = await refreshSettings();
+  res.json({
+    profile: {
+      ...req.riderProfile,
+      verification_required: riderVerificationRequired,
+      full_check_required: riderFullCheckRequired,
+    },
+  });
 });
 
 app.get("/api/rider/history", requireRider, async (req, res) => {
@@ -1898,7 +1919,11 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
     if (tripBlock) return res.status(409).json({ error: tripBlock });
     await refreshSettings();
     if (needsVerifiedIdentity(req.riderProfile, offered)) {
-      return res.status(403).json({ error: "Shopping jobs are only for riders with a verified identity." });
+      return res.status(403).json({
+        error: settings.riderFullCheckRequired
+          ? "Add your NIN and ID in Verify to keep getting jobs."
+          : "Shopping jobs are for riders who've added their NIN and ID. Add them in Verify.",
+      });
     }
     if (!isReleasedToRiders(offered)) {
       return res.status(409).json({ error: "This is a scheduled delivery. It opens 30 minutes before its time window." });
@@ -4205,17 +4230,17 @@ app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
     return res.status(400).json({ error: "Choose approve or reject." });
   }
   try {
-    const { riderVerificationRequired } = await refreshSettings(true);
+    const { riderVerificationRequired, riderFullCheckRequired } = await refreshSettings(true);
     if (status === "approved" && riderVerificationRequired) {
-      const { data: kyc, error: kycError } = await supabase
-        .from("rider_kyc")
-        .select("status")
-        .eq("rider_id", req.params.riderId)
-        .maybeSingle();
-      if (kycError) throw kycError;
+      const kyc = await loadKyc(req.params.riderId);
       if (kyc?.status !== "verified") {
         return res.status(409).json({
-          error: "Check and verify this rider's ID, photo and guarantor first (View verification).",
+          error: "Check and verify this rider's details, photo and guarantor first (View verification).",
+        });
+      }
+      if (riderFullCheckRequired && !isFullKyc(kyc)) {
+        return res.status(409).json({
+          error: `The full check is on. This rider still needs to add: ${missingFullCheck(kyc).join(", ")}.`,
         });
       }
     }
@@ -5138,6 +5163,12 @@ const RIDER_DOCUMENTS_BUCKET = "rider-documents";
 const KYC_PATH_PATTERN = /^[0-9a-f-]{36}\/(selfie|id_front|vehicle)-[0-9a-f-]{36}\.(jpg|png|webp)$/i;
 const KYC_EDITABLE = ["incomplete", "rejected", "submitted"];
 
+// Riders can change their details until verified; a basic-verified rider can
+// still add the full-check details (NIN, ID…), which sends them for review again.
+function kycEditable(kyc) {
+  return !kyc || KYC_EDITABLE.includes(kyc.status) || (kyc.status === "verified" && !isFullKyc(kyc));
+}
+
 async function loadKyc(riderId) {
   const { data, error } = await supabase.from("rider_kyc").select("*").eq("rider_id", riderId).maybeSingle();
   if (error) throw error;
@@ -5146,9 +5177,13 @@ async function loadKyc(riderId) {
 
 app.get("/api/rider/kyc", requireRider, async (req, res) => {
   try {
+    await refreshSettings();
     const kyc = await loadKyc(req.rider.id);
     res.json({
       status: kyc?.status || "incomplete",
+      full: isFullKyc(kyc),
+      missingFull: missingFullCheck(kyc),
+      fullCheckRequired: settings.riderFullCheckRequired,
       reviewNote: kyc?.review_note || null,
       submittedAt: kyc?.submitted_at || null,
       details: kyc
@@ -5190,7 +5225,7 @@ app.post("/api/rider/kyc/upload", chatLimiter, requireRider, async (req, res) =>
   }
   try {
     const kyc = await loadKyc(req.rider.id);
-    if (kyc && !KYC_EDITABLE.includes(kyc.status)) {
+    if (!kycEditable(kyc)) {
       return res.status(409).json({ error: "Your identity is already verified. Message support to change it." });
     }
     const path = `${req.rider.id}/${kind}-${crypto.randomUUID()}.${extension}`;
@@ -5204,13 +5239,17 @@ app.post("/api/rider/kyc/upload", chatLimiter, requireRider, async (req, res) =>
 });
 
 app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
-  const parsed = parseKyc(req.body);
+  const { riderFullCheckRequired } = await refreshSettings();
+  const parsed = parseKyc(req.body, {
+    full: riderFullCheckRequired,
+    vehicleType: req.riderProfile?.vehicle_type || null,
+  });
   if (!parsed.ok) return res.status(400).json({ error: parsed.error });
   const details = parsed.value;
 
   try {
     const existing = await loadKyc(req.rider.id);
-    if (existing && !KYC_EDITABLE.includes(existing.status)) {
+    if (!kycEditable(existing)) {
       return res.status(409).json({ error: "Your identity is already verified. Message support to change it." });
     }
 
@@ -5237,8 +5276,12 @@ app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
     }
     const missing = { selfie: "a selfie", id_front: "a photo of your ID", vehicle: "a photo of your vehicle" };
     for (const kind of KYC_DOCUMENTS) {
-      if (!paths[kind]) return res.status(400).json({ error: `Add ${missing[kind]}.` });
+      const required = kind !== "id_front" || riderFullCheckRequired || Boolean(details.nin);
+      if (required && !paths[kind]) return res.status(400).json({ error: `Add ${missing[kind]}.` });
     }
+    // The form doesn't show the saved NIN again; leaving it blank keeps it.
+    const nin = details.nin || existing?.nin || null;
+    const idType = paths.id_front || nin ? details.idType || existing?.id_type || "nin_slip" : null;
 
     const now = new Date().toISOString();
     const { error } = await supabase.from("rider_kyc").upsert({
@@ -5248,8 +5291,8 @@ app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
       date_of_birth: details.dateOfBirth,
       phone: details.phone,
       home_address: details.homeAddress,
-      nin: details.nin,
-      id_type: details.idType,
+      nin,
+      id_type: idType,
       licence_number: details.licenceNumber,
       selfie_path: paths.selfie,
       id_front_path: paths.id_front,
@@ -5280,7 +5323,10 @@ app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
 
     push.toAdmins({
       title: "Rider verification to review 🪪",
-      body: `${details.legalName} sent their ID, selfie and guarantor. Check and approve.`,
+      body:
+        existing?.status === "verified"
+          ? `${details.legalName} added more details (NIN/ID). Check them.`
+          : `${details.legalName} sent their details, selfie and guarantor. Check and approve.`,
       url: ADMIN_RIDERS_URL,
       tag: `kyc-${req.rider.id}`,
     });
@@ -5391,14 +5437,24 @@ app.post("/api/admin/announcements/:id/end", ...admin, async (req, res) => {
   }
 });
 
+function settingsResponse({ riderVerificationRequired, riderFullCheckRequired }) {
+  return {
+    riderVerificationRequired,
+    riderFullCheckRequired,
+    riderCheckLevel: riderFullCheckRequired ? "full" : riderVerificationRequired ? "basic" : "off",
+  };
+}
+
 app.get("/api/admin/settings", ...admin, async (_req, res) => {
-  const { riderVerificationRequired } = await refreshSettings(true);
-  res.json({ riderVerificationRequired });
+  res.json(settingsResponse(await refreshSettings(true)));
 });
 
 app.post("/api/admin/settings", ...admin, async (req, res) => {
-  const value = req.body?.riderVerificationRequired;
-  if (typeof value !== "boolean") return res.status(400).json({ error: "Choose on or off." });
+  const level = req.body?.riderCheckLevel;
+  const value = Object.hasOwn(RIDER_CHECK_LEVELS, level ?? "")
+    ? RIDER_CHECK_LEVELS[level]
+    : req.body?.riderVerificationRequired;
+  if (typeof value !== "boolean" && value !== "full") return res.status(400).json({ error: "Choose a setting." });
   try {
     const { error } = await supabase.from("app_settings").upsert({
       key: "rider_verification_required",
@@ -5407,8 +5463,7 @@ app.post("/api/admin/settings", ...admin, async (req, res) => {
       updated_by: req.customer.id,
     });
     if (error) throw error;
-    const { riderVerificationRequired } = await refreshSettings(true);
-    res.json({ riderVerificationRequired });
+    res.json(settingsResponse(await refreshSettings(true)));
   } catch (error) {
     console.error("Could not save app settings:", error.message);
     res.status(500).json({ error: "Could not save the setting." });
@@ -5432,6 +5487,8 @@ app.get("/api/admin/riders/:riderId/kyc", ...admin, async (req, res) => {
     res.json({
       kyc: {
         status: kyc.status,
+        full: isFullKyc(kyc),
+        missingFull: missingFullCheck(kyc),
         legalName: kyc.legal_name,
         dateOfBirth: kyc.date_of_birth,
         phone: kyc.phone,
@@ -5469,33 +5526,50 @@ app.post("/api/admin/riders/:riderId/kyc", ...admin, async (req, res) => {
   }
 
   try {
+    const { riderFullCheckRequired } = await refreshSettings(true);
+    const current = await loadKyc(req.params.riderId);
+    if (!current || !["submitted", "verified", "rejected"].includes(current.status)) {
+      return res.status(409).json({ error: "This rider hasn't sent their verification yet." });
+    }
+    const full = isFullKyc(current);
+    if (decision === "verified" && riderFullCheckRequired && !full) {
+      return res.status(409).json({
+        error: `The full check is on. This rider still needs to add: ${missingFullCheck(current).join(", ")}. Send it back to ask them.`,
+      });
+    }
+
     const now = new Date().toISOString();
     const { data, error } = await supabase
       .from("rider_kyc")
       .update({ status: decision, review_note: note, reviewed_at: now, reviewed_by: req.customer.id, updated_at: now })
       .eq("rider_id", req.params.riderId)
-      .in("status", ["submitted", "verified", "rejected"])
+      .eq("status", current.status)
       .select("rider_id, status")
       .maybeSingle();
     if (error) throw error;
-    if (!data) return res.status(409).json({ error: "This rider hasn't sent their verification yet." });
+    if (!data) return res.status(409).json({ error: "This verification just changed. Open it again." });
 
-    // With the ID check off, sending back doesn't take away an approval.
-    const { riderVerificationRequired } = await refreshSettings(true);
+    // Verifying approves the rider. identity_verified (shopping jobs, and every job
+    // once the full check is required) only comes with a full check.
+    // Sending back doesn't take away an approval; reject the rider for that.
     const profileUpdate =
       decision === "verified"
-        ? { identity_verified: true, approval_status: "approved", updated_at: now }
-        : riderVerificationRequired
-          ? { identity_verified: false, approval_status: "pending", is_online: false, updated_at: now }
-          : { identity_verified: false, updated_at: now };
+        ? { identity_verified: full, approval_status: "approved", updated_at: now }
+        : { identity_verified: false, updated_at: now };
     const { error: profileError } = await supabase
       .from("rider_profiles")
       .update(profileUpdate)
       .eq("id", req.params.riderId);
     if (profileError) throw profileError;
 
+    const verifiedMessage = full
+      ? { title: "You're verified and approved ✅", body: "Welcome to HOKADA! Go online to start getting jobs." }
+      : {
+          title: "You're approved ✅",
+          body: "Go online to start getting delivery jobs. Add your NIN and ID in the app to get shopping jobs too.",
+        };
     push.toRiders([req.params.riderId], decision === "verified"
-      ? { title: "You're verified and approved ✅", body: "Welcome to HOKADA! Go online to start getting jobs.", url: RIDER_APP_URL, tag: "approval" }
+      ? { ...verifiedMessage, url: RIDER_APP_URL, tag: "approval" }
       : { title: "Please update your verification", body: note, url: RIDER_APP_URL, tag: "approval" });
     res.json({ status: decision });
   } catch (error) {

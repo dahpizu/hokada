@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Camera, CheckCircle2, Clock3, IdCard, ShieldCheck, UserRound, Users } from "lucide-react";
+import { Bike, Camera, CheckCircle2, Clock3, IdCard, ShieldCheck, UserRound, Users } from "lucide-react";
 import { riderSupabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
 import { compressPhoto } from "../../lib/compressPhoto";
@@ -24,11 +24,20 @@ const EMPTY = {
   emergencyPhone: "",
 };
 
-const PHOTOS = [
-  { kind: "selfie", label: "Your photo", hint: "A clear selfie: face the camera, no cap or sunglasses.", capture: "user" },
-  { kind: "id_front", label: "Photo of your ID", hint: "The whole ID, readable, no glare.", capture: "environment" },
-  { kind: "vehicle", label: "Photo of your vehicle", hint: "Show the plate number if it has one.", capture: "environment" },
-];
+const PHOTOS = {
+  selfie: { kind: "selfie", label: "Your photo", hint: "A clear selfie: face the camera, no cap or sunglasses.", capture: "user" },
+  vehicle: { kind: "vehicle", label: "Photo of your vehicle", hint: "Show the plate number if it has one.", capture: "environment" },
+  id_front: { kind: "id_front", label: "Photo of your ID", hint: "The whole ID, readable, no glare.", capture: "environment" },
+};
+
+const FULL_FIELDS = ["dateOfBirth", "idType", "guarantorRelationship", "guarantorAddress", "emergencyName", "emergencyPhone"];
+
+// "I'll add later": send the basic details, and keep whatever was saved before for the rest.
+function basicOnly(form, saved) {
+  const result = { ...form, nin: "" };
+  for (const field of FULL_FIELDS) result[field] = saved?.[field] ?? "";
+  return result;
+}
 
 function PhotoPicker({ item, file, uploaded, onPick }) {
   const preview = file ? URL.createObjectURL(file) : null;
@@ -60,6 +69,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
+  const [addIdNow, setAddIdNow] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -67,6 +77,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
       .then((result) => {
         if (!active) return;
         setStatus(result);
+        if (result.fullCheckRequired || result.status === "verified" || result.details?.ninMasked) setAddIdNow(true);
         if (result.details) {
           const details = Object.fromEntries(
             Object.entries(result.details).filter(([key, value]) => key in EMPTY && value != null)
@@ -84,13 +95,40 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
 
   const update = (field) => (event) => setForm((previous) => ({ ...previous, [field]: event.target.value }));
   const bicycle = vehicleType === "bicycle";
+  const fullRequired = Boolean(status?.fullCheckRequired);
+  const wantId = fullRequired || addIdNow;
+  const photoPicker = (kind) => (
+    <PhotoPicker
+      item={PHOTOS[kind]}
+      file={files[kind]}
+      uploaded={status?.documents?.[kind]}
+      onPick={(picked, file) => setFiles((previous) => ({ ...previous, [picked]: file }))}
+    />
+  );
 
-  if (status?.status === "verified") {
+  if (status?.status === "verified" && status.full) {
     return (
       <section className="kyc-card kyc-state verified">
         <CheckCircle2 size={30} />
         <strong>Your identity is verified</strong>
         <span>You can take shopping jobs as well as deliveries.</span>
+      </section>
+    );
+  }
+
+  if (status?.status === "verified" && !editing) {
+    return (
+      <section className="kyc-card kyc-state verified">
+        <CheckCircle2 size={30} />
+        <strong>Basic check done ✓</strong>
+        <span>
+          {fullRequired
+            ? "HOKADA now needs your NIN and ID from every rider. Add them to keep getting jobs."
+            : "You can take delivery jobs. Add your NIN and ID to get shopping jobs too."}
+        </span>
+        <button type="button" className="rider-primary-button" onClick={() => { setAddIdNow(true); setEditing(true); }}>
+          Add my NIN and ID
+        </button>
       </section>
     );
   }
@@ -121,9 +159,9 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
     setError("");
     try {
       const photos = {};
-      for (const item of PHOTOS) {
+      for (const item of Object.values(PHOTOS)) {
         const file = files[item.kind];
-        if (!file) continue;
+        if (!file || (item.kind === "id_front" && !wantId)) continue;
         const blob = await compressPhoto(file, 1400);
         const { path, token } = await riderApiRequest("/api/rider/kyc/upload", {
           method: "POST",
@@ -138,7 +176,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
 
       await riderApiRequest("/api/rider/kyc", {
         method: "POST",
-        body: JSON.stringify({ ...form, photos }),
+        body: JSON.stringify({ ...(wantId ? form : basicOnly(form, status?.details)), photos }),
       });
       setStatus((previous) => ({ ...previous, status: "submitted", reviewNote: null }));
       setEditing(false);
@@ -159,7 +197,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         <div>
           <strong>Verify your identity</strong>
           <span>
-            HOKADA riders carry customers’ goods and money, so we check every rider. This takes about 5 minutes.
+            HOKADA riders carry customers’ goods and money, so we check every rider. This takes about 3 minutes.
             Only HOKADA sees these details; customers never do.
           </span>
         </div>
@@ -176,12 +214,8 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
           <UserRound size={18} /> About you
         </h2>
         <label>
-          Full legal name (as on your ID)
+          Full name (as on your ID)
           <input value={form.legalName} onChange={update("legalName")} autoComplete="name" required />
-        </label>
-        <label>
-          Date of birth
-          <input type="date" value={form.dateOfBirth} onChange={update("dateOfBirth")} required />
         </label>
         <label>
           Phone number
@@ -191,38 +225,18 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
           Home address
           <input value={form.homeAddress} onChange={update("homeAddress")} placeholder="Street, area, state" required />
         </label>
+        <div className="kyc-photos">{photoPicker("selfie")}</div>
       </section>
 
       <section className="kyc-card">
         <h2>
-          <IdCard size={18} /> ID and photos
+          <Bike size={18} /> Your vehicle
         </h2>
-        <label>
-          NIN (11 digits)
-          <input
-            value={form.nin}
-            onChange={update("nin")}
-            inputMode="numeric"
-            maxLength={13}
-            placeholder={status?.details?.ninMasked || "e.g. 12345678901"}
-            required
-          />
-        </label>
-        <label>
-          ID you’re uploading
-          <select value={form.idType} onChange={update("idType")}>
-            {Object.entries(ID_TYPES).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
         {!bicycle && (
           <>
             <label>
               Plate number
-              <input value={form.plateNumber} onChange={update("plateNumber")} placeholder="e.g. LSR 123 AB" />
+              <input value={form.plateNumber} onChange={update("plateNumber")} placeholder="e.g. LSR 123 AB" required />
             </label>
             <label>
               Rider’s permit / driver’s licence number <span>(if you have one)</span>
@@ -230,17 +244,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
             </label>
           </>
         )}
-        <div className="kyc-photos">
-          {PHOTOS.map((item) => (
-            <PhotoPicker
-              key={item.kind}
-              item={item}
-              file={files[item.kind]}
-              uploaded={status?.documents?.[item.kind]}
-              onPick={(kind, file) => setFiles((previous) => ({ ...previous, [kind]: file }))}
-            />
-          ))}
-        </div>
+        <div className="kyc-photos">{photoPicker("vehicle")}</div>
       </section>
 
       <section className="kyc-card">
@@ -259,26 +263,72 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
           Guarantor’s phone
           <input value={form.guarantorPhone} onChange={update("guarantorPhone")} inputMode="tel" required />
         </label>
-        <label>
-          How you know them
-          <input value={form.guarantorRelationship} onChange={update("guarantorRelationship")} placeholder="e.g. Uncle" required />
-        </label>
-        <label>
-          Guarantor’s address
-          <input value={form.guarantorAddress} onChange={update("guarantorAddress")} required />
-        </label>
       </section>
 
       <section className="kyc-card">
-        <h2>Emergency contact</h2>
-        <label>
-          Name
-          <input value={form.emergencyName} onChange={update("emergencyName")} required />
-        </label>
-        <label>
-          Phone
-          <input value={form.emergencyPhone} onChange={update("emergencyPhone")} inputMode="tel" required />
-        </label>
+        <h2>
+          <IdCard size={18} /> NIN and ID
+        </h2>
+        {!fullRequired && (
+          <>
+            <p className="kyc-hint">You can add these later. You’ll need them to get shopping jobs.</p>
+            <div className="kyc-choice" role="radiogroup" aria-label="NIN and ID">
+              <button type="button" role="radio" aria-checked={addIdNow} className={addIdNow ? "active" : ""} onClick={() => setAddIdNow(true)}>
+                Add now
+              </button>
+              <button type="button" role="radio" aria-checked={!addIdNow} className={!addIdNow ? "active" : ""} onClick={() => setAddIdNow(false)}>
+                I’ll add later
+              </button>
+            </div>
+          </>
+        )}
+        {wantId && (
+          <>
+            <label>
+              NIN (11 digits)
+              <input
+                value={form.nin}
+                onChange={update("nin")}
+                inputMode="numeric"
+                maxLength={13}
+                placeholder={status?.details?.ninMasked || "e.g. 12345678901"}
+                required={!status?.details?.ninMasked}
+              />
+            </label>
+            <label>
+              Date of birth
+              <input type="date" value={form.dateOfBirth || ""} onChange={update("dateOfBirth")} required />
+            </label>
+            <label>
+              ID you’re uploading
+              <select value={form.idType || "nin_slip"} onChange={update("idType")}>
+                {Object.entries(ID_TYPES).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="kyc-photos">{photoPicker("id_front")}</div>
+            <label>
+              How you know your guarantor
+              <input value={form.guarantorRelationship || ""} onChange={update("guarantorRelationship")} placeholder="e.g. Uncle" required />
+            </label>
+            <label>
+              Guarantor’s address
+              <input value={form.guarantorAddress || ""} onChange={update("guarantorAddress")} required />
+            </label>
+            <h3 className="kyc-subhead">Emergency contact</h3>
+            <label>
+              Name
+              <input value={form.emergencyName || ""} onChange={update("emergencyName")} required />
+            </label>
+            <label>
+              Phone
+              <input value={form.emergencyPhone || ""} onChange={update("emergencyPhone")} inputMode="tel" required />
+            </label>
+          </>
+        )}
       </section>
 
       <label className="kyc-consent">

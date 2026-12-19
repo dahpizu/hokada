@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { maskNin, normalizeNigerianPhone, parseKyc } from "../shared/riderKyc.js";
+import { isFullKyc, maskNin, missingFullCheck, normalizeNigerianPhone, parseKyc } from "../shared/riderKyc.js";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");
+const OPTS = { now: NOW };
 const valid = {
   legalName: "Tunde  Bakare",
   dateOfBirth: "1998-04-20",
@@ -20,7 +21,7 @@ const valid = {
 };
 
 test("a complete form is accepted and cleaned", () => {
-  const result = parseKyc(valid, NOW);
+  const result = parseKyc(valid, OPTS);
   assert.equal(result.ok, true);
   assert.equal(result.value.legalName, "Tunde Bakare");
   assert.equal(result.value.phone, "08031234567");
@@ -30,27 +31,76 @@ test("a complete form is accepted and cleaned", () => {
 });
 
 test("riders must be 18 or older", () => {
-  assert.equal(parseKyc({ ...valid, dateOfBirth: "2010-01-01" }, NOW).ok, false);
-  assert.equal(parseKyc({ ...valid, dateOfBirth: "2008-12-15" }, NOW).ok, true);
-  assert.equal(parseKyc({ ...valid, dateOfBirth: "2008-12-16" }, NOW).ok, false);
+  assert.equal(parseKyc({ ...valid, dateOfBirth: "2010-01-01" }, OPTS).ok, false);
+  assert.equal(parseKyc({ ...valid, dateOfBirth: "2008-12-15" }, OPTS).ok, true);
+  assert.equal(parseKyc({ ...valid, dateOfBirth: "2008-12-16" }, OPTS).ok, false);
 });
 
 test("NIN must be 11 digits and the ID type must be known", () => {
-  assert.equal(parseKyc({ ...valid, nin: "12345" }, NOW).ok, false);
-  assert.equal(parseKyc({ ...valid, idType: "school_id" }, NOW).ok, false);
+  assert.equal(parseKyc({ ...valid, nin: "12345" }, OPTS).ok, false);
+  assert.equal(parseKyc({ ...valid, idType: "school_id" }, OPTS).ok, false);
 });
 
 test("a guarantor is required and can't share the rider's phone", () => {
-  assert.equal(parseKyc({ ...valid, guarantorName: "" }, NOW).ok, false);
-  assert.equal(parseKyc({ ...valid, guarantorPhone: "08031234567" }, NOW).ok, false);
+  assert.equal(parseKyc({ ...valid, guarantorName: "" }, OPTS).ok, false);
+  assert.equal(parseKyc({ ...valid, guarantorPhone: "08031234567" }, OPTS).ok, false);
 });
 
 test("full name needs at least two names", () => {
-  assert.equal(parseKyc({ ...valid, legalName: "Tunde" }, NOW).ok, false);
+  assert.equal(parseKyc({ ...valid, legalName: "Tunde" }, OPTS).ok, false);
 });
 
 test("phone numbers and NIN masking", () => {
   assert.equal(normalizeNigerianPhone("0906 318 2559"), "09063182559");
   assert.equal(normalizeNigerianPhone("12345"), null);
   assert.equal(maskNin("12345678901"), "•••••••8901");
+});
+
+const basic = {
+  legalName: "Tunde Bakare",
+  phone: "08031234567",
+  homeAddress: "12 Allen Avenue, Ikeja, Lagos",
+  guarantorName: "Bola Bakare",
+  guarantorPhone: "08099998888",
+  plateNumber: "LSR 123 AB",
+};
+const BASIC = { full: false, vehicleType: "motorcycle", now: NOW };
+
+test("basic check: NIN, ID, date of birth and emergency contact can come later", () => {
+  const result = parseKyc(basic, BASIC);
+  assert.equal(result.ok, true);
+  assert.equal(result.value.nin, null);
+  assert.equal(result.value.dateOfBirth, null);
+  assert.equal(result.value.idType, null);
+  assert.equal(parseKyc(basic, { ...BASIC, full: true }).ok, false);
+});
+
+test("basic check still validates optional fields that are filled in", () => {
+  assert.equal(parseKyc({ ...basic, nin: "123" }, BASIC).ok, false);
+  assert.equal(parseKyc({ ...basic, dateOfBirth: "2012-01-01" }, BASIC).ok, false);
+  assert.equal(parseKyc({ ...basic, emergencyName: "Kemi Bakare" }, BASIC).ok, false);
+  assert.equal(parseKyc({ ...basic, nin: "12345678901", idType: "nin_slip" }, BASIC).ok, true);
+});
+
+test("motorised vehicles need a plate number; bicycles don't", () => {
+  assert.equal(parseKyc({ ...basic, plateNumber: "" }, BASIC).ok, false);
+  assert.equal(parseKyc({ ...basic, plateNumber: "" }, { ...BASIC, vehicleType: "scooter" }).ok, false);
+  assert.equal(parseKyc({ ...basic, plateNumber: "" }, { ...BASIC, vehicleType: "bicycle" }).ok, true);
+});
+
+test("a saved check is full only with NIN, ID photo, birth date, guarantor details and emergency contact", () => {
+  const row = {
+    nin: "12345678901",
+    id_type: "nin_slip",
+    id_front_path: "x/id_front-y.jpg",
+    date_of_birth: "1998-04-20",
+    guarantor_relationship: "Mother",
+    guarantor_address: "4 Opebi Road, Ikeja",
+    emergency_name: "Kemi",
+    emergency_phone: "07011112222",
+  };
+  assert.equal(isFullKyc(row), true);
+  assert.equal(isFullKyc({ ...row, id_front_path: null }), false);
+  assert.deepEqual(missingFullCheck({ ...row, nin: null, id_front_path: null }), ["NIN", "ID photo"]);
+  assert.equal(isFullKyc(null), false);
 });
