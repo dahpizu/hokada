@@ -126,7 +126,9 @@ export default function RiderAuth({ onLogin }) {
         if (isExistingAccount(data)) {
           setMode("login");
           setPassword("");
-          setError("This email already has a HOKADA account. Sign in instead, or use “Forgot password?”.");
+          setError(
+            "You already have a HOKADA account with this email (maybe as a customer). Sign in below with the same password to become a rider. Forgot it? Tap “Forgot password?”."
+          );
         } else if (data.session) {
           await ensureRiderProfile(data.user, name.trim(), vehicleType);
           onLogin(data.user);
