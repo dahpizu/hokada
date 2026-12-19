@@ -5,6 +5,8 @@ import {
   Megaphone,
   Bike,
   ClipboardList,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   Phone,
   Plus,
@@ -67,6 +69,7 @@ function AdminSignIn() {
   const [captchaToken, setCaptchaToken] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -105,13 +108,22 @@ function AdminSignIn() {
       </label>
       <label>
         Password
-        <input
-          type="password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          autoComplete="current-password"
-          required
-        />
+        <span className="admin-password">
+          <input
+            type={showPassword ? "text" : "password"}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete="current-password"
+            required
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword((value) => !value)}
+            aria-label={showPassword ? "Hide password" : "Show password"}
+          >
+            {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+          </button>
+        </span>
       </label>
       {siteKey && (
         <Turnstile

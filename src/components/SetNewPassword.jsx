@@ -92,6 +92,14 @@ export default function SetNewPassword({ client, isRider = false, onDone }) {
                   onChange={(event) => setConfirm(event.target.value)}
                   autoComplete="new-password"
                 />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() => setShow((value) => !value)}
+                  aria-label={show ? "Hide password" : "Show password"}
+                >
+                  <Toggle size={18} />
+                </button>
               </div>
             </div>
 

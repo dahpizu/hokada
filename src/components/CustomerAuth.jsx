@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
-import { ArrowRight, Bike, Lock, Mail, Phone, User } from "lucide-react";
+import { ArrowRight, Bike, Eye, EyeOff, Lock, Mail, Phone, User } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import SocialSignIn from "./SocialSignIn";
 import { isStrongPassword, PASSWORD_RULE } from "../lib/passwordRules";
@@ -39,6 +39,7 @@ export default function CustomerAuth({ onAuthenticated }) {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const passwordRef = useRef(null);
 
   const [loading, setLoading] = useState(false);
@@ -363,7 +364,7 @@ export default function CustomerAuth({ onAuthenticated }) {
 
                 <input
                   ref={passwordRef}
-                  type="password"
+                  type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   placeholder={mode === "signup" ? "At least 12 characters" : "Enter your password"}
@@ -372,6 +373,14 @@ export default function CustomerAuth({ onAuthenticated }) {
                     mode === "login" ? "current-password" : "new-password"
                   }
                 />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() => setShowPassword((value) => !value)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
               </div>
             </div>
 
