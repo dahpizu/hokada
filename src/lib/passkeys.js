@@ -51,6 +51,30 @@ export function savePasskeyChoice(app, choice) {
   }
 }
 
+// Emails that have Face ID on this device, so "Continue as …" can use it.
+const EMAILS_KEY = "hokada.passkey-emails";
+function faceIdEmails() {
+  try {
+    const list = JSON.parse(window.localStorage.getItem(EMAILS_KEY) || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+export function hasFaceId(email) {
+  return passkeysSupported() && faceIdEmails().includes(String(email || "").toLowerCase());
+}
+function rememberFaceId(email, on = true) {
+  const key = String(email || "").toLowerCase();
+  if (!key) return;
+  try {
+    const rest = faceIdEmails().filter((item) => item !== key);
+    window.localStorage.setItem(EMAILS_KEY, JSON.stringify(on ? [key, ...rest].slice(0, 10) : rest));
+  } catch {
+    // Private mode: they'll type the password instead.
+  }
+}
+
 function friendlyError(error, fallback) {
   const name = error?.name || "";
   if (name === "NotAllowedError" || name === "AbortError") return "Cancelled.";
@@ -86,6 +110,7 @@ export async function turnOnPasskey(client, app) {
   }
   await post("/api/passkeys/register/verify", { challengeId, response, app, deviceName: deviceName() }, token);
   savePasskeyChoice(app, "on");
+  rememberFaceId(data.session.user?.email);
 }
 
 // Signed out: sign in with a passkey on this device.
@@ -98,9 +123,10 @@ export async function signInWithPasskey(client, app) {
     throw new Error(friendlyError(error, "Face ID sign-in didn't go through."));
   }
   const { tokenHash } = await post("/api/passkeys/login/verify", { challengeId, response });
-  const { error } = await client.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
+  const { data, error } = await client.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
   if (error) throw new Error("Could not finish signing in. Try again.");
   savePasskeyChoice(app, "on");
+  rememberFaceId(data?.user?.email || data?.session?.user?.email);
 }
 
 export async function listPasskeys(client) {
@@ -113,8 +139,9 @@ export async function listPasskeys(client) {
   return result.passkeys || [];
 }
 
-export async function removePasskey(client, id) {
+export async function removePasskey(client, id, { lastOne = false } = {}) {
   const { data } = await client.auth.getSession();
+  if (lastOne) rememberFaceId(data.session?.user?.email, false);
   const response = await fetch(`${API_URL}/api/passkeys/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${data.session?.access_token}` },

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Mail, X } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { forgetAccount, getRecentAccounts } from "../lib/recentAccounts";
+import { biometricName, hasFaceId, signInWithPasskey } from "../lib/passkeys";
 
 const PROVIDER_LABELS = { google: "Google", apple: "Apple", email: "Email" };
 
@@ -105,12 +106,23 @@ export default function SocialSignIn({ mode, onUseEmail, onError }) {
     }
   }
 
-  function continueAs(account) {
+  async function continueAs(account) {
     if (account.provider === "google" || account.provider === "apple") {
       signInWith(account.provider, account.email);
-    } else {
-      onUseEmail(account.email);
+      return;
     }
+    // Face ID is on for this account here: use it instead of the password.
+    if (hasFaceId(account.email)) {
+      setBusy(account.email);
+      try {
+        await signInWithPasskey(supabase, "customer");
+        return; // Signed in; the app moves on by itself.
+      } catch (error) {
+        setBusy("");
+        if (error.message !== "Cancelled.") onError(`${error.message} You can use your password instead.`);
+      }
+    }
+    onUseEmail(account.email);
   }
 
   function remove(email) {
@@ -143,7 +155,11 @@ export default function SocialSignIn({ mode, onUseEmail, onError }) {
                   <strong>{account.name || account.email}</strong>
                   <small>
                     {account.name ? `${account.email} · ` : ""}
-                    {PROVIDER_LABELS[account.provider] || "Email"}
+                    {busy === account.email
+                      ? `Opening ${biometricName()}…`
+                      : account.provider === "email" && hasFaceId(account.email)
+                        ? biometricName()
+                        : PROVIDER_LABELS[account.provider] || "Email"}
                   </small>
                 </span>
               </button>

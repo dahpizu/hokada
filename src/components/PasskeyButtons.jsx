@@ -141,7 +141,7 @@ export function PasskeySettings({ client, app }) {
     setError("");
     setMessage("");
     try {
-      await removePasskey(client, key.id);
+      await removePasskey(client, key.id, { lastOne: (keys || []).length <= 1 });
       const left = (keys || []).filter((item) => item.id !== key.id);
       setKeys(left);
       if (left.length === 0) savePasskeyChoice(app, null);
