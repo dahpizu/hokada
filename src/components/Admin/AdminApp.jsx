@@ -6,6 +6,9 @@ import AdminTwoStep from "./AdminTwoStep";
 import {
   Activity as ActivityIcon,
   AlertTriangle,
+  Banknote,
+  LogOut,
+  Receipt,
   Megaphone,
   Bike,
   ClipboardList,
@@ -267,19 +270,17 @@ export default function AdminApp() {
       <header className="admin-header">
         <div className="admin-header-brand">
           <img src={`${import.meta.env.BASE_URL}hokada-admin-icon.svg`} alt="" className="admin-header-icon" />
-          <span className="admin-brand">HOKADA</span>
-          <span className="admin-badge">Admin</span>
+          <span className="admin-brand-text">
+            <span className="admin-brand">HOKADA</span>
+            <span className="admin-badge">Admin</span>
+          </span>
         </div>
         <span className="admin-header-right">
           <span className="admin-email">{session.user.email}</span>
-          {!twoStepOn && (
-            <button type="button" className="admin-signout" onClick={() => setSettingUpTwoStep(true)}>
-              Turn on two-step login
-            </button>
-          )}
           <button
             type="button"
             className="admin-signout"
+            aria-label="Sign out"
             onClick={() => {
               if (window.confirm("Sign out of HOKADA Admin?")) {
                 setIsAdmin(null);
@@ -287,10 +288,24 @@ export default function AdminApp() {
               }
             }}
           >
-            Sign out
+            <LogOut size={16} />
+            <span className="admin-signout-text">Sign out</span>
           </button>
         </span>
       </header>
+
+      {!twoStepOn && (
+        <div className="admin-two-step-banner">
+          <ShieldCheck size={22} />
+          <span>
+            <strong>Protect HOKADA Admin</strong>
+            Turn on two-step login: a 6-digit code from your phone.
+          </span>
+          <button type="button" onClick={() => setSettingUpTwoStep(true)}>
+            Turn on
+          </button>
+        </div>
+      )}
 
       {/* Optional: two-step login is only asked for once it's set up here. */}
       {settingUpTwoStep && (
@@ -590,15 +605,47 @@ function Overview({ onOpen }) {
             </button>
           )}
 
+          <button type="button" className="admin-hero" onClick={() => onOpen("orders")}>
+            <span className="admin-hero-top">
+              <span>Orders today</span>
+              <span className="admin-hero-date">
+                {new Date().toLocaleDateString("en-NG", { weekday: "short", day: "numeric", month: "short" })}
+              </span>
+            </span>
+            <strong className="admin-hero-number">{data.ordersToday}</strong>
+            <span className="admin-hero-bar" aria-hidden="true">
+              <span
+                style={{
+                  width: `${data.ordersToday ? Math.round((data.deliveredToday / data.ordersToday) * 100) : 0}%`,
+                }}
+              />
+            </span>
+            <span className="admin-hero-row">
+              <span>
+                <b>{data.deliveredToday}</b> delivered
+              </span>
+              <span>
+                <b>{data.activeOrders}</b> on the road now
+              </span>
+            </span>
+          </button>
+
           <div className="admin-stats">
-            <Stat label="Orders today" value={data.ordersToday} />
-            <Stat label="Delivered today" value={data.deliveredToday} />
-            <Stat label="Active now" value={data.activeOrders} />
-            <Stat label="Riders online" value={`${data.ridersOnline} / ${data.ridersApproved}`} />
-            <Stat label="Customers" value={data.customers ?? "–"} onClick={() => onOpen("customers")} />
-            <Stat label="Delivery fees today" value={formatNaira(data.feesToday)} wide />
-            <Stat label="Grocery service fees today" value={formatNaira(data.serviceFeesToday || 0)} wide />
-            <Stat label="Grocery money taken today" value={formatNaira(data.groceriesToday)} wide />
+            <Stat
+              icon={Bike}
+              tone="green"
+              label="Riders online"
+              value={`${data.ridersOnline} / ${data.ridersApproved}`}
+              onClick={() => onOpen("riders")}
+            />
+            <Stat icon={Users} tone="blue" label="Customers" value={data.customers ?? "–"} onClick={() => onOpen("customers")} />
+          </div>
+
+          <h2 className="admin-subhead">Money today</h2>
+          <div className="admin-money-list">
+            <Stat icon={Banknote} tone="orange" label="Delivery fees" value={formatNaira(data.feesToday)} wide />
+            <Stat icon={Receipt} tone="purple" label="Grocery service fees" value={formatNaira(data.serviceFeesToday || 0)} wide />
+            <Stat icon={ShoppingBasket} tone="teal" label="Grocery money taken" value={formatNaira(data.groceriesToday)} wide />
           </div>
           <p className="admin-footnote">
             Fees and grocery money count paid orders placed since midnight (Lagos time). Updates every
@@ -755,15 +802,16 @@ function Announcements() {
   );
 }
 
-function Stat({ label, value, wide, onClick }) {
+function Stat({ label, value, wide, onClick, icon, tone }) {
   const Tag = onClick ? "button" : "div";
   return (
     <Tag
       type={onClick ? "button" : undefined}
-      className={`admin-stat ${wide ? "wide" : ""} ${onClick ? "clickable" : ""}`}
+      className={`admin-stat ${wide ? "wide" : ""} ${onClick ? "clickable" : ""} ${tone ? `tone-${tone}` : ""}`}
       onClick={onClick}
     >
-      <span>{label}</span>
+      {icon && <span className="admin-stat-icon">{createElement(icon, { size: 20 })}</span>}
+      <span className="admin-stat-label">{label}</span>
       <strong>{value}</strong>
     </Tag>
   );
