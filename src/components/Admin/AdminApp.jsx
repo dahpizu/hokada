@@ -464,6 +464,7 @@ const ACTIVITY_ICONS = {
   withdrawal_requested: "💸",
   withdrawal_settled: "💸",
   rider_paid: "💰",
+  reminder_sent: "📧",
   account_deleted: "🗑️",
 };
 
@@ -879,7 +880,12 @@ function RemindRiderButton({ rider, onSent }) {
       <button type="button" className="secondary-button" disabled={busy || sent} onClick={remind}>
         {busy ? "Sending…" : sent ? "Reminder sent ✓" : "Send reminder email"}
       </button>
-      {!sent && lastSent && <p className="admin-footnote">Last reminder: {lastSent}</p>}
+      <p className="admin-footnote">
+        {lastSent ? `Reminders sent: ${rider.reminder_count || 1} · last ${lastSent}. ` : ""}
+        {(rider.reminder_count || 0) < 3
+          ? "HOKADA emails them by itself 12 hours after sign-up, then every 24 hours (3 at most)."
+          : "All 3 automatic reminders sent. Try calling or WhatsApp."}
+      </p>
       <Notice error={error} />
     </>
   );
