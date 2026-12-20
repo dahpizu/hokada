@@ -20,6 +20,7 @@ import NotificationPrompt from "../NotificationPrompt";
 import InstallPrompt from "../InstallPrompt";
 import AnnouncementBanner from "../AnnouncementBanner";
 import { describeSchedule } from "../../../shared/deliverySlots.js";
+import { isPet, packageLabel } from "../../../shared/pricing.js";
 import {
   Bike,
   CheckCircle2,
@@ -1362,6 +1363,11 @@ export default function RiderApp() {
                 {Number(availableDelivery.distance_km) > 0 && (
                   <small className="rider-job-distance">
                     {Number(availableDelivery.distance_km).toFixed(1)} km trip · {availableDelivery.package_type}
+                  </small>
+                )}
+                {isPet(availableDelivery.package_type) && (
+                  <small className="rider-job-pet">
+                    🐾 Pet delivery: {packageLabel(availableDelivery.package_type).replace("🐾 ", "")} in a carrier. Ride gently.
                   </small>
                 )}
                 {availableDelivery.km_from_rider !== null && availableDelivery.km_from_rider !== undefined && (

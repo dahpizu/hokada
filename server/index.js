@@ -59,6 +59,9 @@ import {
 import {
   DELIVERY_TYPES,
   PACKAGE_TYPES,
+  PARCEL_PACKAGE_TYPES,
+  isPet,
+  packageLabel,
   estimateRoadRoute,
   MAX_BASKET_LINES,
   MAX_CUSTOM_ITEM_PRICE,
@@ -1116,7 +1119,7 @@ function deliveryDistanceKm(delivery) {
  *   true   → basic check before approval; shopping jobs need the full check
  *   "full" → everyone needs the full check (NIN, ID…) to get any job
  */
-const settings = { riderVerificationRequired: false, riderFullCheckRequired: false, riderLevelOverrides: {}, loadedAt: 0 };
+const settings = { riderVerificationRequired: false, riderFullCheckRequired: false, riderLevelOverrides: {}, petRiders: {}, loadedAt: 0 };
 const RIDER_CHECK_LEVELS = { off: false, basic: true, full: "full" };
 const SETTINGS_TTL_MS = 15_000;
 
@@ -1132,6 +1135,9 @@ async function refreshSettings(force = false) {
     // Rider levels HOKADA set by hand: { riderId: "starter" | "trusted" | "top" }.
     const overrides = byKey.get("rider_level_overrides");
     settings.riderLevelOverrides = overrides && typeof overrides === "object" ? overrides : {};
+    // Riders who chose to carry pets: { riderId: true }.
+    const petRiders = byKey.get("pet_riders");
+    settings.petRiders = petRiders && typeof petRiders === "object" ? petRiders : {};
     settings.loadedAt = Date.now();
   } catch (error) {
     console.error("Could not load app settings:", error.message);
@@ -1199,6 +1205,11 @@ async function withJobsTaken(riderProfiles) {
       }),
     };
   });
+}
+
+// Pet jobs go only to riders who switched on "I carry pets".
+function needsPetRider(riderProfile, delivery) {
+  return isPet(delivery.package_type) && !settings.petRiders[riderProfile.id];
 }
 
 // Shopping money the rider holds for this job.
@@ -1301,6 +1312,7 @@ function riderCanTake(riderProfile, delivery) {
   if (needsVerifiedIdentity(riderProfile, delivery)) return false;
   if (needsCheckedBank(riderProfile, delivery)) return false;
   if (aboveRiderLevel(riderProfile, delivery)) return false;
+  if (needsPetRider(riderProfile, delivery)) return false;
   return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
 }
 
@@ -1606,7 +1618,7 @@ async function announceNewOrder(deliveryId) {
       });
     }
     const alert = {
-      title: errand ? "New shopping job 🛒" : "New delivery job 📦",
+      title: errand ? "New shopping job 🛒" : isPet(delivery.package_type) ? "New pet delivery 🐾" : "New delivery job 📦",
       body: `${route} · you earn about ${nairaText(Number(delivery.delivery_fee) * 0.8)}`,
       url: RIDER_APP_URL,
       tag: `job-${delivery.id}`,
@@ -1874,11 +1886,46 @@ app.get("/api/rider/profile", requireRider, async (req, res) => {
         full_check_required: fullCheckRequiredFor(profile),
         name_locked: await riderNameLocked(profile, kyc),
         kyc_status: kyc?.status || null,
+        carries_pets: Boolean(settings.petRiders[profile.id]),
+        can_carry_pets: vehicleCanTake(profile.vehicle_type, null, "Small pet"),
       },
     });
   } catch (error) {
     console.error("Could not load rider profile:", error.message);
     res.status(500).json({ error: "Could not load your profile." });
+  }
+});
+
+// Riders choose whether they carry pets.
+app.post("/api/rider/pets", requireRider, async (req, res) => {
+  const carries = req.body?.carries === true;
+  if (carries && !vehicleCanTake(req.riderProfile.vehicle_type, null, "Small pet")) {
+    return res.status(400).json({ error: "Pets need a scooter or motorcycle." });
+  }
+  try {
+    await refreshSettings(true);
+    const petRiders = { ...settings.petRiders };
+    if (carries) petRiders[req.rider.id] = true;
+    else delete petRiders[req.rider.id];
+    const { error } = await supabase.from("app_settings").upsert({
+      key: "pet_riders",
+      value: petRiders,
+      updated_at: new Date().toISOString(),
+      updated_by: req.rider.id,
+    });
+    if (error) throw error;
+    await refreshSettings(true);
+    logActivity({
+      userId: req.rider.id,
+      role: "rider",
+      name: req.riderProfile.full_name,
+      kind: "pets_setting",
+      summary: carries ? "Switched on “I carry pets”" : "Switched off “I carry pets”",
+    });
+    res.json({ carries_pets: carries });
+  } catch (error) {
+    console.error("Could not save pet setting:", error.message);
+    res.status(500).json({ error: "Could not save. Try again." });
   }
 });
 
@@ -2073,6 +2120,7 @@ function riderCanBook(riderProfile, delivery) {
   if (needsVerifiedIdentity(riderProfile, delivery)) return false;
   if (needsCheckedBank(riderProfile, delivery)) return false;
   if (aboveRiderLevel(riderProfile, delivery)) return false;
+  if (needsPetRider(riderProfile, delivery)) return false;
   return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
 }
 
@@ -2282,6 +2330,9 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
     }
     if (aboveRiderLevel(req.riderProfile, offered)) {
       return res.status(403).json({ error: riderLevelMessage(req.riderProfile, offered) });
+    }
+    if (needsPetRider(req.riderProfile, offered)) {
+      return res.status(403).json({ error: "Pet jobs are for riders who switch on “I carry pets” in Profile." });
     }
     if (!riderInLineFor(req.rider.id, offered)) {
       return res.status(409).json({ error: "A rider closer to this job gets the first chance. If they don't take it, it opens to you in about 2 minutes." });
@@ -2543,7 +2594,7 @@ app.post("/api/delivery-quote", quoteLimiter, requireCustomer, async (req, res) 
       });
     }
 
-    if (!PACKAGE_TYPES.includes(package_type) || !findSlot(delivery_type)) {
+    if (!PARCEL_PACKAGE_TYPES.includes(package_type) || !findSlot(delivery_type)) {
       return res.status(400).json({
         error: "Select a valid package size and delivery time.",
       });
@@ -2655,7 +2706,7 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       return res.status(400).json({ error: SERVICE_AREA_MESSAGE });
     }
 
-    if (!PACKAGE_TYPES.includes(package_type)) {
+    if (!PARCEL_PACKAGE_TYPES.includes(package_type)) {
       return res.status(400).json({
         error: "Choose a valid package size.",
       });
@@ -2666,6 +2717,14 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       return res.status(400).json({
         error: "Choose a valid delivery time.",
       });
+    }
+    if (isPet(package_type)) {
+      if (slot.id !== "Express") {
+        return res.status(400).json({ error: "Pets go Express only, straight to the drop-off." });
+      }
+      if (req.body?.pet_agreed !== true) {
+        return res.status(400).json({ error: "Tick the box to agree to the pet travel rules." });
+      }
     }
     if (!slotAvailable(slot)) {
       return res.status(400).json({
@@ -2711,7 +2770,7 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       recipient_phone: normalizedPhone,
 
       package_type,
-      package_description: `${package_type} package`,
+      package_description: packageLabel(package_type),
       delivery_type: slot.id,
       scheduled_start: window?.start.toISOString() || null,
       scheduled_end: window?.end.toISOString() || null,

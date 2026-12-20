@@ -1,7 +1,7 @@
 // Delivery time options for parcels (not shopping errands).
 // Express goes now at the full price. Scheduled windows are cheaper because
 // riders can group several deliveries into one trip.
-import { BASE_FEE, PACKAGE_FEES, PACKAGE_TYPES, PRICE_PER_KM } from "./pricing.js";
+import { BASE_FEE, PACKAGE_FEES, PARCEL_PACKAGE_TYPES, PET_FEES, PRICE_PER_KM, isPet } from "./pricing.js";
 
 // Lagos is UTC+1 all year (no daylight saving).
 const LAGOS_OFFSET_MS = 60 * 60 * 1000;
@@ -87,12 +87,12 @@ export function slotWindow(slot, now = new Date()) {
 
 export function priceParcel(distanceKm, packageType, slotId) {
   if (!Number.isFinite(distanceKm) || distanceKm <= 0) throw new Error("Distance must be a positive number.");
-  if (!PACKAGE_TYPES.includes(packageType)) throw new Error("Invalid package type.");
+  if (!PARCEL_PACKAGE_TYPES.includes(packageType)) throw new Error("Invalid package type.");
   const slot = findSlot(slotId);
   if (!slot) throw new Error("Invalid delivery time.");
 
   const distanceFee = Math.round(distanceKm * PRICE_PER_KM);
-  const packageFee = PACKAGE_FEES[packageType];
+  const packageFee = PACKAGE_FEES[packageType] ?? PET_FEES[packageType];
   const fullPrice = BASE_FEE + distanceFee + packageFee;
   const total = slot.discount
     ? Math.max(MIN_PARCEL_FEE, Math.round((fullPrice * (1 - slot.discount)) / 50) * 50)
@@ -117,7 +117,8 @@ export function slotOptions(distanceKm, packageType, now = new Date()) {
     id: slot.id,
     label: slot.label,
     hint: slot.hint,
-    available: slotAvailable(slot, now),
+    // Pets go straight there: no waiting for a window.
+    available: slotAvailable(slot, now) && (!isPet(packageType) || slot.id === "Express"),
     ...priceParcel(distanceKm, packageType, slot.id),
   }));
 }

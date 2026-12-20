@@ -7,6 +7,31 @@ export const EXPRESS_FEE = 500;
 export const PACKAGE_FEES = Object.freeze({ Small: 0, Medium: 300, Large: 700 });
 
 export const PACKAGE_TYPES = Object.keys(PACKAGE_FEES);
+
+// Pets travel as parcels: Express only, in a closed carrier, with riders who
+// chose to carry pets. The extra covers the care and the trip on its own.
+export const PET_TYPES = Object.freeze({
+  "Small pet": { label: "Small pet", examples: "cat, puppy, rabbit or bird", fee: 2000 },
+  "Medium pet": { label: "Medium dog", examples: "dog up to knee height", fee: 4000 },
+});
+export const PET_FEES = Object.freeze(
+  Object.fromEntries(Object.entries(PET_TYPES).map(([key, pet]) => [key, pet.fee]))
+);
+export const PARCEL_PACKAGE_TYPES = [...PACKAGE_TYPES, ...Object.keys(PET_TYPES)];
+export const PET_RULES = Object.freeze([
+  "The pet is in a closed carrier or cage the rider can hold or strap on.",
+  "Someone is at the drop-off to receive it.",
+  "It is not a dangerous animal, and it is healthy enough to travel.",
+]);
+
+export function isPet(packageType) {
+  return Object.hasOwn(PET_TYPES, packageType ?? "");
+}
+
+// "Small pet (cat…)" / "Medium package" for screens.
+export function packageLabel(packageType) {
+  return isPet(packageType) ? `🐾 ${PET_TYPES[packageType].label}` : `${packageType} package`;
+}
 export const DELIVERY_TYPES = ["Standard", "Express"];
 
 // Used only when the road-routing service is unavailable: straight-line

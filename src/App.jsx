@@ -41,7 +41,12 @@ import { DELIVERY_SLOTS, describeSchedule, findSlot } from "../shared/deliverySl
 import {
   BASE_FEE,
   PACKAGE_FEES,
+  PET_FEES,
+  PET_RULES,
+  PET_TYPES,
   PRICE_PER_KM,
+  isPet,
+  packageLabel,
 } from "../shared/pricing.js";
 import AppUpdateButton from "./components/AppUpdateButton";
 import { addressProblem } from "../shared/addressCheck.js";
@@ -145,7 +150,7 @@ function estimateDistance(pickup, dropoff) {
 function calculateDeliveryFee(pickup, dropoff, packageSize) {
   const distance = estimateDistance(pickup, dropoff);
   const distanceFee = distance * PRICE_PER_KM;
-  const packageFee = PACKAGE_FEES[packageSize] || 0;
+  const packageFee = PACKAGE_FEES[packageSize] ?? PET_FEES[packageSize] ?? 0;
   // Parcels no longer add an express fee (scheduled windows get discounts).
   const expressFee = 0;
 
@@ -411,6 +416,7 @@ function App() {
     recipientPhone: "",
     packageSize: "Small",
     deliveryType: "Express",
+    petAgreed: false,
     notes: "",
   });
 
@@ -802,6 +808,11 @@ function App() {
       return;
     }
 
+    if (isPet(booking.packageSize) && !booking.petAgreed) {
+      alert("Tick the box to agree to the pet travel rules.");
+      return;
+    }
+
     if (!booking.pickupCoords || !booking.dropoffCoords) {
       alert("Please confirm both pickup and drop-off locations using map search or GPS.");
       return;
@@ -872,8 +883,9 @@ function App() {
           recipient_phone: booking.recipientPhone.trim(),
 
           package_type: booking.packageSize,
-          package_description: `${booking.packageSize} package`,
+          package_description: packageLabel(booking.packageSize),
           delivery_type: booking.deliveryType,
+          pet_agreed: isPet(booking.packageSize) ? booking.petAgreed === true : undefined,
           notes: booking.notes.trim() || null,
         }),
       });
@@ -1685,6 +1697,7 @@ function DeliveryTimePicker({ selected, slots, onSelect }) {
 
 function BookingPage({ booking, updateBooking, pricing, quoteLoading, quoteError, onBack, onContinue }) {
   const packageSizes = ["Small", "Medium", "Large"];
+  const sendingPet = isPet(booking.packageSize);
 
   return (
     <div className="page">
@@ -1751,22 +1764,84 @@ function BookingPage({ booking, updateBooking, pricing, quoteLoading, quoteError
           </label>
         </div>
 
-        <div className="simple-booking-options">
-          <label className="simple-booking-field">
-            <span>Package size</span>
-            <select
-              value={booking.packageSize}
-              onChange={(event) => updateBooking("packageSize", event.target.value)}
+        <div className="send-kind" role="radiogroup" aria-label="What are you sending?">
+          <span className="delivery-time-title">What are you sending?</span>
+          <div className="send-kind-options">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!sendingPet}
+              className={!sendingPet ? "active" : ""}
+              onClick={() => updateBooking("packageSize", "Small")}
             >
-              {packageSizes.map((size) => (
-                <option key={size} value={size}>
-                  {size}{PACKAGE_FEES[size] ? ` · +${formatNaira(PACKAGE_FEES[size])}` : " · included"}
-                </option>
-              ))}
-            </select>
-          </label>
-
+              📦 A package
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={sendingPet}
+              className={sendingPet ? "active" : ""}
+              onClick={() => {
+                updateBooking("packageSize", "Small pet");
+                updateBooking("deliveryType", "Express");
+              }}
+            >
+              🐾 A pet
+            </button>
+          </div>
         </div>
+
+        {!sendingPet && (
+          <div className="simple-booking-options">
+            <label className="simple-booking-field">
+              <span>Package size</span>
+              <select
+                value={booking.packageSize}
+                onChange={(event) => updateBooking("packageSize", event.target.value)}
+              >
+                {packageSizes.map((size) => (
+                  <option key={size} value={size}>
+                    {size}{PACKAGE_FEES[size] ? ` · +${formatNaira(PACKAGE_FEES[size])}` : " · included"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+
+        {sendingPet && (
+          <div className="pet-options">
+            {Object.entries(PET_TYPES).map(([key, pet]) => (
+              <button
+                key={key}
+                type="button"
+                className={`pet-option ${booking.packageSize === key ? "active" : ""}`}
+                onClick={() => updateBooking("packageSize", key)}
+              >
+                <strong>{pet.label}</strong>
+                <small>{pet.examples}</small>
+                <span>+{formatNaira(pet.fee)}</span>
+              </button>
+            ))}
+            <div className="pet-rules">
+              <strong>Pet travel rules</strong>
+              <ul>
+                {PET_RULES.map((rule) => (
+                  <li key={rule}>{rule}</li>
+                ))}
+              </ul>
+              <p>Pets go Express with a rider who chose to carry pets. Large dogs can&apos;t travel by bike yet.</p>
+              <label className="pet-agree">
+                <input
+                  type="checkbox"
+                  checked={booking.petAgreed}
+                  onChange={(event) => updateBooking("petAgreed", event.target.checked)}
+                />
+                <span>My pet meets these rules</span>
+              </label>
+            </div>
+          </div>
+        )}
 
         <DeliveryTimePicker
           selected={booking.deliveryType}
@@ -1820,7 +1895,7 @@ function BookingPage({ booking, updateBooking, pricing, quoteLoading, quoteError
       <button
         className="primary-button full-width bottom-action"
         onClick={onContinue}
-        disabled={quoteLoading || !pricing}
+        disabled={quoteLoading || !pricing || (sendingPet && !booking.petAgreed)}
       >
         Review booking
         <ChevronRight size={19} />
@@ -1887,8 +1962,8 @@ function ReviewPage({ booking, pricing, isPaying, wallet, onBack, onConfirm }) {
         </div>
 
         <div className="review-row">
-          <span>Package</span>
-          <strong>{booking.packageSize}</strong>
+          <span>{isPet(booking.packageSize) ? "Sending" : "Package"}</span>
+          <strong>{isPet(booking.packageSize) ? packageLabel(booking.packageSize) : booking.packageSize}</strong>
         </div>
 
         <div className="review-row">
@@ -1933,7 +2008,7 @@ function ReviewPage({ booking, pricing, isPaying, wallet, onBack, onConfirm }) {
         </div>
 
         <div className="price-line">
-          <span>{booking.packageSize} package</span>
+          <span>{isPet(booking.packageSize) ? `${packageLabel(booking.packageSize)} care` : `${booking.packageSize} package`}</span>
           <strong>
             {pricing.packageFee === 0
               ? "Included"

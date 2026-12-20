@@ -20,3 +20,16 @@ test("HOKADA can set the level by hand", () => {
   assert.equal(set.setByHokada, true);
   assert.equal(riderLevel({ completed: 0, override: "nonsense" }).level, "starter");
 });
+
+test("pets cost extra, go Express only and need a bigger vehicle", async () => {
+  const { priceParcel, slotOptions } = await import("../shared/deliverySlots.js");
+  const { vehicleCanTake } = await import("../shared/vehicles.js");
+  const plain = priceParcel(10, "Small", "Express").total;
+  assert.equal(priceParcel(10, "Small pet", "Express").total, plain + 2000);
+  assert.equal(priceParcel(10, "Medium pet", "Express").total, plain + 4000);
+  const slots = slotOptions(10, "Small pet");
+  assert.ok(slots.filter((slot) => slot.available).every((slot) => slot.id === "Express"));
+  assert.equal(vehicleCanTake("bicycle", 3, "Small pet"), false);
+  assert.equal(vehicleCanTake("scooter", 3, "Medium pet"), false);
+  assert.equal(vehicleCanTake("motorcycle", 30, "Medium pet"), true);
+});

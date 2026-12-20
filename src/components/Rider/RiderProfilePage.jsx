@@ -8,6 +8,54 @@ import NotificationPrompt from "../NotificationPrompt";
 import DeleteAccount from "../DeleteAccount";
 import VerificationLevel from "./VerificationLevel";
 
+// "I carry pets": only riders who switch it on get pet deliveries.
+function PetSwitch({ profile, onSaved }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const on = Boolean(profile?.carries_pets);
+
+  async function toggle() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await riderApiRequest("/api/rider/pets", {
+        method: "POST",
+        body: JSON.stringify({ carries: !on }),
+      });
+      onSaved?.({ ...profile, carries_pets: result.carries_pets });
+    } catch (petError) {
+      setError(petError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="rider-panel pet-switch">
+      <div className="pet-switch-row">
+        <div>
+          <strong>🐾 I carry pets</strong>
+          <p>
+            Get pet deliveries (cats, puppies, small dogs) in a closed carrier. They pay extra, and you get 80% as usual.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          className={`pet-toggle ${on ? "on" : ""}`}
+          disabled={busy}
+          onClick={toggle}
+          aria-label="I carry pets"
+        >
+          <i />
+        </button>
+      </div>
+      {error && <p className="rider-panel-error">{error}</p>}
+    </section>
+  );
+}
+
 const APPROVAL_LABELS = {
   approved: { label: "Approved", tone: "approved" },
   pending: { label: "Waiting for approval", tone: "pending" },
@@ -91,7 +139,7 @@ export default function RiderProfilePage({
         </div>
         <div className="rider-profile-numbers">
           <div>
-            <strong>{profile?.total_deliveries || 0}</strong>
+            <strong>{profile?.jobs_done ?? profile?.total_deliveries ?? 0}</strong>
             <span>Deliveries</span>
           </div>
           <div>
@@ -107,6 +155,10 @@ export default function RiderProfilePage({
 
       {profile?.approval_status === "approved" && (
         <VerificationLevel profile={profile} onOpenEarnings={onOpenEarnings} onOpenVerify={onOpenVerify} />
+      )}
+
+      {profile?.approval_status === "approved" && profile?.can_carry_pets && (
+        <PetSwitch profile={profile} onSaved={onSaved} />
       )}
 
       {detailsMissing && !editing && (
