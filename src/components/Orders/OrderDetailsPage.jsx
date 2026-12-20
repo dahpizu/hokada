@@ -1,4 +1,4 @@
-import { ArrowLeft, CreditCard, MapPin, Package, RefreshCw, ShoppingBasket } from "lucide-react";
+import { ArrowLeft, CreditCard, MapPin, Package, RefreshCw, Repeat, ShoppingBasket } from "lucide-react";
 import WhatsAppButton from "../WhatsAppButton";
 import RateRider from "./RateRider";
 import { canPayDeliveryFee, isErrand } from "../../../shared/deliveryState.js";
@@ -25,6 +25,8 @@ export default function OrderDetailsPage({
   onCheckPayment,
   wallet,
   onCancel,
+  onOrderAgain,
+  repeating = false,
 }) {
   const errand = isErrand(delivery);
   const info = describeOrder(delivery);
@@ -215,6 +217,17 @@ export default function OrderDetailsPage({
           <button className={canPayDeliveryFee(delivery) ? "secondary-button full-width" : "primary-button full-width"} onClick={onTrack}>
             <MapPin size={18} />
             Track order
+          </button>
+        )}
+        {onOrderAgain && info.group !== "active" && (
+          <button
+            type="button"
+            className={info.group === "completed" ? "primary-button full-width" : "secondary-button full-width"}
+            onClick={onOrderAgain}
+            disabled={repeating}
+          >
+            <Repeat size={18} />
+            {repeating ? "Copying your order…" : "Order again"}
           </button>
         )}
       </div>

@@ -67,9 +67,30 @@ const EMPTY_ERRAND = {
   notes: "",
 };
 
-export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, wallet }) {
-  const [step, setStep] = useState(0);
+// "Order again": turn a past order's copy (from the server) into this page's draft.
+function draftFromRepeat(repeat) {
+  const lines = (repeat.lines || []).map((line, index) => {
+    const itemKey = line.itemId ?? `custom-again-${index}`;
+    return { ...line, itemKey, key: `s${line.shop ?? 0}:${itemKey}` };
+  });
+  return {
+    ...EMPTY_ERRAND,
+    supermarketIds: (repeat.supermarketIds || []).slice(0, MAX_SHOPS),
+    basket: lines,
+    dropoff: repeat.dropoff || "",
+    dropoffCoords: repeat.dropoffCoords || null,
+    recipientName: repeat.recipientName || "",
+    recipientPhone: repeat.recipientPhone || "",
+    packageSize: repeat.packageSize || "Small",
+    notes: repeat.notes || "",
+  };
+}
+
+export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, wallet, repeat = null }) {
+  // A repeated order opens on its list, ready to check and change.
+  const [step, setStep] = useState(() => (repeat?.supermarketIds?.length ? 1 : 0));
   const [errand, setErrand] = useState(() => {
+    if (repeat) return draftFromRepeat(repeat);
     const home = getDeliverTo();
     return home ? { ...EMPTY_ERRAND, dropoff: home.address, dropoffCoords: home.coords } : EMPTY_ERRAND;
   });
@@ -369,6 +390,13 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
 
       {step === 1 && (
         <section className="simple-booking-card">
+          {repeat && (
+            <p className="errand-repeat-note">
+              Your last list is added with today’s prices. Change anything before you pay.
+              {repeat.missing > 0 &&
+                ` ${repeat.missing} ${repeat.missing === 1 ? "item is" : "items are"} no longer on the price list.`}
+            </p>
+          )}
           {twoShops && (
             <div className="errand-shop-tabs" role="tablist" aria-label="Which shop's list">
               {shopNames.map((name, shop) => {

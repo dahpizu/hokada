@@ -4191,6 +4191,90 @@ app.post("/api/rider/deliveries/:deliveryId/receipt", requireRider, async (req, 
 });
 
 // Short-lived link to view the receipt, for the customer who owns the errand.
+// "Order again": a fresh draft from one of the customer's past orders, with
+// today's prices. Items no longer on the price list are left out (and counted).
+app.get("/api/deliveries/:deliveryId/reorder", requireCustomer, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) {
+    return res.status(400).json({ error: "Invalid delivery ID." });
+  }
+  try {
+    const { data: delivery, error } = await supabase
+      .from("deliveries")
+      .select(
+        "id, delivery_kind, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, recipient_name, recipient_phone, package_type, notes, supermarket_id, errand_items, errand_stops"
+      )
+      .eq("id", req.params.deliveryId)
+      .eq("customer_id", req.customer.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!delivery) return res.status(404).json({ error: "Order not found." });
+
+    const base = {
+      dropoff: delivery.dropoff_address || "",
+      dropoffCoords:
+        delivery.dropoff_lat != null && delivery.dropoff_lng != null
+          ? { lat: Number(delivery.dropoff_lat), lng: Number(delivery.dropoff_lng) }
+          : null,
+      recipientName: delivery.recipient_name || "",
+      recipientPhone: delivery.recipient_phone || "",
+      packageSize: delivery.package_type || "Small",
+      notes: delivery.notes || "",
+    };
+
+    if (delivery.delivery_kind !== "errand") {
+      return res.json({
+        kind: "parcel",
+        draft: {
+          ...base,
+          pickup: delivery.pickup_address || "",
+          pickupCoords:
+            delivery.pickup_lat != null && delivery.pickup_lng != null
+              ? { lat: Number(delivery.pickup_lat), lng: Number(delivery.pickup_lng) }
+              : null,
+        },
+      });
+    }
+
+    const stops = Array.isArray(delivery.errand_stops) ? delivery.errand_stops : [];
+    const supermarketIds = stops.length
+      ? stops.map((stop) => stop.supermarketId).filter(Boolean)
+      : [delivery.supermarket_id].filter(Boolean);
+    const oldLines = (Array.isArray(delivery.errand_items) ? delivery.errand_items : []).filter(
+      (line) => line && Number.isInteger(line.quantity) && line.quantity > 0
+    );
+    const ids = [...new Set(oldLines.map((line) => line.itemId).filter((id) => id != null))];
+    let catalog = new Map();
+    if (ids.length) {
+      const { data: rows, error: itemsError } = await supabase
+        .from("grocery_items")
+        .select(GROCERY_ITEM_COLUMNS)
+        .in("id", ids)
+        .eq("is_active", true);
+      if (itemsError) throw itemsError;
+      catalog = new Map(rows.map((row) => [row.id, row]));
+    }
+    let missing = 0;
+    const lines = [];
+    for (const line of oldLines) {
+      const shop = Number.isInteger(line.stop) && line.stop < supermarketIds.length ? line.stop : 0;
+      if (line.itemId != null) {
+        const row = catalog.get(line.itemId);
+        if (!row) {
+          missing += 1;
+          continue;
+        }
+        lines.push({ itemId: row.id, name: row.name, size: row.size || "", unitPrice: row.estimated_price, quantity: line.quantity, shop });
+      } else if (typeof line.name === "string" && Number.isFinite(Number(line.unitPrice))) {
+        lines.push({ itemId: null, name: line.name, size: "", unitPrice: Math.round(Number(line.unitPrice)), quantity: line.quantity, shop });
+      }
+    }
+    return res.json({ kind: "errand", draft: { ...base, supermarketIds, lines }, missing });
+  } catch (error) {
+    console.error("Could not load order to repeat:", error.message);
+    return res.status(500).json({ error: "Could not copy this order. Try again." });
+  }
+});
+
 app.get("/api/deliveries/:deliveryId/receipt", requireCustomer, async (req, res) => {
   if (!isUuid(req.params.deliveryId)) {
     return res.status(400).json({ error: "Invalid delivery ID." });

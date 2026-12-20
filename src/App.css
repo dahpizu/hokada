@@ -14256,3 +14256,14 @@ html.rider-offline body {
 .profile-hero {
   background: #14213d;
 }
+
+/* "Order again": a short note above the copied shopping list. */
+.errand-repeat-note {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 13px;
+  line-height: 1.4;
+}

@@ -795,6 +795,35 @@ function App() {
     setPage("booking");
   }
 
+  // "Order again": copy a past order (today's prices) into a new booking.
+  const [errandRepeat, setErrandRepeat] = useState(null);
+  const [repeating, setRepeating] = useState(false);
+  async function orderAgain(delivery) {
+    if (repeating) return;
+    setRepeating(true);
+    try {
+      const { kind, draft, missing } = await paymentApiRequest(
+        `/api/deliveries/${encodeURIComponent(delivery.id)}/reorder`
+      );
+      if (kind === "errand") {
+        setErrandRepeat({ ...draft, missing: Number(missing || 0), at: Date.now() });
+        setPage("errand");
+      } else {
+        setBooking((previous) => ({
+          ...previous,
+          ...draft,
+          deliveryType: "Express",
+          petAgreed: false,
+        }));
+        setPage("booking");
+      }
+    } catch (error) {
+      alert(error?.message || "Could not copy this order. Try again.");
+    } finally {
+      setRepeating(false);
+    }
+  }
+
   function handleContinueToReview() {
     if (
       !booking.pickup.trim() ||
@@ -1422,13 +1451,18 @@ function App() {
         {page === "home" && (
           <HomePage
             onWallet={() => setPage("wallet")}
-            onShop={() => setPage("errand")}
+            onShop={() => {
+              setErrandRepeat(null);
+              setPage("errand");
+            }}
             onBook={openBooking}
           />
         )}
 
         {page === "errand" && (
           <ErrandBookingPage
+            key={errandRepeat?.at || "new"}
+            repeat={errandRepeat}
             onBack={goHome}
             isPaying={isPaying}
             onPay={payForDelivery}
@@ -1533,6 +1567,8 @@ function App() {
             isPaying={isPaying}
             wallet={walletPay}
             onCancel={() => cancelBooking(selectedDelivery)}
+            onOrderAgain={() => orderAgain(selectedDelivery)}
+            repeating={repeating}
             onTrack={() => {
               setCurrentBooking(selectedDelivery);
               setPage("tracking");
