@@ -32,6 +32,7 @@ import "./Admin.css";
 import { VerificationBars } from "../Rider/VerificationLevel";
 import { riderVerificationSteps } from "../../lib/riderVerification";
 import { errandStops } from "../../../shared/errandStops.js";
+import { RIDER_LEVELS } from "../../../shared/riderTrust.js";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -352,6 +353,11 @@ export default function AdminApp() {
 
 // Change name shows until HOKADA has set the name, then again only when the
 // rider changes something (sends their details again) or the names differ.
+// Rider levels: how much shopping a rider may take (shared/riderTrust.js).
+const RIDER_LEVEL_TEXT = Object.fromEntries(
+  Object.entries(RIDER_LEVELS).map(([key, { label, limit }]) => [key, `${label} (up to ₦${limit.toLocaleString("en-NG")})`])
+);
+
 function nameChangeAllowed(rider) {
   if (rider.id_name && rider.id_name.trim() !== (rider.full_name || "").trim()) return true;
   if (!rider.name_set_at) return true;
@@ -1531,6 +1537,31 @@ function Riders() {
     }
   }
 
+  async function setLevel(rider, level) {
+    setBusy(rider.id);
+    setActionError("");
+    setActionMessage("");
+    try {
+      const result = await customerApiRequest(`/api/admin/riders/${rider.id}/level`, {
+        method: "POST",
+        body: JSON.stringify({ level }),
+      });
+      setData((previous) => ({
+        riders: previous.riders.map((item) =>
+          item.id === rider.id ? { ...item, rider_level: result.rider_level } : item
+        ),
+      }));
+      setActionMessage(
+        `✓ ${rider.full_name || "Rider"} is now ${result.rider_level.label}: shopping up to ${formatNaira(result.rider_level.limit)}.`,
+        rider.id
+      );
+    } catch (levelError) {
+      setActionError(levelError.message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function changeName(rider) {
     const fullName = window.prompt(
       "New name, exactly as on the rider's ID (surname and first name). Their bank account must be in this name.",
@@ -1630,7 +1661,7 @@ function Riders() {
                       <div>
                         <dt>Record</dt>
                         <dd>
-                          {rider.total_deliveries || 0} deliveries · ⭐{" "}
+                          {rider.jobs_done ?? rider.total_deliveries ?? 0} deliveries · ⭐{" "}
                           {rider.rating_count > 0
                             ? `${Number(rider.rating).toFixed(1)} (${rider.rating_count} rating${rider.rating_count === 1 ? "" : "s"})`
                             : "no ratings yet"}{" "}
@@ -1644,6 +1675,29 @@ function Riders() {
                           <dd className="admin-warn-text">
                             ⚠️ {rider.booking_strikes} late drop{rider.booking_strikes === 1 ? "" : "s"} or no-show
                             {rider.booking_strikes === 1 ? "" : "s"}
+                          </dd>
+                        </div>
+                      )}
+                      {rider.rider_level && (
+                        <div>
+                          <dt>Level</dt>
+                          <dd>
+                            <select
+                              className="admin-level-select"
+                              value={rider.rider_level.setByHokada ? rider.rider_level.level : "auto"}
+                              disabled={busy === rider.id}
+                              onChange={(event) => setLevel(rider, event.target.value)}
+                              aria-label="Rider level"
+                            >
+                              <option value="auto">
+                                Automatic: {RIDER_LEVEL_TEXT[rider.rider_level.auto]}
+                              </option>
+                              {Object.entries(RIDER_LEVEL_TEXT).map(([key, text]) => (
+                                <option key={key} value={key}>
+                                  Set by HOKADA: {text}
+                                </option>
+                              ))}
+                            </select>
                           </dd>
                         </div>
                       )}

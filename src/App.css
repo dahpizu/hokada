@@ -13375,3 +13375,45 @@ html.rider-offline body {
 .address-suggestions .address-use-typed.incomplete small {
   color: #9a3412;
 }
+
+/* Rider level: how much shopping a rider can take */
+.rider-level-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #f3f4f6;
+}
+.rider-level-box > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.rider-level-box span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #6b7280;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.rider-level-box strong {
+  font-size: 16px;
+}
+.rider-level-box p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #374151;
+}
+.rider-level-box.level-trusted {
+  background: #eff6ff;
+}
+.rider-level-box.level-trusted strong {
+  color: #1d4ed8;
+}
+.rider-level-box.level-top {
+  background: #fef3c7;
+}
+.rider-level-box.level-top strong {
+  color: #b45309;
+}

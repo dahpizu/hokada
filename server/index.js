@@ -48,6 +48,7 @@ import {
   visitOrder,
 } from "../shared/errandStops.js";
 import { inServiceArea, SERVICE_AREA_MESSAGE } from "../shared/serviceArea.js";
+import { RIDER_LEVELS, riderLevel } from "../shared/riderTrust.js";
 import { distanceToTrip, MAX_TRIP_JOBS, tripBlockReason } from "../shared/trips.js";
 import {
   CUSTOMER_CANCELLABLE_STATUSES,
@@ -1115,7 +1116,7 @@ function deliveryDistanceKm(delivery) {
  *   true   → basic check before approval; shopping jobs need the full check
  *   "full" → everyone needs the full check (NIN, ID…) to get any job
  */
-const settings = { riderVerificationRequired: false, riderFullCheckRequired: false, loadedAt: 0 };
+const settings = { riderVerificationRequired: false, riderFullCheckRequired: false, riderLevelOverrides: {}, loadedAt: 0 };
 const RIDER_CHECK_LEVELS = { off: false, basic: true, full: "full" };
 const SETTINGS_TTL_MS = 15_000;
 
@@ -1128,6 +1129,9 @@ async function refreshSettings(force = false) {
     const level = byKey.get("rider_verification_required");
     settings.riderVerificationRequired = level === true || level === "full";
     settings.riderFullCheckRequired = level === "full";
+    // Rider levels HOKADA set by hand: { riderId: "starter" | "trusted" | "top" }.
+    const overrides = byKey.get("rider_level_overrides");
+    settings.riderLevelOverrides = overrides && typeof overrides === "object" ? overrides : {};
     settings.loadedAt = Date.now();
   } catch (error) {
     console.error("Could not load app settings:", error.message);
@@ -1155,11 +1159,63 @@ async function jobsTakenByRiders(riderIds) {
   return counts;
 }
 
+// Finished (delivered) jobs per rider, for rider levels.
+async function jobsDoneByRiders(riderIds) {
+  const counts = new Map();
+  await Promise.all(
+    [...new Set(riderIds)].map(async (riderId) => {
+      const { count, error } = await supabase
+        .from("deliveries")
+        .select("id", { count: "exact", head: true })
+        .eq("rider_id", riderId)
+        .eq("status", "delivered");
+      if (error) throw error;
+      counts.set(riderId, count || 0);
+    })
+  );
+  return counts;
+}
+
+// Adds jobs_taken (trial count) and the rider's level to each profile.
 async function withJobsTaken(riderProfiles) {
   const list = riderProfiles || [];
-  if (!settings.riderVerificationRequired) return list;
-  const counts = await jobsTakenByRiders(list.filter((rider) => !rider.identity_verified).map((rider) => rider.id));
-  return list.map((rider) => ({ ...rider, jobs_taken: counts.get(rider.id) || 0 }));
+  const [taken, done] = await Promise.all([
+    settings.riderVerificationRequired
+      ? jobsTakenByRiders(list.filter((rider) => !rider.identity_verified).map((rider) => rider.id))
+      : new Map(),
+    jobsDoneByRiders(list.map((rider) => rider.id)),
+  ]);
+  return list.map((rider) => {
+    const jobsDone = done.get(rider.id) || 0;
+    return {
+      ...rider,
+      jobs_taken: taken.get(rider.id) || 0,
+      jobs_done: jobsDone,
+      rider_level: riderLevel({
+        completed: jobsDone,
+        rating: rider.rating,
+        ratingCount: rider.rating_count,
+        override: settings.riderLevelOverrides[rider.id],
+      }),
+    };
+  });
+}
+
+// Shopping money the rider holds for this job.
+function goodsAtRisk(delivery) {
+  return delivery.delivery_kind === "errand" ? Number(delivery.goods_budget) || 0 : 0;
+}
+
+// Bigger shopping goes only to riders whose level allows it.
+function aboveRiderLevel(riderProfile, delivery) {
+  const level = riderProfile.rider_level;
+  if (!level) return false;
+  return goodsAtRisk(delivery) > level.limit;
+}
+
+function riderLevelMessage(riderProfile, delivery) {
+  const level = riderProfile.rider_level;
+  return `This shopping is ₦${goodsAtRisk(delivery).toLocaleString("en-NG")}. As a ${level.label} rider you can take shopping up to ₦${level.limit.toLocaleString("en-NG")}. ${level.next}`.trim();
 }
 
 function trialUsedUp(riderProfile) {
@@ -1244,6 +1300,7 @@ function riderCanTake(riderProfile, delivery) {
   // once the full check is required for everyone, every job does.
   if (needsVerifiedIdentity(riderProfile, delivery)) return false;
   if (needsCheckedBank(riderProfile, delivery)) return false;
+  if (aboveRiderLevel(riderProfile, delivery)) return false;
   return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
 }
 
@@ -1537,7 +1594,17 @@ async function announceNewOrder(deliveryId) {
       .eq("is_online", true);
     if (ridersError) throw ridersError;
 
-    const riderIds = (await withJobsTaken(riders)).filter((rider) => riderCanTake(rider, delivery)).map((rider) => rider.id);
+    const leveled = await withJobsTaken(riders);
+    const riderIds = leveled.filter((rider) => riderCanTake(rider, delivery)).map((rider) => rider.id);
+    // Big shopping and nobody online is senior enough: tell HOKADA to pick a rider.
+    if (riderIds.length === 0 && leveled.some((rider) => aboveRiderLevel(rider, delivery))) {
+      push.toAdmins({
+        title: "Big shopping order needs a trusted rider",
+        body: `${nairaText(goodsAtRisk(delivery))} of shopping. No online rider's level allows it yet. Raise a rider's level in Admin → Riders.`,
+        url: ADMIN_ORDERS_URL,
+        tag: `level-${delivery.id}`,
+      });
+    }
     const alert = {
       title: errand ? "New shopping job 🛒" : "New delivery job 📦",
       body: `${route} · you earn about ${nairaText(Number(delivery.delivery_fee) * 0.8)}`,
@@ -2005,6 +2072,7 @@ function riderCanBook(riderProfile, delivery) {
   if (!canBookAhead(delivery)) return false;
   if (needsVerifiedIdentity(riderProfile, delivery)) return false;
   if (needsCheckedBank(riderProfile, delivery)) return false;
+  if (aboveRiderLevel(riderProfile, delivery)) return false;
   return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
 }
 
@@ -2032,6 +2100,7 @@ app.get("/api/rider/upcoming", requireRider, async (req, res) => {
     if (mine.error) throw mine.error;
     if (open.error) throw open.error;
     await refreshSettings();
+    [req.riderProfile] = await withJobsTaken([req.riderProfile]);
     res.json({
       booked: (mine.data || []).map((job) => ({ ...job, canStart: isReleasedToRiders(job) })),
       open: (open.data || []).filter((job) => riderCanBook(req.riderProfile, job)),
@@ -2069,6 +2138,10 @@ app.post("/api/rider/deliveries/:deliveryId/book", requireRider, async (req, res
       return res.status(409).json({ error: "This job is no longer available." });
     }
     await refreshSettings();
+    [req.riderProfile] = await withJobsTaken([req.riderProfile]);
+    if (aboveRiderLevel(req.riderProfile, job)) {
+      return res.status(403).json({ error: riderLevelMessage(req.riderProfile, job) });
+    }
     if (!riderCanBook(req.riderProfile, job)) {
       return res.status(409).json({
         error: canBookAhead(job)
@@ -2178,7 +2251,7 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
   try {
     const { data: offered, error: offeredError } = await supabase
       .from("deliveries")
-      .select(TRIP_COLUMNS + ", package_type, distance_km")
+      .select(TRIP_COLUMNS + ", package_type, distance_km, goods_budget")
       .eq("id", req.params.deliveryId)
       .maybeSingle();
     if (offeredError) throw offeredError;
@@ -2206,6 +2279,9 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
     }
     if (!isReleasedToRiders(offered)) {
       return res.status(409).json({ error: "This is a scheduled delivery. It opens 30 minutes before its time window." });
+    }
+    if (aboveRiderLevel(req.riderProfile, offered)) {
+      return res.status(403).json({ error: riderLevelMessage(req.riderProfile, offered) });
     }
     if (!riderInLineFor(req.rider.id, offered)) {
       return res.status(409).json({ error: "A rider closer to this job gets the first chance. If they don't take it, it opens to you in about 2 minutes." });
@@ -4798,6 +4874,8 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
     if (nameError) throw nameError;
     const nameSetAt = new Map();
     for (const row of nameChanges || []) if (!nameSetAt.has(row.user_id)) nameSetAt.set(row.user_id, row.created_at);
+    await refreshSettings();
+    const jobsDone = await jobsDoneByRiders((data || []).map((rider) => rider.id));
     res.json({
       riders: (data || []).map((rider) => ({
         ...rider,
@@ -4808,6 +4886,13 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
         // The name their bank account is checked against.
         id_name: kycById.get(rider.id)?.legal_name || null,
         name_set_at: nameSetAt.get(rider.id) || null,
+        jobs_done: jobsDone.get(rider.id) || 0,
+        rider_level: riderLevel({
+          completed: jobsDone.get(rider.id) || 0,
+          rating: rider.rating,
+          ratingCount: rider.rating_count,
+          override: settings.riderLevelOverrides[rider.id],
+        }),
       })),
     });
   } catch (error) {
@@ -4837,6 +4922,58 @@ app.get("/api/admin/activity", ...admin, async (req, res) => {
   } catch (error) {
     console.error("Could not load activity:", error.message);
     res.status(500).json({ error: "Could not load activity." });
+  }
+});
+
+// HOKADA sets a rider's level by hand ("auto" goes back to jobs + ratings).
+app.post("/api/admin/riders/:riderId/level", ...admin, async (req, res) => {
+  const level = String(req.body?.level || "");
+  if (!isUuid(req.params.riderId)) return res.status(400).json({ error: "Rider not found." });
+  if (level !== "auto" && !Object.hasOwn(RIDER_LEVELS, level)) return res.status(400).json({ error: "Choose a level." });
+  try {
+    const { data: rider, error: riderError } = await supabase
+      .from("rider_profiles")
+      .select("id, full_name, rating, rating_count")
+      .eq("id", req.params.riderId)
+      .maybeSingle();
+    if (riderError) throw riderError;
+    if (!rider) return res.status(404).json({ error: "Rider not found." });
+
+    await refreshSettings(true);
+    const overrides = { ...settings.riderLevelOverrides };
+    if (level === "auto") delete overrides[rider.id];
+    else overrides[rider.id] = level;
+    const { error } = await supabase.from("app_settings").upsert({
+      key: "rider_level_overrides",
+      value: overrides,
+      updated_at: new Date().toISOString(),
+      updated_by: req.customer.id,
+    });
+    if (error) throw error;
+    await refreshSettings(true);
+
+    const done = (await jobsDoneByRiders([rider.id])).get(rider.id) || 0;
+    const riderLevelNow = riderLevel({
+      completed: done,
+      rating: rider.rating,
+      ratingCount: rider.rating_count,
+      override: overrides[rider.id],
+    });
+    logActivity({
+      userId: rider.id,
+      role: "rider",
+      name: rider.full_name,
+      byAdmin: true,
+      kind: "level_changed",
+      summary:
+        level === "auto"
+          ? `HOKADA set the rider's level back to automatic (${riderLevelNow.label})`
+          : `HOKADA set the rider's level to ${riderLevelNow.label} (shopping up to ₦${riderLevelNow.limit.toLocaleString("en-NG")})`,
+    });
+    res.json({ rider_level: riderLevelNow });
+  } catch (error) {
+    console.error("Could not set rider level:", error.message);
+    res.status(500).json({ error: "Could not set the level." });
   }
 });
 
