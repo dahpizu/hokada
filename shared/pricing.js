@@ -172,7 +172,6 @@ export const RATE_FIELDS = Object.freeze([
   { key: "petMedium", label: "Medium dog extra", min: 0, max: 200000 },
   { key: "shoppingFee", label: "Shopping fee (groceries)", min: 0, max: 20000 },
   { key: "extraStopFee", label: "Second supermarket extra", min: 0, max: 20000 },
-  { key: "expressFee", label: "Express shopping extra", min: 0, max: 20000 },
   { key: "minGroceries", label: "Smallest shopping order (groceries)", min: 0, max: 100000 },
   { key: "riderPercent", label: "Rider's share, normal jobs (%)", min: 30, max: 95 },
   { key: "petRiderPercent", label: "Rider's share, pet jobs (%)", min: 30, max: 95 },
@@ -189,7 +188,6 @@ export function currentRates() {
     petMedium: PET_TYPES["Medium pet"].fee,
     shoppingFee: ERRAND_SHOPPING_FEE,
     extraStopFee: EXTRA_STOP_FEE,
-    expressFee: EXPRESS_FEE,
     minGroceries: MIN_GOODS_TOTAL,
     riderPercent: Math.round(RIDER_SHARE * 100),
     petRiderPercent: Math.round(PET_RIDER_SHARE * 100),
@@ -226,7 +224,6 @@ export function setRates(input) {
   PET_FEES["Medium pet"] = use.petMedium;
   ERRAND_SHOPPING_FEE = use.shoppingFee;
   EXTRA_STOP_FEE = use.extraStopFee;
-  EXPRESS_FEE = use.expressFee;
   MIN_GOODS_TOTAL = use.minGroceries;
   RIDER_SHARE = use.riderPercent / 100;
   PET_RIDER_SHARE = use.petRiderPercent / 100;

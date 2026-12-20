@@ -1359,9 +1359,6 @@ export default function RiderApp() {
                     🐾 Pet delivery: {packageLabel(availableDelivery.package_type).replace("🐾 ", "")} in a carrier. Ride gently.
                   </small>
                 )}
-                {availableDelivery.delivery_kind === "errand" && availableDelivery.delivery_type === "Express" && (
-                  <small className="rider-job-express">⚡ Express: the customer paid extra, please go now</small>
-                )}
                 {availableDelivery.km_from_rider !== null && availableDelivery.km_from_rider !== undefined && (
                   <small className="rider-job-distance">
                     📍 {availableDelivery.km_from_rider < 1 ? "Under 1 km" : `${availableDelivery.km_from_rider} km`} from you

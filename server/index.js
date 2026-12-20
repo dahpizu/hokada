@@ -1675,15 +1675,8 @@ async function announceNewOrder(deliveryId) {
     const later = able.filter((rider) => aboveRiderLevel(rider, delivery)).map((rider) => rider.id);
     const levelGated = fitting.length > 0 && later.length > 0;
     const riderIds = levelGated ? fitting : able.map((rider) => rider.id);
-    const express = isExpressShopping(delivery);
     const alert = {
-      title: express
-        ? "⚡ Express shopping job 🛒"
-        : errand
-          ? "New shopping job 🛒"
-          : isPet(delivery.package_type)
-            ? "New pet delivery 🐾"
-            : "New delivery job 📦",
+      title: errand ? "New shopping job 🛒" : isPet(delivery.package_type) ? "New pet delivery 🐾" : "New delivery job 📦",
       body: `${route} · you earn about ${nairaText(Number(delivery.delivery_fee) * riderShareOf(delivery))}`,
       url: RIDER_APP_URL,
       tag: `job-${delivery.id}`,
@@ -1695,8 +1688,7 @@ async function announceNewOrder(deliveryId) {
         void alertRestIfStillOpen(delivery.id, later, alert, false);
       }, LEVEL_HEAD_START_MS).unref();
     }
-    const nearby = express ? [] : ridersNearJob(riderIds, delivery);
-    // Express: every rider who can take it hears at once (no nearby head start).
+    const nearby = ridersNearJob(riderIds, delivery);
     if (nearby.length === 0) {
       push.toRiders(riderIds, alert);
       return;
@@ -1709,11 +1701,6 @@ async function announceNewOrder(deliveryId) {
   } catch (error) {
     console.error("Could not announce new order:", error.message);
   }
-}
-
-// Shopping the customer paid extra for: shown first and announced to everyone at once.
-function isExpressShopping(delivery) {
-  return delivery?.delivery_kind === "errand" && delivery?.delivery_type === "Express";
 }
 
 // Nobody nearby took it in time: now every rider who can take it hears.
@@ -1884,14 +1871,9 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
         (delivery.delivery_kind === "errand" ||
           new Date(delivery.scheduled_start || delivery.created_at).getTime() >= oldestParcel)
     );
-    // Express shopping comes first (the customer paid to jump the queue), then
-    // the job that starts nearest the rider; newest when we don't know where they are.
+    // The job that starts nearest the rider comes first; newest when we don't know where they are.
     const withKm = open.map((delivery) => ({ delivery, km: kmToJobStart(riderPosition, delivery) }));
-    withKm.sort(
-      (a, b) =>
-        Number(isExpressShopping(b.delivery)) - Number(isExpressShopping(a.delivery)) ||
-        (a.km ?? Infinity) - (b.km ?? Infinity)
-    );
+    withKm.sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity));
     const availableDelivery = withKm[0]
       ? { ...withKm[0].delivery, km_from_rider: withKm[0].km === null ? null : Number(withKm[0].km.toFixed(1)) }
       : null;
@@ -3795,7 +3777,7 @@ function validErrandRoute(body) {
     Number.isFinite(dropoff_lat) && Math.abs(dropoff_lat) <= 90 &&
     Number.isFinite(dropoff_lng) && Math.abs(dropoff_lng) <= 180 &&
     PACKAGE_TYPES.includes(package_type) &&
-    DELIVERY_TYPES.includes(delivery_type)
+    (delivery_type == null || DELIVERY_TYPES.includes(delivery_type))
   );
 }
 
@@ -3838,7 +3820,8 @@ async function quoteErrand(shops, body) {
   const points = [...shops.map((shop) => [shop.lat, shop.lng]), [body.dropoff_lat, body.dropoff_lng]];
   const legs = await Promise.all(points.slice(1).map((to, i) => roadLeg(...points[i], ...to)));
   const distanceKm = legs.reduce((sum, leg) => sum + leg.distanceKm, 0);
-  const errand = priceErrand(distanceKm, body.package_type, body.delivery_type, shops.length - 1);
+  // Shopping has one speed: a rider comes now (older apps may still send "Express").
+  const errand = priceErrand(distanceKm, body.package_type, "Standard", shops.length - 1);
   const names = shops.map((shop) => `${shop.supermarketName} ${shop.branchLabel}`);
   return {
     ...errand,
@@ -3974,7 +3957,7 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
         recipient_phone: phone,
         package_type: body.package_type,
         package_description: "Groceries",
-        delivery_type: body.delivery_type,
+        delivery_type: "Standard",
         notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
 
         delivery_fee: pricing.total,

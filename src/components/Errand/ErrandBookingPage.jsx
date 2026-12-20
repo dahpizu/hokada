@@ -21,7 +21,6 @@ import { walletSplit } from "../../lib/walletSplit";
 import { customerApiRequest } from "../../lib/customerApi";
 import { addressProblem } from "../../../shared/addressCheck.js";
 import {
-  EXPRESS_FEE,
   EXTRA_STOP_FEE,
   MAX_GOODS_TOTAL,
   MIN_GOODS_TOTAL,
@@ -105,7 +104,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
     scrollToTop();
   }, [step]);
 
-  const { supermarketIds, dropoffCoords, packageSize, deliveryType } = errand;
+  const { supermarketIds, dropoffCoords, packageSize } = errand;
   const shopsKey = supermarketIds.join(",");
 
   useEffect(() => {
@@ -122,7 +121,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
         dropoff_lat: Number(dropoffCoords.lat),
         dropoff_lng: Number(dropoffCoords.lng),
         package_type: packageSize,
-        delivery_type: deliveryType,
+        delivery_type: "Standard",
       }),
     })
       .then(({ pricing }) => active && setQuote(pricing))
@@ -132,7 +131,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
     return () => {
       active = false;
     };
-  }, [shopsKey, dropoffCoords, packageSize, deliveryType]);
+  }, [shopsKey, dropoffCoords, packageSize]);
 
   const basketTotals = useMemo(() => priceBasket(errand.basket), [errand.basket]);
   const itemCount = errand.basket.reduce((sum, line) => sum + line.quantity, 0);
@@ -260,7 +259,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
           recipient_name: errand.recipientName.trim(),
           recipient_phone: errand.recipientPhone.trim(),
           package_type: errand.packageSize,
-          delivery_type: errand.deliveryType,
+          delivery_type: "Standard",
           notes: errand.notes.trim() || null,
         }),
       });
@@ -460,28 +459,6 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
               </select>
             </label>
 
-            <div className="simple-booking-field">
-              <span>Delivery speed</span>
-              <div className="simple-booking-speed" role="group" aria-label="Delivery speed">
-                {["Standard", "Express"].map((speed) => (
-                  <button
-                    key={speed}
-                    type="button"
-                    className={deliveryType === speed ? "active" : ""}
-                    onClick={() => update("deliveryType", speed)}
-                    aria-pressed={deliveryType === speed}
-                  >
-                    {speed === "Express" ? "⚡ Express" : speed}
-                    <small>{speed === "Standard" ? "Included" : `+${formatNaira(EXPRESS_FEE)}`}</small>
-                  </button>
-                ))}
-              </div>
-              <small className="simple-booking-speed-hint">
-                {deliveryType === "Express"
-                  ? "Jumps the queue: riders see your order first and every nearby rider is alerted at once."
-                  : "A rider shops and delivers as soon as one is free."}
-              </small>
-            </div>
           </div>
 
           <details className="simple-booking-notes">
@@ -526,7 +503,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
                   {[errand.addressDetails.trim(), errand.dropoff].filter(Boolean).join(", ")}
                 </strong>
                 <small>
-                  {errand.recipientName} · {errand.recipientPhone} · {deliveryType}
+                  {errand.recipientName} · {errand.recipientPhone}
                 </small>
               </div>
               <button type="button" className="link-button" onClick={() => setStep(2)}>Change</button>

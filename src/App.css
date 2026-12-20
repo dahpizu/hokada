@@ -14221,20 +14221,4 @@ html.rider-offline body {
   font-weight: 700;
 }
 
-.rider-job-express {
-  display: block;
-  margin-top: 6px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: #fef3c7;
-  color: #92400e;
-  font-weight: 800;
-}
 
-.simple-booking-speed-hint {
-  display: block;
-  margin-top: 6px;
-  color: #6b7280;
-  font-size: 12.5px;
-  line-height: 1.4;
-}
