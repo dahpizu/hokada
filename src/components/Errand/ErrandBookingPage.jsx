@@ -485,7 +485,6 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
         </>
       )}
 
-      {formError && <p className="errand-form-error" role="alert">{formError}</p>}
 
       {step === 1 && listOpen && (
         <>
@@ -533,7 +532,12 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
         </>
       )}
 
-      <div className="wizard-footer">
+      <div className={`wizard-footer ${formError ? "has-error" : ""}`}>
+        {formError && (
+          <p className="errand-form-error wizard-footer-error" role="alert">
+            {formError}
+          </p>
+        )}
         {step === 1 && (
           <button
             type="button"

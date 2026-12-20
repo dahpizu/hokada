@@ -770,7 +770,15 @@ export default function RiderApp() {
           </button>
         )}
 
-        {message && <div className="rider-message">{message}</div>}
+        {/* Shown just above the tab bar, so it's seen wherever the button was. */}
+        {message && (
+          <div className="rider-message rider-message-toast" role="alert">
+            <span>{message}</span>
+            <button type="button" onClick={() => setMessage("")} aria-label="Close message">
+              ×
+            </button>
+          </div>
+        )}
 
         <section className="rider-section-heading">
           <div>

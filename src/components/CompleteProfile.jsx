@@ -72,8 +72,6 @@ export default function CompleteProfile({ user, onDone }) {
             <p>Riders call this number when they are on the way to you.</p>
           </div>
 
-          {error && <div className="auth-message error">{error}</div>}
-
           <form onSubmit={save} className="auth-form">
             <div className="name-pair">
               <div className="form-section">
@@ -118,6 +116,8 @@ export default function CompleteProfile({ user, onDone }) {
                 />
               </div>
             </div>
+
+            {error && <div className="auth-message error">{error}</div>}
 
             <button type="submit" className="primary-button full-width auth-submit" disabled={saving}>
               {saving ? "Saving…" : "Continue"}

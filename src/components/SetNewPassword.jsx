@@ -55,8 +55,6 @@ export default function SetNewPassword({ client, isRider = false, onDone }) {
             <p>{PASSWORD_RULE}</p>
           </div>
 
-          {error && <div className="auth-message error">{error}</div>}
-
           <form onSubmit={save} className="auth-form">
             <div className="form-section">
               <label htmlFor="new-password">New password</label>
@@ -102,6 +100,8 @@ export default function SetNewPassword({ client, isRider = false, onDone }) {
                 </button>
               </div>
             </div>
+
+            {error && <div className="auth-message error">{error}</div>}
 
             <button type="submit" className="primary-button full-width auth-submit" disabled={saving}>
               {saving ? "Saving..." : "Save new password"}

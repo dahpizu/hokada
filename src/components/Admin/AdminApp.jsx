@@ -464,10 +464,20 @@ function SectionHeader({ title, loading, onReload, children }) {
   );
 }
 
+// Errors and confirmations sit just above the tab bar, so they're seen
+// right after tapping a button anywhere on the page. × hides one.
 function Notice({ error, message }) {
-  if (error) return <p className="admin-notice error">{error}</p>;
-  if (message) return <p className="admin-notice">{message}</p>;
-  return null;
+  const text = error || message;
+  const [hidden, setHidden] = useState(null);
+  if (!text || hidden === text) return null;
+  return (
+    <p className={`admin-notice admin-notice-toast ${error ? "error" : ""}`} role={error ? "alert" : "status"}>
+      <span>{text}</span>
+      <button type="button" onClick={() => setHidden(text)} aria-label="Close message">
+        ×
+      </button>
+    </p>
+  );
 }
 
 /* ---------------------------------------------------------------- */

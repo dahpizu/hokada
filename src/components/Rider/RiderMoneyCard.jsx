@@ -71,7 +71,7 @@ export default function RiderMoneyCard({ refreshKey, onBankSaved }) {
         </div>
       </div>
 
-      {error && <p className="rider-money-error">{error}</p>}
+      {error && !editing && <p className="rider-money-error">{error}</p>}
 
       {balance && (
         <>
@@ -201,6 +201,11 @@ export default function RiderMoneyCard({ refreshKey, onBankSaved }) {
       {editing ? (
         <form className="rider-bank-form" onSubmit={saveBank}>
           <BankAccountFields value={form} onChange={setForm} apiRequest={riderApiRequest} />
+          {error && (
+            <p className="rider-money-error" role="alert">
+              {error}
+            </p>
+          )}
           <div className="rider-bank-actions">
             <button type="button" className="rider-secondary-button" onClick={() => setEditing(false)}>
               Cancel
