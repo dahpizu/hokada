@@ -71,3 +71,37 @@ CREATE TABLE IF NOT EXISTS public.customer_bank_accounts (
 
 ALTER TABLE public.customer_bank_accounts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.customer_bank_accounts FROM anon, authenticated;
+
+-- Names can be changed once. After a sign-up name has been changed one time
+-- (or checked against a bank account), only HOKADA support can change it.
+ALTER TABLE public.rider_profiles
+  ADD COLUMN IF NOT EXISTS name_changed_at timestamptz;
+
+CREATE OR REPLACE FUNCTION public.protect_customer_locked_name()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path TO 'public'
+AS $$
+BEGIN
+  -- auth.uid() is set for app users and empty for the HOKADA server.
+  IF auth.uid() IS NOT NULL THEN
+    IF TG_OP = 'INSERT' THEN
+      NEW.name_locked_at := NULL;
+    ELSE
+      IF NEW.name_locked_at IS DISTINCT FROM OLD.name_locked_at THEN
+        RAISE EXCEPTION 'Only HOKADA can change the name lock';
+      END IF;
+      IF NEW.full_name IS DISTINCT FROM OLD.full_name THEN
+        IF OLD.name_locked_at IS NOT NULL THEN
+          RAISE EXCEPTION 'To change your name, contact HOKADA support.';
+        END IF;
+        -- The one change: after this the name is locked.
+        IF COALESCE(btrim(OLD.full_name), '') <> '' THEN
+          NEW.name_locked_at := now();
+        END IF;
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
