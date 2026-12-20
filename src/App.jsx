@@ -26,7 +26,7 @@ import { rememberAccount } from "./lib/recentAccounts";
 import DeleteAccount from "./components/DeleteAccount";
 import CompleteProfile from "./components/CompleteProfile";
 import NotificationPrompt from "./components/NotificationPrompt";
-import { PasskeyOffer, PasskeySettings } from "./components/PasskeyButtons";
+import { PasskeyOffer } from "./components/PasskeyButtons";
 import InstallPrompt from "./components/InstallPrompt";
 import { scrollToTop } from "./lib/scrollToTop";
 import OrdersPage from "./components/Orders/OrdersPage";
@@ -2976,10 +2976,6 @@ function ProfilePage({ customerUser, onBack, onLogout }) {
             <CustomerBankAccount profileName={profile?.full_name} />
           </div>
         )}
-
-        <div className="profile-menu-panel passkey-profile-panel">
-          <PasskeySettings client={supabase} app="customer" />
-        </div>
 
         <a
           className="profile-menu-item"

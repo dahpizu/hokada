@@ -8,8 +8,6 @@ import { WhatsAppIcon } from "../WhatsAppButton";
 import NotificationPrompt from "../NotificationPrompt";
 import DeleteAccount from "../DeleteAccount";
 import VerificationLevel from "./VerificationLevel";
-import { PasskeySettings } from "../PasskeyButtons";
-import { riderSupabase } from "../../lib/supabase";
 
 // "I carry pets": only riders who switch it on get pet deliveries.
 function PetSwitch({ profile, onSaved }) {
@@ -163,10 +161,6 @@ export default function RiderProfilePage({
       {profile?.approval_status === "approved" && profile?.can_carry_pets && (
         <PetSwitch profile={profile} onSaved={onSaved} />
       )}
-
-      <div className="rider-panel">
-        <PasskeySettings client={riderSupabase} app="rider" />
-      </div>
 
       {detailsMissing && !editing && (
         <button type="button" className="rider-profile-alert" onClick={startEditing}>

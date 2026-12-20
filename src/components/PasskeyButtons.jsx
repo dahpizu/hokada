@@ -92,7 +92,7 @@ export function PasskeyOffer({ client, app }) {
         <button type="button" className="passkey-secondary" onClick={notNow} disabled={busy}>
           Not now
         </button>
-        <small>You can change this any time in your Profile.</small>
+        <small>You can always sign in with your password too.</small>
       </div>
     </div>
   );
