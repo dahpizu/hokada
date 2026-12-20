@@ -10,6 +10,7 @@ import { ErrandJobDetails, ReceiptCapture } from "./ErrandRiderPanel";
 import RiderMoneyCard from "./RiderMoneyCard";
 import RiderProfilePage from "./RiderProfilePage";
 import RiderVerification from "./RiderVerification";
+import AppUpdateButton from "../AppUpdateButton";
 import UpcomingJobs from "./UpcomingJobs";
 import TripPanel from "./TripPanel";
 import { MAX_TRIP_JOBS } from "../../../shared/trips.js";
@@ -653,22 +654,24 @@ export default function RiderApp() {
   return (
     <div className={`rider-app ${isOnline ? "is-online" : "is-offline"}`}>
       <header className="rider-header">
-        <div>
-          <div className="rider-brand">
-            HOKADA <span>RIDER</span>
+        <div className="rider-header-brand">
+          <img src={`${import.meta.env.BASE_URL}hokada-rider-icon.svg`} alt="" className="rider-header-icon" />
+          <div>
+            <div className="rider-brand">
+              HOKADA <span>RIDER</span>
+            </div>
+            <div className="rider-subtitle">Delivery partner dashboard</div>
           </div>
-          <div className="rider-subtitle">Delivery partner dashboard</div>
         </div>
 
         <div className="rider-header-actions">
-          <button
-            className={`rider-online-toggle ${isOnline ? "online" : "offline"}`}
-            onClick={() => updateOnlineStatus(!isOnline)}
-          >
-            <Power size={16} />
-            {isOnline ? "Online" : "Offline"}
-          </button>
-
+          <AppUpdateButton
+            onRefresh={() =>
+              session?.user?.id
+                ? Promise.allSettled([loadRiderProfile(session.user.id), loadDelivery(false)])
+                : undefined
+            }
+          />
         </div>
       </header>
 
@@ -723,6 +726,26 @@ export default function RiderApp() {
         <InstallPrompt app="rider" />
         <NotificationPrompt app="rider" apiRequest={riderApiRequest} />
         <AnnouncementBanner audience="riders" apiRequest={riderApiRequest} />
+
+        {riderProfile?.approval_status === "approved" && (
+          <button
+            type="button"
+            className={`rider-big-switch ${isOnline ? "online" : "offline"}`}
+            onClick={() => updateOnlineStatus(!isOnline)}
+            role="switch"
+            aria-checked={isOnline}
+          >
+            <span className="rider-big-switch-text">
+              <strong>{isOnline ? "You're online" : "You're offline"}</strong>
+              <span>{isOnline ? "Getting new jobs. Tap to go offline." : "Tap to go online and get jobs."}</span>
+            </span>
+            <span className="rider-big-switch-track" aria-hidden="true">
+              <span className="rider-big-switch-knob">
+                <Power size={16} />
+              </span>
+            </span>
+          </button>
+        )}
 
         {message && <div className="rider-message">{message}</div>}
 

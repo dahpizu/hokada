@@ -1,0 +1,82 @@
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, RefreshCw, Sparkles } from "lucide-react";
+
+const CHECK_EVERY_MS = 30 * 60 * 1000;
+
+async function getRegistration() {
+  if (typeof navigator === "undefined" || !navigator.serviceWorker) return null;
+  try {
+    return (await navigator.serviceWorker.getRegistration()) || null;
+  } catch {
+    return null;
+  }
+}
+
+/*
+ * "Up to date" pill: tap to refresh the page's data and check for a newer
+ * version of the app. When a newer version has downloaded, it turns into
+ * "Update" and a tap loads it, so nobody is stuck on an old copy.
+ */
+export default function AppUpdateButton({ onRefresh, className = "" }) {
+  const [state, setState] = useState("idle"); // idle | checking | done | available
+  const newVersion = useRef(false);
+
+  useEffect(() => {
+    const sw = typeof navigator !== "undefined" ? navigator.serviceWorker : null;
+    if (!sw) return undefined;
+    const hadController = Boolean(sw.controller);
+    // The app's service worker takes over as soon as a new version installs.
+    const onNewVersion = () => {
+      if (!hadController) return;
+      newVersion.current = true;
+      setState("available");
+    };
+    sw.addEventListener("controllerchange", onNewVersion);
+    let timer;
+    getRegistration().then((registration) => {
+      if (!registration) return;
+      if (registration.waiting && hadController) onNewVersion();
+      registration.update().catch(() => {});
+      timer = setInterval(() => registration.update().catch(() => {}), CHECK_EVERY_MS);
+    });
+    return () => {
+      sw.removeEventListener("controllerchange", onNewVersion);
+      clearInterval(timer);
+    };
+  }, []);
+
+  async function tap() {
+    if (state === "checking") return;
+    if (newVersion.current) {
+      window.location.reload();
+      return;
+    }
+    setState("checking");
+    const registration = await getRegistration();
+    await Promise.allSettled([onRefresh?.(), registration?.update()]);
+    // Give a just-found version a moment to install and take over.
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    if (newVersion.current) {
+      window.location.reload();
+      return;
+    }
+    setState("done");
+    setTimeout(() => setState((current) => (current === "done" ? "idle" : current)), 2500);
+  }
+
+  const label =
+    state === "available" ? "Update" : state === "checking" ? "Checking…" : state === "done" ? "Up to date ✓" : "Up to date";
+  const Icon = state === "available" ? Sparkles : state === "checking" ? RefreshCw : CheckCircle2;
+
+  return (
+    <button
+      type="button"
+      className={`app-update-button ${state} ${className}`}
+      onClick={tap}
+      aria-label={state === "available" ? "A new version is ready. Tap to update." : "Refresh and check for updates"}
+    >
+      <Icon size={15} className={state === "checking" ? "spin" : ""} />
+      {label}
+    </button>
+  );
+}
