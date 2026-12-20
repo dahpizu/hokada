@@ -576,10 +576,9 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
             {quoteError && <p className="live-price-hint live-price-error">{quoteError}</p>}
 
             <p className="errand-change-note">
-              <Wallet size={16} />
+              <Wallet size={13} />
               <span>
-                If the rider spends less than you paid for groceries, the difference goes
-                straight into your <strong>Hokada Change</strong> wallet.
+                Unspent grocery money goes to your <strong>Hokada Change</strong>
               </span>
             </p>
           </section>
