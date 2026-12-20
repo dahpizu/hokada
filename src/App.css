@@ -13553,3 +13553,34 @@ html.rider-offline body {
 .pet-toggle.on i {
   transform: translateX(20px);
 }
+
+/* Past addresses offered while typing */
+.address-matches.inline {
+  margin-top: 6px;
+  overflow: hidden;
+  border: 1px solid #e8e2d6;
+  border-radius: 14px;
+  background: #fff;
+}
+.address-matches button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 14px;
+  border: 0;
+  border-bottom: 1px solid #f3eee6;
+  background: #fff;
+  color: #14213d;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.address-matches button:hover {
+  background: #fff7ed;
+}
+.address-matches button svg {
+  flex-shrink: 0;
+  color: #f97316;
+}

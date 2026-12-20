@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, History, LocateFixed, MapPin, Search, X } from "lucide-react";
 import { rememberAddress, useSavedAddresses } from "../lib/savedAddresses";
 import { customerApiRequest } from "../lib/customerApi";
+import AddressMatches from "./AddressMatches";
+import { matchAddresses } from "../lib/addressMatches";
 import { ADDRESS_PART_LABELS, addressParts, addressProblem } from "../../shared/addressCheck.js";
 
 function newSessionToken() {
@@ -187,9 +189,17 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
   const inputRef = useRef(null);
   const { recent: savedAddresses } = useSavedAddresses();
   const [savedOpen, setSavedOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
 
   const isConfirmed = confirmed ?? (pickedAddress !== null && pickedAddress === value);
   const parts = addressParts(value);
+  // Past addresses that fit what's typed so far, e.g. "22" → "22 Adeola Street…".
+  const typedMatches = focused ? matchAddresses(savedAddresses.map((entry) => entry.address), value) : [];
+
+  function pickSaved(address) {
+    const entry = savedAddresses.find((item) => item.address === address);
+    if (entry) confirm(entry.address, entry.coords);
+  }
 
   useEffect(() => {
     const search = query.trim();
@@ -415,13 +425,17 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
             if (message && !addressProblem(event.target.value)) setMessage("");
           }}
           onFocus={() => {
+            setFocused(true);
             if (value.trim().length >= 3) {
               setQuery(value);
               setOpen(true);
             }
           }}
           onBlur={(event) => {
-            window.setTimeout(() => setOpen(false), 180);
+            window.setTimeout(() => {
+              setOpen(false);
+              setFocused(false);
+            }, 180);
             // Leaving the box keeps what was typed (unless they tapped a suggestion or "use my location").
             if (!pickerRef.current?.contains(event.relatedTarget) && value.trim().length >= 6) keepTyped();
           }}
@@ -456,8 +470,15 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
         </ul>
       )}
 
+      {typedMatches.length > 0 && !(open && value.trim().length >= 6) && (
+        <div className="address-suggestions">
+          <AddressMatches matches={typedMatches} onPick={pickSaved} />
+        </div>
+      )}
+
       {open && value.trim().length >= 6 && (
         <div className="address-suggestions" id={listId} role="listbox">
+          <AddressMatches matches={typedMatches} onPick={pickSaved} />
           {addressProblem(value) ? (
             <div className="address-use-typed incomplete" role="note">
               <MapPin size={18} aria-hidden="true" />

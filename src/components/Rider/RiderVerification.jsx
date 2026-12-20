@@ -7,6 +7,35 @@ import { ID_TYPES, parseKyc, vehicleNeedsPlate } from "../../../shared/riderKyc.
 import CameraCapture from "./CameraCapture";
 import { clearDraft, loadPhotoDraft, loadTextDraft, savePhotoDraft, saveTextDraft } from "../../lib/formDraft";
 
+import AddressMatches from "../AddressMatches";
+import { matchAddresses, rememberTypedAddresses, typedAddresses } from "../../lib/addressMatches";
+
+// An address box that offers addresses typed before on this phone.
+function AddressInput({ value, onChange, ...props }) {
+  const [focused, setFocused] = useState(false);
+  const matches = focused ? matchAddresses(typedAddresses(), value) : [];
+  return (
+    <>
+      <input
+        {...props}
+        value={value}
+        onChange={onChange}
+        autoComplete="off"
+        onFocus={() => setFocused(true)}
+        onBlur={() => window.setTimeout(() => setFocused(false), 180)}
+      />
+      <AddressMatches
+        className="inline"
+        matches={matches}
+        onPick={(address) => {
+          onChange({ target: { value: address } });
+          setFocused(false);
+        }}
+      />
+    </>
+  );
+}
+
 const IN_PAGE_CAMERA = typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
 
 const BUCKET = "rider-documents";
@@ -337,6 +366,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         method: "POST",
         body: JSON.stringify({ ...withLegalName(wantId ? form : basicOnly(form, status?.details)), photos }),
       });
+      rememberTypedAddresses(form.homeAddress, form.guarantorAddress);
       setStatus((previous) => ({ ...previous, status: "submitted", reviewNote: null }));
       setJustSent(true);
       setEditing(false);
@@ -438,7 +468,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         </label>
         <label>
           Home address
-          <input value={form.homeAddress} name="homeAddress" onChange={update("homeAddress")} placeholder="Street, area, state" required />
+          <AddressInput value={form.homeAddress} name="homeAddress" onChange={update("homeAddress")} placeholder="Street, area, state" required />
         </label>
         <div className="kyc-photos">{photoPicker("selfie")}</div>
       </section>
@@ -515,7 +545,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
             </label>
             <label>
               Guarantor’s address
-              <input value={form.guarantorAddress || ""} name="guarantorAddress" onChange={update("guarantorAddress")} required />
+              <AddressInput value={form.guarantorAddress || ""} name="guarantorAddress" onChange={update("guarantorAddress")} required />
             </label>
             <h3 className="kyc-subhead">Emergency contact</h3>
             <label>

@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 //   current  the "Deliver to" address chosen on the home page
 //   recent   the last few addresses picked anywhere (newest first)
 const KEY = "hokada.addresses.v1";
-const MAX_RECENT = 6;
+const MAX_RECENT = 12;
 const EVENT = "hokada:addresses";
 
 let owner = "signed-out";
