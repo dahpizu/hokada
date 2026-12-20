@@ -7,6 +7,7 @@ import { WhatsAppIcon } from "../WhatsAppButton";
 import NotificationPrompt from "../NotificationPrompt";
 import DeleteAccount from "../DeleteAccount";
 import VerificationLevel from "./VerificationLevel";
+import { APP_VERSION } from "../../lib/appVersion";
 
 // "I carry pets": only riders who switch it on get pet deliveries.
 function PetSwitch({ profile, onSaved }) {
@@ -296,7 +297,7 @@ export default function RiderProfilePage({
       </button>
 
       <DeleteAccount apiRequest={riderApiRequest} isRider onDeleted={onAccountDeleted} />
-      <p className="app-build-label">App version: {typeof __APP_BUILD__ === "string" ? __APP_BUILD__ : "dev"}</p>
+      <p className="app-build-label">App version {APP_VERSION}</p>
     </div>
   );
 }
