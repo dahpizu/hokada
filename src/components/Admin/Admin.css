@@ -1817,3 +1817,13 @@
   cursor: pointer;
 }
 
+
+.admin-signup-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 13px;
+  line-height: 1.45;
+}
