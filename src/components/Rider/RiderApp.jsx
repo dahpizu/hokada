@@ -1,4 +1,5 @@
 import { createElement, useEffect, useRef, useState } from "react";
+import { usePricesVersion } from "../../lib/prices";
 import HokadaLoader from "../HokadaLoader";
 import RiderLocationBroadcaster from "../RiderLocationBroadcaster";
 import { openedFromPasswordReset, riderSupabase as supabase } from "../../lib/supabase";
@@ -65,6 +66,7 @@ const ACTIVE_STATUSES = [
 
 
 export default function RiderApp() {
+  usePricesVersion();
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [resettingPassword, setResettingPassword] = useState(openedFromPasswordReset);

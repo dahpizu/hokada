@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PET_RIDER_SHARE } from "../../../shared/pricing.js";
 import { LegalLink } from "../LegalSheet";
 import { Bike, FileText, LogOut, Pencil, Phone, ShieldCheck, Star, User } from "lucide-react";
 import { riderApiRequest } from "../../lib/riderApi";
@@ -36,7 +37,7 @@ function PetSwitch({ profile, onSaved }) {
         <div>
           <strong>🐾 I carry pets</strong>
           <p>
-            Get pet deliveries (cats, puppies, small dogs) in a closed carrier. They pay extra, and you get 80% as usual.
+            Get pet deliveries (cats, puppies, small dogs) in a closed carrier. They pay much more than parcels, and you get {Math.round(PET_RIDER_SHARE * 100)}% of the fee.
           </p>
         </div>
         <button
@@ -191,8 +192,14 @@ export default function RiderProfilePage({
                 readOnly={Boolean(profile?.name_locked)}
                 required
               />
-              {profile?.name_locked && (
-                <small className="name-locked-note">Your name is checked against your ID and bank. To change it, contact HOKADA support.</small>
+              {profile?.name_locked ? (
+                <small className="name-locked-note">
+                  {profile?.name_changed_at
+                    ? "You’ve already changed your name once. To change it again, contact HOKADA support."
+                    : "Your name is checked against your ID and bank. To change it, contact HOKADA support."}
+                </small>
+              ) : (
+                <small className="name-locked-note">You can change your name once. Use your name exactly as on your ID.</small>
               )}
             </label>
             <label>

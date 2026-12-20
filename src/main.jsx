@@ -2,6 +2,7 @@ import { StrictMode, Suspense, lazy } from "react";
 import HokadaLoader from "./components/HokadaLoader";
 import SplashScreen from "./components/SplashScreen";
 import EmailConfirmedNotice from "./components/EmailConfirmedNotice";
+import { loadPrices } from "./lib/prices";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import "./App.css";
@@ -13,6 +14,8 @@ import AppFooter from "./components/AppFooter";
 // Every page opens at the top; don't let the browser restore an old
 // scroll position on back, forward or reload.
 if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+
+loadPrices();
 
 const App = lazy(() => import("./App.jsx"));
 const RiderApp = lazy(() => import("./components/Rider/RiderApp.jsx"));

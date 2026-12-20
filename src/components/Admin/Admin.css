@@ -1287,3 +1287,58 @@
   font: inherit;
   font-size: 13px;
 }
+
+/* Delivery prices & rider share */
+.admin-delivery-prices {
+  margin-bottom: 18px;
+  padding: 14px;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  background: #fff;
+}
+.admin-delivery-prices-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.admin-delivery-prices-toggle > span:first-child {
+  display: grid;
+  gap: 2px;
+}
+.admin-delivery-prices-toggle small {
+  color: #6b7280;
+  font-size: 12.5px;
+}
+.admin-delivery-prices-toggle > span:last-child {
+  font-weight: 800;
+  color: #f97316;
+}
+.admin-price-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.admin-price-grid label {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #374151;
+}
+.admin-price-grid input {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  font: inherit;
+}

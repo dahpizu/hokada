@@ -147,8 +147,16 @@ function Withdrawals({ wallet, onChanged }) {
   }
 
   function start() {
+    // Their saved bank account (Profile → Bank account) is filled in for them.
+    const saved = wallet.bank;
     const last = withdrawals[0];
-    setForm({ amount: String(balanceNaira), bankCode: "", accountNumber: last?.account_number || "", accountName: "", bankName: "" });
+    setForm({
+      amount: String(balanceNaira),
+      bankCode: saved?.bankCode || "",
+      accountNumber: saved?.accountNumber || last?.account_number || "",
+      accountName: "",
+      bankName: "",
+    });
     setMessage({ error: "", done: "" });
     setOpen(true);
   }
@@ -234,6 +242,92 @@ function Withdrawals({ wallet, onChanged }) {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+// Profile → Bank account: the customer's own account for Hokada Change
+// withdrawals. The bank confirms the name; it must match their profile name.
+export function CustomerBankAccount({ profileName }) {
+  const { wallet, error: loadError, reload } = useHokadaChange();
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({ bankCode: "", accountNumber: "", accountName: "", bankName: "" });
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState({ error: "", done: "" });
+  const bank = wallet?.bank;
+
+  function startEditing() {
+    setForm({ bankCode: "", accountNumber: "", accountName: "", bankName: "" });
+    setMessage({ error: "", done: "" });
+    setEditing(true);
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    if (!form.accountName) {
+      setMessage({ error: "Choose your bank and enter your account number so we can check it.", done: "" });
+      return;
+    }
+    setBusy(true);
+    setMessage({ error: "", done: "" });
+    try {
+      await customerApiRequest("/api/customer/bank-account", {
+        method: "POST",
+        body: JSON.stringify({ bankCode: form.bankCode, accountNumber: form.accountNumber }),
+      });
+      setEditing(false);
+      setMessage({ error: "", done: "✓ Bank account saved. Withdrawals from Hokada Change go here." });
+      reload();
+    } catch (saveError) {
+      setMessage({ error: saveError.message, done: "" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!wallet && !loadError) return <p className="customer-bank-note">Loading…</p>;
+
+  return (
+    <div className="customer-bank">
+      {bank && !editing && (
+        <div className="customer-bank-saved">
+          <span className="customer-bank-check">✓</span>
+          <div>
+            <strong>{bank.accountName}</strong>
+            <span>
+              {bank.bankName} ····{String(bank.accountNumber).slice(-4)}
+            </span>
+            <small>Confirmed by the bank</small>
+          </div>
+        </div>
+      )}
+      {!bank && !editing && (
+        <p className="customer-bank-note">
+          Add your bank account to withdraw Hokada Change (refunds and shopping change). It must be in your own name
+          {profileName ? <>: <strong>{profileName}</strong></> : ""}.
+        </p>
+      )}
+      {editing ? (
+        <form className="hokada-withdraw-form" onSubmit={save}>
+          <BankAccountFields value={form} onChange={(next) => setForm((current) => ({ ...current, ...next }))} apiRequest={customerApiRequest} />
+          {message.error && <p className="live-price-hint live-price-error">{message.error}</p>}
+          <div className="hokada-withdraw-actions">
+            <button type="submit" className="primary-button" disabled={busy || !form.accountName}>
+              {busy ? "Saving…" : "Save bank account"}
+            </button>
+            <button type="button" className="secondary-button" disabled={busy} onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <button type="button" className="secondary-button full-width" onClick={startEditing}>
+          {bank ? "Change bank account" : "Add bank account"}
+        </button>
+      )}
+      {!editing && message.error && <p className="live-price-hint live-price-error">{message.error}</p>}
+      {message.done && <p className="live-price-hint">{message.done}</p>}
+      {loadError && <p className="live-price-hint live-price-error">{loadError}</p>}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { riderPayFor } from "../../../shared/pricing.js";
 import { CalendarClock, MapPin } from "lucide-react";
 import { riderApiRequest } from "../../lib/riderApi";
 import { describeSchedule } from "../../../shared/deliverySlots.js";
@@ -107,7 +108,7 @@ export default function UpcomingJobs({ blockReason, onTrip, onStarted }) {
         <article key={job.id} className="upcoming-card booked">
           <div className="upcoming-card-top">
             <span className="upcoming-pill">Booked by you</span>
-            <strong>{formatNaira(job.rider_earnings ?? Number(job.delivery_fee) * 0.8)}</strong>
+            <strong>{formatNaira(riderPayFor(job))}</strong>
           </div>
           <JobLine job={job} />
           <div className="upcoming-actions">
@@ -130,7 +131,7 @@ export default function UpcomingJobs({ blockReason, onTrip, onStarted }) {
         <article key={job.id} className="upcoming-card">
           <div className="upcoming-card-top">
             <span className="upcoming-pill open">Open</span>
-            <strong>{formatNaira(job.rider_earnings ?? Number(job.delivery_fee) * 0.8)}</strong>
+            <strong>{formatNaira(riderPayFor(job))}</strong>
           </div>
           <JobLine job={job} />
           <div className="upcoming-actions">

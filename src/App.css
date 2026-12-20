@@ -13857,3 +13857,64 @@ html.rider-offline body {
   margin-top: 3px;
   animation: hl-spin 1s linear infinite;
 }
+
+/* Profile → Bank account */
+.profile-menu-button {
+  border: 0;
+  border-bottom: 1px solid rgba(10, 15, 26, 0.06);
+  font: inherit;
+  cursor: pointer;
+}
+.profile-menu-button .profile-menu-caret {
+  margin-left: auto;
+  transition: transform 0.2s;
+}
+.profile-menu-button.open .profile-menu-caret {
+  transform: rotate(90deg);
+}
+.profile-menu-panel {
+  padding: 4px 18px 18px;
+  background: #fff;
+  border-bottom: 1px solid rgba(10, 15, 26, 0.06);
+}
+.customer-bank {
+  display: grid;
+  gap: 10px;
+}
+.customer-bank-note {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #4b5563;
+}
+.customer-bank-saved {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #f0fdf4;
+}
+.customer-bank-saved div {
+  display: grid;
+  gap: 2px;
+}
+.customer-bank-saved span,
+.customer-bank-saved small {
+  font-size: 13px;
+  color: #4b5563;
+}
+.customer-bank-saved small {
+  color: #15803d;
+  font-weight: 700;
+}
+.customer-bank-check {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #16a34a;
+  color: #fff;
+  font-weight: 900;
+}

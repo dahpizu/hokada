@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { riderPayFor } from "../../../shared/pricing.js";
 import { Flag, MapPin, Navigation, Package, Plus } from "lucide-react";
 import { riderApiRequest } from "../../lib/riderApi";
 import { MAX_TRIP_JOBS, planRoute, routeMapsUrl } from "../../../shared/trips.js";
@@ -111,7 +112,7 @@ export default function TripPanel({ trip, focusedId, suggestions, onFocus, onAdd
           {suggestions.map((job) => (
             <div key={job.id} className="trip-suggestion">
               <div className="trip-suggestion-top">
-                <strong>{formatNaira(job.rider_earnings ?? Number(job.delivery_fee) * 0.8)}</strong>
+                <strong>{formatNaira(riderPayFor(job))}</strong>
                 <span>{job.km_from_trip} km from your route</span>
               </div>
               <div className="upcoming-route">

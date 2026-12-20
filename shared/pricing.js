@@ -1,22 +1,23 @@
 // Single source of truth for HOKADA delivery pricing.
 // Used by the API (authoritative price) and the frontend (display only).
 
-export const BASE_FEE = 800;
-export const PRICE_PER_KM = 150;
-export const EXPRESS_FEE = 500;
-export const PACKAGE_FEES = Object.freeze({ Small: 0, Medium: 300, Large: 700 });
+// HOKADA can change these from Admin → Prices. The server loads the saved
+// prices (setRates) and the apps fetch them from /api/prices; these `let`
+// exports are live, so every importer sees the current value.
+export let BASE_FEE = 800;
+export let PRICE_PER_KM = 150;
+export let EXPRESS_FEE = 500;
+export const PACKAGE_FEES = { Small: 0, Medium: 300, Large: 700 };
 
 export const PACKAGE_TYPES = Object.keys(PACKAGE_FEES);
 
 // Pets travel as parcels: Express only, in a closed carrier, with riders who
 // chose to carry pets. The extra covers the care and the trip on its own.
-export const PET_TYPES = Object.freeze({
-  "Small pet": { label: "Small pet", examples: "cat, puppy, rabbit or bird", fee: 2000 },
-  "Medium pet": { label: "Medium dog", examples: "dog up to knee height", fee: 4000 },
-});
-export const PET_FEES = Object.freeze(
-  Object.fromEntries(Object.entries(PET_TYPES).map(([key, pet]) => [key, pet.fee]))
-);
+export const PET_TYPES = {
+  "Small pet": { label: "Small pet", examples: "cat, puppy, rabbit or bird", fee: 10000 },
+  "Medium pet": { label: "Medium dog", examples: "dog up to knee height", fee: 15000 },
+};
+export const PET_FEES = Object.fromEntries(Object.entries(PET_TYPES).map(([key, pet]) => [key, pet.fee]));
 export const PARCEL_PACKAGE_TYPES = [...PACKAGE_TYPES, ...Object.keys(PET_TYPES)];
 export const PET_RULES = Object.freeze([
   "The pet is in a closed carrier or cage the rider can hold or strap on.",
@@ -68,7 +69,7 @@ export function priceForDistance(distanceKm, packageType, deliveryType) {
 // The customer picks items from a price list and prepays the errand fee plus
 // the estimated basket total and a small price buffer. Anything the rider
 // does not spend is credited to the customer's Hokada Change wallet.
-export const ERRAND_SHOPPING_FEE = 1000;
+export let ERRAND_SHOPPING_FEE = 1000;
 export const MIN_GOODS_TOTAL = 500;
 export const MAX_GOODS_TOTAL = 300000;
 // Shelf prices move; the buffer lets the rider buy the full list anyway.
@@ -79,7 +80,7 @@ export const MIN_CUSTOM_ITEM_PRICE = 100;
 export const MAX_CUSTOM_ITEM_PRICE = 300000;
 
 // Each extra supermarket in the same order adds this, on top of the longer route.
-export const EXTRA_STOP_FEE = 1000;
+export let EXTRA_STOP_FEE = 1000;
 
 export function priceErrand(distanceKm, packageType, deliveryType, extraStops = 0) {
   const delivery = priceForDistance(distanceKm, packageType, deliveryType);
@@ -148,4 +149,91 @@ export function estimateRoadRoute(pickupLat, pickupLng, dropoffLat, dropoffLng) 
     distanceKm,
     durationMinutes: Math.ceil((distanceKm / FALLBACK_SPEED_KMH) * 60),
   };
+}
+
+// The rider's share of the delivery fee (HOKADA keeps the rest).
+// Pet jobs have their own share.
+export let RIDER_SHARE = 0.8;
+export let PET_RIDER_SHARE = 0.6;
+
+export function riderShareFor(packageType) {
+  return isPet(packageType) ? PET_RIDER_SHARE : RIDER_SHARE;
+}
+
+// Everything HOKADA can change from Admin, with the allowed range.
+export const RATE_FIELDS = Object.freeze([
+  { key: "baseFee", label: "Base fee (every delivery)", min: 0, max: 20000 },
+  { key: "pricePerKm", label: "Price per km", min: 0, max: 5000 },
+  { key: "packageSmall", label: "Small package extra", min: 0, max: 20000 },
+  { key: "packageMedium", label: "Medium package extra", min: 0, max: 20000 },
+  { key: "packageLarge", label: "Large package extra", min: 0, max: 50000 },
+  { key: "petSmall", label: "Small pet extra", min: 0, max: 200000 },
+  { key: "petMedium", label: "Medium dog extra", min: 0, max: 200000 },
+  { key: "shoppingFee", label: "Shopping fee (groceries)", min: 0, max: 20000 },
+  { key: "extraStopFee", label: "Second supermarket extra", min: 0, max: 20000 },
+  { key: "expressFee", label: "Express shopping extra", min: 0, max: 20000 },
+  { key: "riderPercent", label: "Rider's share, normal jobs (%)", min: 30, max: 95 },
+  { key: "petRiderPercent", label: "Rider's share, pet jobs (%)", min: 30, max: 95 },
+]);
+
+export function currentRates() {
+  return {
+    baseFee: BASE_FEE,
+    pricePerKm: PRICE_PER_KM,
+    packageSmall: PACKAGE_FEES.Small,
+    packageMedium: PACKAGE_FEES.Medium,
+    packageLarge: PACKAGE_FEES.Large,
+    petSmall: PET_TYPES["Small pet"].fee,
+    petMedium: PET_TYPES["Medium pet"].fee,
+    shoppingFee: ERRAND_SHOPPING_FEE,
+    extraStopFee: EXTRA_STOP_FEE,
+    expressFee: EXPRESS_FEE,
+    riderPercent: Math.round(RIDER_SHARE * 100),
+    petRiderPercent: Math.round(PET_RIDER_SHARE * 100),
+  };
+}
+
+export const DEFAULT_RATES = Object.freeze(currentRates());
+
+// Checks a set of prices; returns { rates } or { error }.
+export function cleanRates(input) {
+  const rates = {};
+  for (const field of RATE_FIELDS) {
+    const value = Number(input?.[field.key] ?? DEFAULT_RATES[field.key]);
+    if (!Number.isInteger(value) || value < field.min || value > field.max) {
+      return { error: `${field.label}: enter a whole number from ${field.min} to ${field.max.toLocaleString("en-NG")}.` };
+    }
+    rates[field.key] = value;
+  }
+  return { rates };
+}
+
+// Use these prices from now on (anything missing or invalid keeps the default).
+export function setRates(input) {
+  const { rates } = cleanRates({ ...DEFAULT_RATES, ...(input || {}) });
+  const use = rates || DEFAULT_RATES;
+  BASE_FEE = use.baseFee;
+  PRICE_PER_KM = use.pricePerKm;
+  PACKAGE_FEES.Small = use.packageSmall;
+  PACKAGE_FEES.Medium = use.packageMedium;
+  PACKAGE_FEES.Large = use.packageLarge;
+  PET_TYPES["Small pet"].fee = use.petSmall;
+  PET_TYPES["Medium pet"].fee = use.petMedium;
+  PET_FEES["Small pet"] = use.petSmall;
+  PET_FEES["Medium pet"] = use.petMedium;
+  ERRAND_SHOPPING_FEE = use.shoppingFee;
+  EXTRA_STOP_FEE = use.extraStopFee;
+  EXPRESS_FEE = use.expressFee;
+  RIDER_SHARE = use.riderPercent / 100;
+  PET_RIDER_SHARE = use.petRiderPercent / 100;
+  return use;
+}
+
+// What the rider earns on a job: the saved amount once delivered, otherwise
+// the fee times the share saved on the delivery.
+export function riderPayFor(delivery) {
+  const earned = Number(delivery?.rider_earnings);
+  if (earned > 0) return earned;
+  const share = Number(delivery?.rider_share);
+  return Math.round(Number(delivery?.delivery_fee || 0) * (share > 0 && share <= 1 ? share : riderShareFor(delivery?.package_type)));
 }

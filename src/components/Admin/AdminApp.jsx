@@ -1,4 +1,5 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { applyPrices } from "../../lib/prices";
 import HokadaLoader from "../HokadaLoader";
 import { Turnstile } from "@marsidev/react-turnstile";
 import AdminTwoStep from "./AdminTwoStep";
@@ -1786,6 +1787,86 @@ function Riders() {
 
 /* ---------------------------------------------------------------- */
 
+// Delivery prices and the rider's share, used for every new order.
+function DeliveryPrices() {
+  const { data, setData, error, loading } = useAdminData("/api/admin/prices");
+  const [draft, setDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState({ error: "", message: "" });
+  const [open, setOpen] = useState(false);
+
+  const fields = data?.fields || [];
+  const values = draft || data?.rates || {};
+  const changed = Boolean(draft) && fields.some((field) => Number(draft[field.key]) !== data.rates[field.key]);
+
+  async function save() {
+    setSaving(true);
+    setNotice({ error: "", message: "" });
+    try {
+      const rates = Object.fromEntries(fields.map((field) => [field.key, Number(values[field.key])]));
+      const result = await customerApiRequest("/api/admin/prices", { method: "POST", body: JSON.stringify({ rates }) });
+      setData(result);
+      setDraft(null);
+      applyPrices(result.rates);
+      setNotice({ error: "", message: "✓ Saved. New prices apply to new orders from now on." });
+    } catch (saveError) {
+      setNotice({ error: saveError.message, message: "" });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="admin-delivery-prices">
+      <button type="button" className="admin-delivery-prices-toggle" onClick={() => setOpen((value) => !value)}>
+        <span>
+          <strong>Delivery prices & rider share</strong>
+          <small>Base fee, per km, sizes, pets, shopping fee, rider %</small>
+        </span>
+        <span>{open ? "Hide" : "Edit"}</span>
+      </button>
+      {open && (
+        <>
+          {loading && !data && <HokadaLoader compact message="Loading prices…" />}
+          <div className="admin-price-grid">
+            {fields.map((field) => (
+              <label key={field.key}>
+                <span>{field.label}</span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={field.min}
+                  max={field.max}
+                  value={values[field.key] ?? ""}
+                  onChange={(event) => setDraft({ ...values, [field.key]: event.target.value })}
+                />
+              </label>
+            ))}
+          </div>
+          {data && (
+            <p className="admin-footnote">
+              HOKADA keeps {100 - Number(values.riderPercent)}% of normal delivery fees and{" "}
+              {100 - Number(values.petRiderPercent)}% of pet delivery fees. Prices are in naira. Changes apply to new
+              orders only; orders already booked keep their price and rider share.
+            </p>
+          )}
+          <Notice error={error || notice.error} message={notice.message} />
+          <div className="admin-actions">
+            <button type="button" className="primary-button" disabled={!changed || saving} onClick={save}>
+              {saving ? "Saving…" : "Save prices"}
+            </button>
+            {changed && (
+              <button type="button" className="secondary-button" disabled={saving} onClick={() => setDraft(null)}>
+                Undo changes
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Prices() {
   const { data, setData, error, loading, reload } = useAdminData("/api/admin/grocery-items");
   const [query, setQuery] = useState("");
@@ -1832,6 +1913,7 @@ function Prices() {
 
   return (
     <section>
+      <DeliveryPrices />
       <SectionHeader title="Grocery prices" loading={loading} onReload={reload}>
         <button type="button" className="admin-add-button" onClick={() => setAdding((open) => !open)}>
           {adding ? "Close" : <><Plus size={16} /> Add item</>}

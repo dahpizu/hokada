@@ -25,11 +25,24 @@ test("pets cost extra, go Express only and need a bigger vehicle", async () => {
   const { priceParcel, slotOptions } = await import("../shared/deliverySlots.js");
   const { vehicleCanTake } = await import("../shared/vehicles.js");
   const plain = priceParcel(10, "Small", "Express").total;
-  assert.equal(priceParcel(10, "Small pet", "Express").total, plain + 2000);
-  assert.equal(priceParcel(10, "Medium pet", "Express").total, plain + 4000);
+  assert.equal(priceParcel(10, "Small pet", "Express").total, plain + 10000);
+  assert.equal(priceParcel(10, "Medium pet", "Express").total, plain + 15000);
   const slots = slotOptions(10, "Small pet");
   assert.ok(slots.filter((slot) => slot.available).every((slot) => slot.id === "Express"));
   assert.equal(vehicleCanTake("bicycle", 3, "Small pet"), false);
   assert.equal(vehicleCanTake("scooter", 3, "Medium pet"), false);
   assert.equal(vehicleCanTake("motorcycle", 30, "Medium pet"), true);
+});
+
+test("HOKADA can change prices and the pet rider share", async () => {
+  const pricing = await import("../shared/pricing.js");
+  const { priceParcel } = await import("../shared/deliverySlots.js");
+  const before = priceParcel(10, "Small", "Express").total;
+  pricing.setRates({ ...pricing.DEFAULT_RATES, baseFee: pricing.DEFAULT_RATES.baseFee + 100, petRiderPercent: 55 });
+  assert.equal(priceParcel(10, "Small", "Express").total, before + 100);
+  assert.equal(pricing.riderShareFor("Small pet"), 0.55);
+  assert.equal(pricing.riderShareFor("Small"), 0.8);
+  assert.match(pricing.cleanRates({ ...pricing.DEFAULT_RATES, riderPercent: 120 }).error, /share/);
+  pricing.setRates(pricing.DEFAULT_RATES);
+  assert.equal(priceParcel(10, "Small", "Express").total, before);
 });

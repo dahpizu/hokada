@@ -62,6 +62,11 @@ import {
   PARCEL_PACKAGE_TYPES,
   isPet,
   packageLabel,
+  RATE_FIELDS,
+  cleanRates,
+  currentRates,
+  riderShareFor,
+  setRates,
   estimateRoadRoute,
   MAX_BASKET_LINES,
   MAX_CUSTOM_ITEM_PRICE,
@@ -279,7 +284,7 @@ async function requireCustomer(req, res, next) {
 }
 
 const RIDER_PROFILE_COLUMNS =
-  "id, full_name, approval_status, is_online, rating, rating_count, vehicle_type, phone, bike_model, plate_number, total_deliveries, created_at, identity_verified, bank_checked_at";
+  "id, full_name, approval_status, is_online, rating, rating_count, vehicle_type, phone, bike_model, plate_number, total_deliveries, created_at, identity_verified, bank_checked_at, name_changed_at";
 
 function pendingRiderProfileRow(user) {
   return {
@@ -990,6 +995,7 @@ app.post("/api/rider/profile", requireCustomer, async (req, res) => {
 // Server-owned delivery pricing. Rates live in shared/pricing.js.
 // Parcels: priced by delivery time slot (Express or a cheaper window).
 async function calculateParcelFee(pickupLat, pickupLng, dropoffLat, dropoffLng, packageType, slotId) {
+  await refreshSettings();
   let route;
   let estimated = false;
   try {
@@ -1053,7 +1059,13 @@ const RIDER_ACTIVE_STATUSES = [
 ];
 const RIDER_AVAILABLE_STATUSES = ["searching", "pending"];
 const DELIVERY_SELECT =
-  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, float_sent, float_sent_at, scheduled_start, scheduled_end, wallet_paid_kobo, service_fee, errand_stops";
+  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, float_sent, float_sent_at, scheduled_start, scheduled_end, wallet_paid_kobo, service_fee, errand_stops, rider_share";
+
+// The rider's share saved on the delivery (80% on older ones).
+function riderShareOf(delivery) {
+  const share = Number(delivery?.rider_share);
+  return share > 0 && share <= 1 ? share : riderShareFor(delivery?.package_type);
+}
 
 function isUuid(value) {
   return typeof value === "string" &&
@@ -1135,6 +1147,8 @@ async function refreshSettings(force = false) {
     // Rider levels HOKADA set by hand: { riderId: "starter" | "trusted" | "top" }.
     const overrides = byKey.get("rider_level_overrides");
     settings.riderLevelOverrides = overrides && typeof overrides === "object" ? overrides : {};
+    // Prices HOKADA set in Admin (missing ones keep the defaults).
+    setRates(byKey.get("pricing"));
     // Riders who chose to carry pets: { riderId: true }.
     const petRiders = byKey.get("pet_riders");
     settings.petRiders = petRiders && typeof petRiders === "object" ? petRiders : {};
@@ -1580,7 +1594,7 @@ async function nudgeOfflineRiders() {
       const errand = order.delivery_kind === "errand";
       push.toRiders(riderIds, {
         title: errand ? "🛒 Shopping job waiting" : "🛵 Delivery waiting",
-        body: `${shortPlace(order.pickup_address)} → ${shortPlace(order.dropoff_address)} · you earn about ${nairaText(Number(order.delivery_fee) * 0.8)}. Go online to accept it.`,
+        body: `${shortPlace(order.pickup_address)} → ${shortPlace(order.dropoff_address)} · you earn about ${nairaText(Number(order.delivery_fee) * riderShareOf(order))}. Go online to accept it.`,
         url: RIDER_APP_URL,
         tag: `job-${order.id}`,
       });
@@ -1630,7 +1644,7 @@ async function announceNewOrder(deliveryId) {
     const riderIds = levelGated ? fitting : able.map((rider) => rider.id);
     const alert = {
       title: errand ? "New shopping job 🛒" : isPet(delivery.package_type) ? "New pet delivery 🐾" : "New delivery job 📦",
-      body: `${route} · you earn about ${nairaText(Number(delivery.delivery_fee) * 0.8)}`,
+      body: `${route} · you earn about ${nairaText(Number(delivery.delivery_fee) * riderShareOf(delivery))}`,
       url: RIDER_APP_URL,
       tag: `job-${delivery.id}`,
     };
@@ -1864,6 +1878,7 @@ app.post("/api/rider/profile/details", requireRider, async (req, res) => {
       .from("rider_profiles")
       .update({
         full_name: nameChanged ? fullName : req.riderProfile.full_name,
+        ...(nameChanged ? { name_changed_at: new Date().toISOString() } : {}),
         phone,
         bike_model: bikeModel,
         plate_number: plateNumber,
@@ -2799,6 +2814,7 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
 
       // Never accept the delivery fee from the browser.
       delivery_fee: deliveryFee,
+      rider_share: riderShareFor(package_type),
       distance_km: routePricing.distanceKm,
 
       // Initial state is controlled by the server.
@@ -3386,7 +3402,7 @@ app.get("/api/grocery-items", requireCustomer, async (_req, res) => {
 // Hokada Change balance and recent history for the signed-in customer.
 app.get("/api/wallet", requireCustomer, async (req, res) => {
   try {
-    const [wallet, history, withdrawals] = await Promise.all([
+    const [wallet, history, withdrawals, bank] = await Promise.all([
       supabase
         .from("wallets")
         .select("balance_kobo")
@@ -3404,19 +3420,96 @@ app.get("/api/wallet", requireCustomer, async (req, res) => {
         .eq("customer_id", req.customer.id)
         .order("created_at", { ascending: false })
         .limit(5),
+      supabase
+        .from("customer_bank_accounts")
+        .select("bank_code, bank_name, account_number, account_name, checked_at")
+        .eq("customer_id", req.customer.id)
+        .maybeSingle(),
     ]);
 
     if (wallet.error) throw wallet.error;
+    if (bank.error) throw bank.error;
     if (history.error) throw history.error;
     if (withdrawals.error) throw withdrawals.error;
     return res.json({
       balanceKobo: Number(wallet.data?.balance_kobo || 0),
       transactions: history.data || [],
       withdrawals: withdrawals.data || [],
+      bank: bank.data
+        ? {
+            bankCode: bank.data.bank_code,
+            bankName: bank.data.bank_name,
+            accountNumber: bank.data.account_number,
+            accountName: bank.data.account_name,
+            checkedAt: bank.data.checked_at,
+          }
+        : null,
     });
   } catch (error) {
     console.error("Could not load wallet:", error.message);
     return res.status(500).json({ error: "Could not load your Hokada Change." });
+  }
+});
+
+// Customers save their own bank account (Profile → Bank account) for
+// Hokada Change withdrawals. Same check as riders: the bank gives the name
+// and it must match their profile name. Then their name is locked.
+app.post("/api/customer/bank-account", bankLookupLimiter, requireCustomer, async (req, res) => {
+  const accountNumber = String(req.body?.accountNumber || "").replace(/\s+/g, "");
+  if (!req.body?.bankCode) {
+    return res.status(400).json({ error: "Choose your bank from the list. If you don't see a list, refresh the page." });
+  }
+  try {
+    const resolved = await resolveBankAccount(req.body.bankCode, accountNumber);
+    if (resolved.error) return res.status(400).json({ error: resolved.error });
+    const { bankName, accountName } = resolved;
+
+    const { data: profile } = await supabase
+      .from("customer_profiles")
+      .select("full_name, name_locked_at")
+      .eq("id", req.customer.id)
+      .maybeSingle();
+    const names = [profile?.full_name].filter(Boolean);
+    if (!names.length) {
+      return res.status(400).json({ error: "Add your full name to your profile first." });
+    }
+    if (!accountNameMatches(accountName, names)) {
+      return res.status(400).json({ error: accountNameError(names) });
+    }
+    const now = new Date().toISOString();
+    const { data: existing } = await supabase
+      .from("customer_bank_accounts")
+      .select("customer_id")
+      .eq("customer_id", req.customer.id)
+      .maybeSingle();
+    const { error } = await supabase.from("customer_bank_accounts").upsert({
+      customer_id: req.customer.id,
+      bank_code: String(req.body.bankCode),
+      bank_name: bankName,
+      account_number: accountNumber,
+      account_name: accountName,
+      checked_at: now,
+      updated_at: now,
+    });
+    if (error) throw error;
+    if (!profile.name_locked_at) {
+      const { error: lockError } = await supabase
+        .from("customer_profiles")
+        .update({ name_locked_at: now })
+        .eq("id", req.customer.id);
+      if (lockError) console.error("Could not lock customer name:", lockError.message);
+    }
+    logActivity({
+      userId: req.customer.id,
+      role: "customer",
+      name: profile.full_name,
+      kind: "bank_changed",
+      summary: `${existing ? "Changed" : "Added"} bank account: ${bankName} ${lastFour(accountNumber)} (${accountName}), confirmed by the bank`,
+    });
+    res.json({ bank: { bankCode: String(req.body.bankCode), bankName, accountNumber, accountName, checkedAt: now } });
+  } catch (error) {
+    console.error("Could not save customer bank account:", error.message);
+    res.status(500).json({ error: "Could not save your bank account." });
   }
 });
 
@@ -3690,6 +3783,7 @@ async function errandShops(body) {
 
 // Prices the whole route: shop → (shop →) customer, plus the extra-shop fee.
 async function quoteErrand(shops, body) {
+  await refreshSettings();
   const points = [...shops.map((shop) => [shop.lat, shop.lng]), [body.dropoff_lat, body.dropoff_lng]];
   const legs = await Promise.all(points.slice(1).map((to, i) => roadLeg(...points[i], ...to)));
   const distanceKm = legs.reduce((sum, leg) => sum + leg.distanceKm, 0);
@@ -3833,6 +3927,7 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
         notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
 
         delivery_fee: pricing.total,
+        rider_share: riderShareFor(body.package_type),
         distance_km: pricing.distanceKm,
         rider_earnings: 0,
         status: "awaiting_payment",
@@ -5624,6 +5719,8 @@ async function riderTrustedNames(riderId, riderProfile) {
 // A rider's name can't be changed in the app once HOKADA approved them, they
 // sent their ID form, or a bank account was checked against it.
 async function riderNameLocked(riderProfile, kyc) {
+  // A rider may change their sign-up name once.
+  if (riderProfile?.name_changed_at) return true;
   if (riderProfile?.approval_status === "approved" || riderProfile?.bank_checked_at) return true;
   return Boolean(kyc === undefined ? await loadKyc(riderProfile.id) : kyc);
 }
@@ -6476,6 +6573,51 @@ app.post("/api/auth/signup-wait", signupWaitLimiter, async (req, res) => {
   } catch (error) {
     console.error("Sign-up wait check failed:", error.message);
     return res.status(500).json({ error: "Could not check right now." });
+  }
+});
+
+// Current prices, for the apps to show (the server always prices orders itself).
+app.get("/api/prices", async (_req, res) => {
+  await refreshSettings();
+  res.set("Cache-Control", "public, max-age=60");
+  res.json({ rates: currentRates() });
+});
+
+app.get("/api/admin/prices", ...admin, async (_req, res) => {
+  await refreshSettings(true);
+  res.json({ rates: currentRates(), fields: RATE_FIELDS });
+});
+
+app.post("/api/admin/prices", ...admin, async (req, res) => {
+  const { rates, error: invalid } = cleanRates(req.body?.rates);
+  if (invalid) return res.status(400).json({ error: invalid });
+  try {
+    const before = currentRates();
+    const { error } = await supabase.from("app_settings").upsert({
+      key: "pricing",
+      value: rates,
+      updated_at: new Date().toISOString(),
+      updated_by: req.customer.id,
+    });
+    if (error) throw error;
+    await refreshSettings(true);
+    const changed = RATE_FIELDS.filter((field) => before[field.key] !== rates[field.key]).map(
+      (field) => `${field.label}: ${before[field.key]} → ${rates[field.key]}`
+    );
+    if (changed.length) {
+      logActivity({
+        userId: req.customer.id,
+        role: "admin",
+        name: "HOKADA",
+        byAdmin: true,
+        kind: "prices_changed",
+        summary: `Prices changed. ${changed.join("; ")}`,
+      });
+    }
+    res.json({ rates: currentRates(), fields: RATE_FIELDS });
+  } catch (error) {
+    console.error("Could not save prices:", error.message);
+    res.status(500).json({ error: "Could not save the prices." });
   }
 });
 

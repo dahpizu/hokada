@@ -1,4 +1,5 @@
 import { createElement, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePricesVersion } from "./lib/prices";
 import HokadaLoader from "./components/HokadaLoader";
 
 import GoogleAddressInput from "./components/GoogleAddressInput";
@@ -18,7 +19,7 @@ import {
 import { VEHICLE_TYPES } from "../shared/vehicles.js";
 import { canCustomerCancel, canRefundCancel, cancellationFeeFor } from "../shared/cancellation.js";
 import ErrandBookingPage from "./components/Errand/ErrandBookingPage";
-import { HokadaChangeBadge, HokadaChangeCard } from "./components/Wallet/HokadaChange";
+import { CustomerBankAccount, HokadaChangeBadge, HokadaChangeCard } from "./components/Wallet/HokadaChange";
 import { supportWhatsAppLink } from "../shared/support.js";
 import { WhatsAppIcon } from "./components/WhatsAppButton";
 import { rememberAccount } from "./lib/recentAccounts";
@@ -396,6 +397,7 @@ function PaymentCallback({ onVerified, onReturnHome }) {
  */
 
 function App() {
+  usePricesVersion();
   const [page, setPage] = useState(() =>
     window.location.pathname === PAYMENT_CALLBACK_PATH
       ? "payment-callback"
@@ -2804,8 +2806,70 @@ function AssignedRiderCard({ rider, chatAvailable }) {
   );
 }
 
+// A customer may change their sign-up name once (the database enforces it).
+function CustomerNameChange({ customerUser, profile, onChanged }) {
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  const locked = Boolean(profile?.name_locked_at);
+
+  async function save(event) {
+    event.preventDefault();
+    const fullName = name.trim().replace(/\s+/g, " ");
+    if (fullName.split(" ").length < 2) return setError("Enter your surname and first name.");
+    if (fullName === (profile?.full_name || "").trim()) return setError("That’s already your name.");
+    if (!window.confirm(`You can only change your name once. Change it to “${fullName}”?`)) return;
+    setSaving(true);
+    setError("");
+    const { data, error: saveError } = await supabase
+      .from("customer_profiles")
+      .update({ full_name: fullName.slice(0, 150), updated_at: new Date().toISOString() })
+      .eq("id", customerUser.id)
+      .select("full_name, phone, name_locked_at")
+      .single();
+    setSaving(false);
+    if (saveError) {
+      setError(/contact HOKADA support/.test(saveError.message) ? saveError.message : "Could not change your name. Try again.");
+      return;
+    }
+    await supabase.auth.updateUser({ data: { full_name: data.full_name } }).catch(() => {});
+    onChanged(data);
+    setName("");
+    setDone("✓ Name changed.");
+  }
+
+  return (
+    <div className="customer-name-change">
+      <p className="customer-bank-note">
+        Name: <strong>{profile?.full_name || "Not added"}</strong>
+      </p>
+      {done && <p className="live-price-hint">{done}</p>}
+      {locked ? (
+        <p className="customer-bank-note">
+          Your name can’t be changed in the app any more. To change it, contact HOKADA support.
+        </p>
+      ) : (
+        <form className="hokada-withdraw-form" onSubmit={save}>
+          <label>
+            New name (surname and first name)
+            <input value={name} onChange={(event) => setName(event.target.value)} maxLength={150} autoComplete="name" />
+          </label>
+          <small className="account-own-name">You can change your name once. Use your real name: bank refunds must match it.</small>
+          {error && <p className="live-price-hint live-price-error">{error}</p>}
+          <button type="submit" className="secondary-button full-width" disabled={saving || !name.trim()}>
+            {saving ? "Saving…" : "Change my name"}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
 function ProfilePage({ customerUser, onBack, onLogout }) {
   const [profile, setProfile] = useState(null);
+  const [showBank, setShowBank] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
 
   useEffect(() => {
     if (!supabase || !customerUser?.id) return;
@@ -2815,7 +2879,7 @@ function ProfilePage({ customerUser, onBack, onLogout }) {
     async function loadProfile() {
       const { data, error } = await supabase
         .from("customer_profiles")
-        .select("full_name, phone")
+        .select("full_name, phone, name_locked_at")
         .eq("id", customerUser.id)
         .maybeSingle();
 
@@ -2862,25 +2926,51 @@ function ProfilePage({ customerUser, onBack, onLogout }) {
       </section>
 
       <section className="profile-menu">
-        <div className="profile-menu-item">
+        <button
+          type="button"
+          className={`profile-menu-item profile-menu-button${showDetails ? " open" : ""}`}
+          onClick={() => setShowDetails((open) => !open)}
+          aria-expanded={showDetails}
+        >
           <User size={20} />
 
           <div>
             <strong>Personal details</strong>
             <span>{profile?.phone || "Phone number not added"}</span>
           </div>
-        </div>
 
-        <div className="profile-menu-item">
+          <ChevronRight size={18} className="profile-menu-caret" />
+        </button>
+        {showDetails && (
+          <div className="profile-menu-panel">
+            <CustomerNameChange
+              customerUser={customerUser}
+              profile={profile}
+              onChanged={(next) => setProfile((previous) => ({ ...previous, ...next }))}
+            />
+          </div>
+        )}
+
+        <button
+          type="button"
+          className={`profile-menu-item profile-menu-button${showBank ? " open" : ""}`}
+          onClick={() => setShowBank((open) => !open)}
+          aria-expanded={showBank}
+        >
           <Wallet size={20} />
 
           <div>
-            <strong>Payment methods</strong>
-            <span>Manage your payment options</span>
+            <strong>Bank account</strong>
+            <span>For withdrawing your Hokada Change</span>
           </div>
 
-          <ChevronRight size={18} />
-        </div>
+          <ChevronRight size={18} className="profile-menu-caret" />
+        </button>
+        {showBank && (
+          <div className="profile-menu-panel">
+            <CustomerBankAccount profileName={profile?.full_name} />
+          </div>
+        )}
 
         <a
           className="profile-menu-item"
