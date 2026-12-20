@@ -259,8 +259,8 @@ export default function RiderAuth({ onLogin }) {
   return (
     <div className="rider-auth-page">
       <div className="rider-auth-card">
-        <div className="rider-auth-logo">
-          <Bike size={30} />
+        <div className="rider-auth-logo has-icon">
+          <img src={`${import.meta.env.BASE_URL}hokada-rider-icon.svg`} alt="HOKADA Rider" />
         </div>
 
         <div className="rider-auth-header">

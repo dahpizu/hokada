@@ -212,9 +212,7 @@ export default function AdminApp() {
     return (
       <main className="admin-gate">
         <div className="admin-gate-card">
-          <div className="admin-gate-mark">
-            <ShieldCheck size={30} />
-          </div>
+          <img src={`${import.meta.env.BASE_URL}hokada-admin-icon.svg`} alt="HOKADA Admin" className="admin-gate-icon" />
           <div className="admin-gate-title">
             <span className="admin-brand">HOKADA</span>
             <span className="admin-badge">Admin</span>
@@ -267,7 +265,8 @@ export default function AdminApp() {
   return (
     <div className="admin-shell">
       <header className="admin-header">
-        <div>
+        <div className="admin-header-brand">
+          <img src={`${import.meta.env.BASE_URL}hokada-admin-icon.svg`} alt="" className="admin-header-icon" />
           <span className="admin-brand">HOKADA</span>
           <span className="admin-badge">Admin</span>
         </div>

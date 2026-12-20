@@ -1342,3 +1342,23 @@
   border-radius: 10px;
   font: inherit;
 }
+
+/* Admin sign-in and header show the admin app icon */
+.admin-gate-icon {
+  display: block;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 12px;
+  border-radius: 16px;
+  box-shadow: 0 10px 25px rgba(10, 16, 34, 0.25);
+}
+.admin-header-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.admin-header-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}

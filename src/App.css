@@ -13918,3 +13918,15 @@ html.rider-offline body {
   color: #fff;
   font-weight: 900;
 }
+
+/* Rider sign-in shows the rider app icon */
+.rider-auth-logo.has-icon {
+  background: none;
+  box-shadow: 0 10px 25px rgba(234, 88, 12, 0.25);
+  overflow: hidden;
+}
+.rider-auth-logo.has-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
