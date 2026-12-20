@@ -80,7 +80,7 @@ export const TEMPLATES = {
       heading: "Thanks, we got your details",
       paragraphs: [
         hello(name),
-        "Your rider profile is with HOKADA now. We’ll review it and may call your guarantor. This usually takes less than 24 hours.",
+        "Your rider profile is with HOKADA now. We’ll review it, usually within 24 hours.",
         "You’ll get a notification and an email as soon as you’re approved. Your first 3 deliveries are a trial; after that, you’ll add your NIN and ID in the app.",
       ],
       button: { label: "Open the rider app", url: `${APP_URL}rider/` },

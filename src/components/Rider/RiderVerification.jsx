@@ -248,13 +248,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
       <section className="kyc-card kyc-state waiting">
         {justSent ? <CheckCircle2 size={34} /> : <Clock3 size={30} />}
         <strong>{justSent ? "Sent ✓ We’re checking your details" : "We’re checking your details"}</strong>
-        <span>
-          HOKADA will review your details and call your guarantor, usually within 24 hours. You’ll get a notification
-          when you’re approved.
-        </span>
-        <button type="button" className="rider-secondary-button" onClick={() => setEditing(true)}>
-          Edit my details
-        </button>
+        <span>HOKADA will review your details, usually within 24 hours. You’ll be notified when you’re approved.</span>
       </section>
     );
   }
