@@ -238,6 +238,7 @@ export default function RiderProfilePage({
       </button>
 
       <DeleteAccount apiRequest={riderApiRequest} isRider onDeleted={onAccountDeleted} />
+      <p className="app-build-label">App version: {typeof __APP_BUILD__ === "string" ? __APP_BUILD__ : "dev"}</p>
     </div>
   );
 }

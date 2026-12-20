@@ -2,8 +2,18 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
+// Shown in the app so we can tell which version a phone is running.
+const BUILD_LABEL = new Date().toLocaleString("en-GB", {
+  timeZone: "Africa/Lagos",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 export default defineConfig({
   base: "/hokada/",
+  define: { __APP_BUILD__: JSON.stringify(BUILD_LABEL) },
   plugins: [
     react(),
     VitePWA({

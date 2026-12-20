@@ -4,6 +4,8 @@ import { CheckCircle2, RefreshCw, Sparkles } from "lucide-react";
 const CHECK_EVERY_MS = 30 * 60 * 1000;
 // A tap never spins longer than this, even on a slow or dropped connection.
 const CHECK_LIMIT_MS = 6000;
+// Whatever happens (a browser that never answers, an error), the spinner stops here.
+const HARD_STOP_MS = 10000;
 
 function withinLimit(promise) {
   return Promise.race([
@@ -61,17 +63,34 @@ export default function AppUpdateButton({ onRefresh, className = "" }) {
       return;
     }
     setState("checking");
-    const registration = await withinLimit(getRegistration());
-    await withinLimit(Promise.allSettled([onRefresh?.(), registration?.update()]));
-    // Give a just-found version a moment to install and take over.
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    if (newVersion.current || registration?.waiting || registration?.installing) {
-      newVersion.current = true;
-      setState("available");
-      return;
+    const finish = (next) => {
+      setState((current) => (current === "checking" ? next : current));
+      if (next === "done") {
+        setTimeout(() => setState((current) => (current === "done" ? "idle" : current)), 3000);
+      }
+    };
+    const hardStop = setTimeout(() => finish(newVersion.current ? "available" : "done"), HARD_STOP_MS);
+    try {
+      const registration = await withinLimit(getRegistration());
+      await withinLimit(
+        Promise.allSettled([
+          Promise.resolve().then(() => onRefresh?.()),
+          Promise.resolve().then(() => registration?.update()),
+        ])
+      );
+      // Give a just-found version a moment to install and take over.
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      if (newVersion.current || registration?.waiting || registration?.installing) {
+        newVersion.current = true;
+        finish("available");
+        return;
+      }
+      finish("done");
+    } catch {
+      finish("done");
+    } finally {
+      clearTimeout(hardStop);
     }
-    setState("done");
-    setTimeout(() => setState((current) => (current === "done" ? "idle" : current)), 3000);
   }
 
   const label =
