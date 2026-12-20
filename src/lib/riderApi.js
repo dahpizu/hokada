@@ -1,4 +1,5 @@
 import { riderSupabase } from "./supabase";
+import { signOutIfGone } from "./signOutIfGone";
 
 const RIDER_API_URL = (
   import.meta.env.VITE_PAYMENT_API_URL || "http://localhost:4242"
@@ -28,6 +29,9 @@ export async function riderApiRequest(path, options = {}) {
   });
 
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401 && (await signOutIfGone(riderSupabase))) {
+    throw new Error("Please sign in again.");
+  }
   if (!response.ok) {
     throw new Error(data.error || "The rider request failed.");
   }

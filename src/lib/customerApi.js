@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { signOutIfGone } from "./signOutIfGone";
 
 const API_URL = (
   import.meta.env.VITE_PAYMENT_API_URL || "http://localhost:4242"
@@ -28,6 +29,9 @@ export async function customerApiRequest(path, options = {}) {
   });
 
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401 && (await signOutIfGone(supabase))) {
+    throw new Error("Please sign in again.");
+  }
   if (!response.ok) {
     throw new Error(data.error || "The request failed.");
   }
