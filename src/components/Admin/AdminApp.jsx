@@ -2820,6 +2820,15 @@ function RiderChangeWithdrawals() {
                 </div>
               )}
             </dl>
+            {row.warnings?.length > 0 && (
+              <div className="admin-fraud-warning" role="note">
+                <strong>⚠️ Check before paying</strong>
+                {row.warnings.map((warning) => (
+                  <span key={warning}>{warning}</span>
+                ))}
+                <span>They may have invited themselves to earn the bonus. Reject if it's not a real friend.</span>
+              </div>
+            )}
             <BankDetails bank={row.bank} />
             <div className="admin-actions">
               <button type="button" className="primary-button" disabled={busy === row.id} onClick={() => settle(row, "paid")}>

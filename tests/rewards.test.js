@@ -19,3 +19,11 @@ test("tip payments have their own reference", () => {
   assert.equal(isTipReference("hokada_123"), false);
   assert.equal(isTipReference(undefined), false);
 });
+
+test("phoneKey matches the same number written different ways", async () => {
+  const { phoneKey } = await import("../server/rewards.js");
+  assert.equal(phoneKey("08031234567"), phoneKey("+234 803 123 4567"));
+  assert.equal(phoneKey("2348031234567"), "8031234567");
+  assert.equal(phoneKey(""), "");
+  assert.equal(phoneKey("123"), "");
+});

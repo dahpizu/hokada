@@ -2091,3 +2091,19 @@
   padding: 8px 12px;
   font-size: 13px;
 }
+
+.admin-fraud-warning {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid #fecaca;
+  border-radius: 14px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.admin-fraud-warning strong {
+  font-size: 14px;
+}

@@ -18,6 +18,12 @@ const MIN_LEFT_TO_PAY_KOBO = 10000;
 // failed checkout and is given back.
 const STALE_CLAIM_MS = 30 * 60 * 1000;
 
+// Last 10 digits, so 0803…, +234803… and 234803… match.
+export function phoneKey(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : "";
+}
+
 export function cleanCode(value) {
   return String(value ?? "")
     .toUpperCase()
@@ -248,7 +254,7 @@ export function createRewards({ supabase, paystackRequest, push }) {
     // Referrals: reward once the friend's order is delivered.
     const { data: pending, error: pendingError } = await supabase
       .from("referrals")
-      .select("id, referrer_id, delivery_id")
+      .select("id, referrer_id, referred_id, delivery_id")
       .eq("kind", "customer")
       .eq("status", "pending")
       .not("delivery_id", "is", null)
@@ -258,10 +264,11 @@ export function createRewards({ supabase, paystackRequest, push }) {
     if (!pending.length) return;
     const { data: orders, error: ordersError } = await supabase
       .from("deliveries")
-      .select("id, status")
+      .select("id, status, rider_id")
       .in("id", pending.map((row) => row.delivery_id));
     if (ordersError) throw ordersError;
     const statusOf = new Map(orders.map((row) => [row.id, row.status]));
+    const riderOf = new Map(orders.map((row) => [row.id, row.rider_id]));
 
     for (const referral of pending) {
       const status = statusOf.get(referral.delivery_id);
@@ -270,6 +277,14 @@ export function createRewards({ supabase, paystackRequest, push }) {
         continue;
       }
       if (status !== "delivered") continue;
+      const riderInvited = await isApprovedRider(referral.referrer_id);
+      // Stops a rider earning by inviting themselves with a second account.
+      const problem = riderInvited ? await riderInviteProblem(referral, riderOf.get(referral.delivery_id)) : null;
+      if (problem) {
+        await supabase.from("referrals").update({ status: "released" }).eq("id", referral.id).eq("status", "pending");
+        console.warn(`Rider invite ${referral.id} not paid: ${problem}`);
+        continue;
+      }
       const { data: marked, error: markError } = await supabase
         .from("referrals")
         .update({ status: "rewarded", rewarded_at: new Date().toISOString() })
@@ -280,7 +295,7 @@ export function createRewards({ supabase, paystackRequest, push }) {
       if (markError) throw markError;
       if (!marked) continue;
       // A rider invited this customer: the rider earns Rider Change.
-      if (await isApprovedRider(referral.referrer_id)) {
+      if (riderInvited) {
         await addRiderBonus(referral.referrer_id, RIDER_REFER_CUSTOMER * 100, "New customer you invited", referral.id);
         continue;
       }
@@ -301,6 +316,20 @@ export function createRewards({ supabase, paystackRequest, push }) {
         });
       }
     }
+  }
+
+  // Why a rider shouldn't get the bonus for this invited customer, or null.
+  async function riderInviteProblem(referral, deliveredBy) {
+    if (deliveredBy && deliveredBy === referral.referrer_id) return "the rider delivered the order themselves";
+    const [rider, customer] = await Promise.all([
+      supabase.from("rider_profiles").select("phone").eq("id", referral.referrer_id).maybeSingle(),
+      supabase.from("customer_profiles").select("phone").eq("id", referral.referred_id).maybeSingle(),
+    ]);
+    if (rider.error) throw rider.error;
+    if (customer.error) throw customer.error;
+    const riderPhone = phoneKey(rider.data?.phone);
+    if (riderPhone && riderPhone === phoneKey(customer.data?.phone)) return "the customer has the rider's phone number";
+    return null;
   }
 
   async function isApprovedRider(userId) {
@@ -339,10 +368,11 @@ export function createRewards({ supabase, paystackRequest, push }) {
     if (!pending.length) return;
     const { data: riders, error: ridersError } = await supabase
       .from("rider_profiles")
-      .select("id, approval_status")
-      .in("id", pending.map((row) => row.referred_id));
+      .select("id, approval_status, phone")
+      .in("id", [...new Set(pending.flatMap((row) => [row.referred_id, row.referrer_id]))]);
     if (ridersError) throw ridersError;
     const statusOf = new Map(riders.map((row) => [row.id, row.approval_status]));
+    const phoneOf = new Map(riders.map((row) => [row.id, phoneKey(row.phone)]));
     for (const referral of pending) {
       const status = statusOf.get(referral.referred_id);
       if (!status) {
@@ -350,6 +380,12 @@ export function createRewards({ supabase, paystackRequest, push }) {
         continue;
       }
       if (status !== "approved") continue;
+      const invitedPhone = phoneOf.get(referral.referred_id);
+      if (invitedPhone && invitedPhone === phoneOf.get(referral.referrer_id)) {
+        await supabase.from("referrals").update({ status: "released" }).eq("id", referral.id).eq("status", "pending");
+        console.warn(`Rider invite ${referral.id} not paid: both riders have the same phone number`);
+        continue;
+      }
       const { data: marked, error: markError } = await supabase
         .from("referrals")
         .update({ status: "rewarded", rewarded_at: new Date().toISOString() })
@@ -605,8 +641,11 @@ export function registerRewardRoutes(app, {
         : { data: [], error: null };
       if (ridersError) throw ridersError;
       const byId = new Map(riders.map((row) => [row.id, row]));
+      const openRiderIds = [...new Set(data.filter((row) => row.status === "requested").map((row) => row.rider_id))];
+      const warningsOf = await inviteWarnings(openRiderIds, byId);
       return res.json({
         withdrawals: data.map((row) => ({
+          warnings: row.status === "requested" ? warningsOf.get(row.rider_id) || [] : [],
           id: row.id,
           riderName: byId.get(row.rider_id)?.full_name || "Rider",
           riderPhone: byId.get(row.rider_id)?.phone || null,
@@ -655,6 +694,51 @@ export function registerRewardRoutes(app, {
       return res.status(500).json({ error: "Could not update the withdrawal." });
     }
   });
+
+  /*
+   * Signs a rider may have invited themselves, shown on their withdrawal:
+   * someone they invited used the same phone (device) as them, or has the
+   * same phone number.
+   */
+  async function inviteWarnings(riderIds, riderById) {
+    const warnings = new Map();
+    if (!riderIds.length) return warnings;
+    const { data: invites, error } = await supabase
+      .from("referrals")
+      .select("referrer_id, referred_id, kind")
+      .in("referrer_id", riderIds)
+      .eq("status", "rewarded");
+    if (error) throw error;
+    if (!invites.length) return warnings;
+    const invitedIds = [...new Set(invites.map((row) => row.referred_id))];
+    const everyone = [...new Set([...riderIds, ...invitedIds])];
+    const [customers, riders, visits] = await Promise.all([
+      supabase.from("customer_profiles").select("id, full_name, phone").in("id", invitedIds),
+      supabase.from("rider_profiles").select("id, full_name, phone").in("id", invitedIds),
+      supabase.from("app_visits").select("user_id, visitor_id").in("user_id", everyone).limit(5000),
+    ]);
+    for (const result of [customers, riders, visits]) if (result.error) throw result.error;
+    const people = new Map([...customers.data, ...riders.data].map((row) => [row.id, row]));
+    const devicesOf = new Map();
+    for (const visit of visits.data) {
+      if (!devicesOf.has(visit.user_id)) devicesOf.set(visit.user_id, new Set());
+      devicesOf.get(visit.user_id).add(visit.visitor_id);
+    }
+    for (const riderId of riderIds) {
+      const riderPhone = phoneKey(riderById.get(riderId)?.phone);
+      const riderDevices = devicesOf.get(riderId) || new Set();
+      const list = [];
+      for (const invite of invites.filter((row) => row.referrer_id === riderId)) {
+        const person = people.get(invite.referred_id);
+        const name = person?.full_name || "someone";
+        const sameDevice = [...(devicesOf.get(invite.referred_id) || [])].some((id) => riderDevices.has(id));
+        if (sameDevice) list.push(`Invited ${name} on the same phone this rider uses`);
+        else if (riderPhone && riderPhone === phoneKey(person?.phone)) list.push(`Invited ${name}, who has this rider's phone number`);
+      }
+      if (list.length) warnings.set(riderId, list);
+    }
+    return warnings;
+  }
 
   // ---------- Customers ----------
   // Check a code at checkout: what it takes off this order.

@@ -1352,6 +1352,8 @@ function riderInLineFor(riderId, delivery) {
 }
 
 function riderCanTake(riderProfile, delivery) {
+  // Riders never get (or deliver) their own orders.
+  if (delivery.customer_id && delivery.customer_id === riderProfile.id) return false;
   // Scheduled jobs wait until shortly before their window.
   if (!isReleasedToRiders(delivery)) return false;
   // With the check on, shopping (holding the customer's money) needs the full check;
@@ -2388,11 +2390,14 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
   try {
     const { data: offered, error: offeredError } = await supabase
       .from("deliveries")
-      .select(TRIP_COLUMNS + ", package_type, distance_km, goods_budget")
+      .select(TRIP_COLUMNS + ", package_type, distance_km, goods_budget, customer_id")
       .eq("id", req.params.deliveryId)
       .maybeSingle();
     if (offeredError) throw offeredError;
     if (!offered) return res.status(404).json({ error: "This delivery no longer exists." });
+    if (offered.customer_id === req.rider.id) {
+      return res.status(409).json({ error: "This is your own order. Another rider will deliver it." });
+    }
 
     // Riders can combine nearby scheduled jobs from the same window into
     // one trip; anything else waits until the current delivery is done.
