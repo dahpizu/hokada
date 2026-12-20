@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bike, Camera, CheckCircle2, Clock3, IdCard, ImageUp, ShieldCheck, UserRound, Users } from "lucide-react";
 import { riderSupabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
 import { compressPhoto } from "../../lib/compressPhoto";
 import { ID_TYPES, vehicleNeedsPlate } from "../../../shared/riderKyc.js";
 import CameraCapture from "./CameraCapture";
+import { clearDraft, loadPhotoDraft, loadTextDraft, savePhotoDraft, saveTextDraft } from "../../lib/formDraft";
 
 const IN_PAGE_CAMERA = typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
 
@@ -112,26 +113,60 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   const [addIdNow, setAddIdNow] = useState(false);
+  // Half-filled form kept on this phone (not the NIN), so a reload doesn't wipe it.
+  const [draftKey, setDraftKey] = useState(null);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const draftPhotos = useRef({});
 
   useEffect(() => {
     let active = true;
-    riderApiRequest("/api/rider/kyc")
-      .then((result) => {
+    Promise.all([riderApiRequest("/api/rider/kyc"), riderSupabase.auth.getSession()])
+      .then(async ([result, { data }]) => {
         if (!active) return;
         setStatus(result);
         if (result.fullCheckRequired || result.status === "verified" || result.details?.ninMasked) setAddIdNow(true);
-        if (result.details) {
-          const details = Object.fromEntries(
-            Object.entries(result.details).filter(([key, value]) => key in EMPTY && value != null)
-          );
-          setForm((previous) => ({ ...previous, ...details, nin: "" }));
-        }
+        const details = result.details
+          ? Object.fromEntries(Object.entries(result.details).filter(([key, value]) => key in EMPTY && value != null))
+          : {};
+        const userId = data?.session?.user?.id;
+        const key = userId ? `hokada-rider-kyc-draft:${userId}` : null;
+        const textDraft = key ? loadTextDraft(key) : null;
+        const photoDraft = key ? await loadPhotoDraft(key) : {};
+        if (!active) return;
+        const draftForm = Object.fromEntries(
+          Object.entries(textDraft?.form || {}).filter(([field, value]) => field in EMPTY && field !== "nin" && typeof value === "string")
+        );
+        const savedPhotos = Object.fromEntries(
+          Object.entries(photoDraft).filter(([kind, blob]) => kind in PHOTOS && blob instanceof Blob)
+        );
+        draftPhotos.current = savedPhotos;
+        setForm((previous) => ({ ...previous, ...details, ...draftForm, nin: "" }));
+        setFiles(savedPhotos);
+        setDraftRestored(Object.values(draftForm).some(Boolean) || Object.keys(savedPhotos).length > 0);
+        setDraftKey(key);
       })
       .catch((loadError) => active && setError(loadError.message));
     return () => {
       active = false;
     };
   }, []);
+
+  // Save typed details as they change (never the NIN).
+  useEffect(() => {
+    if (draftKey) saveTextDraft(draftKey, { form: { ...form, nin: "" }, savedAt: Date.now() });
+  }, [draftKey, form]);
+
+  function pickPhoto(kind, file) {
+    setFiles((previous) => ({ ...previous, [kind]: file }));
+    if (!draftKey) return;
+    const keep = (blob) => {
+      draftPhotos.current = { ...draftPhotos.current, [kind]: blob };
+      if (!blob) delete draftPhotos.current[kind];
+      savePhotoDraft(draftKey, draftPhotos.current);
+    };
+    if (!file) return keep(null);
+    compressPhoto(file, 1400).then(keep).catch(() => {});
+  }
 
   if (!status && !error) return <p className="kyc-loading">Loading your verification…</p>;
 
@@ -144,7 +179,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
       item={PHOTOS[kind]}
       file={files[kind]}
       uploaded={status?.documents?.[kind]}
-      onPick={(picked, file) => setFiles((previous) => ({ ...previous, [picked]: file }))}
+      onPick={pickPhoto}
       showTip={kind === "selfie"}
     />
   );
@@ -226,6 +261,9 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
       setStatus((previous) => ({ ...previous, status: "submitted", reviewNote: null }));
       setEditing(false);
       setFiles({});
+      draftPhotos.current = {};
+      setDraftRestored(false);
+      if (draftKey) clearDraft(draftKey);
       window.scrollTo(0, 0);
       onSubmitted?.();
     } catch (submitError) {
@@ -259,6 +297,12 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
           )}
         </div>
       </section>
+
+      {draftRestored && (
+        <p className="kyc-draft-note">
+          ✓ We kept what you filled in before.{wantId ? " Type your NIN again: we don’t save it on your phone." : ""}
+        </p>
+      )}
 
       {IN_APP_BROWSER && (
         <p className="kyc-rejected">

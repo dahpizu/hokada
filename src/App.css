@@ -10880,20 +10880,73 @@ body:has(.customer-tabs) .app-footer {
   font-size: 12px;
 }
 
-.kyc-consent {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  font-size: 13px;
-  line-height: 1.45;
-  color: #3d3934;
+.kyc-draft-note {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #ecfdf3;
+  color: #166534;
+  font-size: 13.5px;
+  font-weight: 600;
 }
 
+.kyc-consent {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px;
+  border: 1.5px solid #d8d2c8;
+  border-radius: 14px;
+  background: #ffffff;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #3d3934;
+  cursor: pointer;
+}
+
+.kyc-consent:has(input:checked) {
+  border-color: #1d3564;
+  background: #f3f6fb;
+}
+
+/* Our own tick box: the phone's default one is a faint grey outline that's easy to miss. */
 .kyc-consent input {
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
+  appearance: none;
+  -webkit-appearance: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
   flex: 0 0 auto;
+  border: 2px solid #1d3564;
+  border-radius: 7px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.kyc-consent input::after {
+  content: "";
+  width: 6px;
+  height: 11px;
+  margin-top: -3px;
+  border: solid #ffffff;
+  border-width: 0 3px 3px 0;
+  transform: rotate(45deg);
+  opacity: 0;
+}
+
+.kyc-consent input:checked {
+  background: #1d3564;
+}
+
+.kyc-consent input:checked::after {
+  opacity: 1;
+}
+
+.kyc-consent input:focus-visible {
+  outline: 3px solid rgba(29, 53, 100, 0.35);
+  outline-offset: 2px;
 }
 
 .kyc-rejected,
