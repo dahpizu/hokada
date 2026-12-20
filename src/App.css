@@ -14518,3 +14518,54 @@ html.rider-offline body {
   color: #7c2d12;
   font-size: 13px;
 }
+.invite-code-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px dashed #fb923c;
+  border-radius: 12px;
+  background: #fff;
+  color: #14213d;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+.invite-code-row .invite-wide {
+  flex: 1 1 0;
+  justify-content: center;
+}
+.invite-code-row button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.invite-error {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 13px;
+  font-weight: 700;
+}
+.rider-change-box {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid #fed7aa;
+}
+.rider-change-box > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rider-change-box > div span {
+  color: #57534e;
+  font-size: 13px;
+  font-weight: 700;
+}
+.rider-change-box > div strong {
+  color: #14213d;
+  font-size: 20px;
+}

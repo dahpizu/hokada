@@ -334,6 +334,7 @@ export default function AdminApp() {
         {tab === "money" && (
           <>
             <CustomerWithdrawals />
+            <RiderChangeWithdrawals />
             <Money />
           </>
         )}
@@ -2444,6 +2445,110 @@ function CustomerWithdrawals() {
             <li key={row.id}>
               <span>
                 {row.customerName} · {row.status === "paid" ? "Paid" : "Rejected"}
+              </span>
+              <span>
+                {formatNaira(row.amount)} · {whenLabel(row.handledAt || row.createdAt)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+// Riders' Rider Change (invite rewards). HOKADA approves each one by paying it.
+function RiderChangeWithdrawals() {
+  const { data, error, loading, reload } = useAdminData("/api/admin/rider-bonus-withdrawals");
+  const [busy, setBusy] = useState(null);
+  const [notice, setNotice] = useState({ error: "", message: "" });
+  const rows = data?.withdrawals || [];
+  const open = rows.filter((row) => row.status === "requested");
+  const done = rows.filter((row) => row.status !== "requested").slice(0, 10);
+
+  async function settle(row, status) {
+    let note = null;
+    if (status === "paid") {
+      if (!window.confirm(`Have you sent ${formatNaira(row.amount)} to ${row.bank.accountName} (${row.bank.bankName})?`)) return;
+    } else {
+      note = window.prompt("Why can't it be sent? The money goes back to the rider's Rider Change.", "");
+      if (note === null) return;
+    }
+    setBusy(row.id);
+    setNotice({ error: "", message: "" });
+    try {
+      await customerApiRequest(`/api/admin/rider-bonus-withdrawals/${row.id}`, {
+        method: "POST",
+        body: JSON.stringify({ status, note }),
+      });
+      setNotice({
+        error: "",
+        message:
+          status === "paid"
+            ? `Marked ${formatNaira(row.amount)} to ${row.riderName} as paid. They've been told.`
+            : `Rejected. ${formatNaira(row.amount)} went back to ${row.riderName}'s Rider Change.`,
+      });
+      await reload();
+    } catch (settleError) {
+      setNotice({ error: settleError.message, message: "" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section>
+      <SectionHeader title="Rider Change withdrawals" loading={loading} onReload={reload} />
+      <Notice error={error || notice.error} message={notice.message} />
+      <p className="admin-footnote">
+        Riders earn Rider Change by inviting new riders and customers. Nothing is sent until you approve it: transfer
+        the amount from HOKADA's account, then tap “Mark as paid”.
+      </p>
+      {loading && open.length === 0 && <HokadaLoader compact message="Loading money…" />}
+      {!loading && open.length === 0 && <p className="admin-empty">No Rider Change withdrawals waiting.</p>}
+
+      <div className="admin-list">
+        {open.map((row) => (
+          <article key={row.id} className="admin-card">
+            <div className="admin-card-top">
+              <strong className="admin-rider-name">{row.riderName}</strong>
+              <span className="admin-pill tone-orange">Send {formatNaira(row.amount)}</span>
+            </div>
+            <dl className="admin-facts">
+              <div>
+                <dt>Asked</dt>
+                <dd>{whenLabel(row.createdAt)}</dd>
+              </div>
+              {row.riderPhone && (
+                <div>
+                  <dt>Phone</dt>
+                  <dd>
+                    <a href={`tel:${row.riderPhone}`} className="admin-call">
+                      <Phone size={13} /> {row.riderPhone}
+                    </a>
+                  </dd>
+                </div>
+              )}
+            </dl>
+            <BankDetails bank={row.bank} />
+            <div className="admin-actions">
+              <button type="button" className="primary-button" disabled={busy === row.id} onClick={() => settle(row, "paid")}>
+                Mark as paid
+              </button>
+              <button type="button" className="secondary-button" disabled={busy === row.id} onClick={() => settle(row, "rejected")}>
+                Reject
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+
+      {done.length > 0 && (
+        <ul className="admin-payments">
+          {done.map((row) => (
+            <li key={row.id}>
+              <span>
+                {row.riderName} · {row.status === "paid" ? "Paid" : "Rejected"}
               </span>
               <span>
                 {formatNaira(row.amount)} · {whenLabel(row.handledAt || row.createdAt)}

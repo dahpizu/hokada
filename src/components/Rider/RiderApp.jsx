@@ -12,6 +12,7 @@ import RiderAuth from "./RiderAuth";
 import { ErrandJobDetails, ReceiptCapture } from "./ErrandRiderPanel";
 import { pickupLabel } from "../../../shared/errandStops.js";
 import RiderMoneyCard from "./RiderMoneyCard";
+import RiderInvite from "./RiderInvite";
 import RiderProfilePage from "./RiderProfilePage";
 import RiderVerification from "./RiderVerification";
 import AppUpdateButton from "../AppUpdateButton";
@@ -743,10 +744,13 @@ export default function RiderApp() {
                 <span>Please contact HOKADA support.</span>
               </div>
             ) : (
-              <RiderVerification
-                vehicleType={riderProfile.vehicle_type}
-                onSubmitted={() => loadRiderProfile(session.user.id)}
-              />
+              <>
+                <RiderVerification
+                  vehicleType={riderProfile.vehicle_type}
+                  onSubmitted={() => loadRiderProfile(session.user.id)}
+                />
+                {riderProfile.approval_status !== "approved" && <RiderInvite />}
+              </>
             )}
           </>
         )}
@@ -1539,6 +1543,8 @@ export default function RiderApp() {
           refreshKey={`${deliveryHistory.length}-${activeDelivery?.id || ""}-${activeDelivery?.status || ""}`}
           onBankSaved={() => loadRiderProfile(session.user.id)}
         />
+
+        <RiderInvite />
 
           </>
         )}

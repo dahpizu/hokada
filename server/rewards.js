@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { REFERRAL_FRIEND, REFERRAL_REWARD } from "../shared/pricing.js";
+import { REFERRAL_FRIEND, REFERRAL_REWARD, RIDER_REFER_CUSTOMER, RIDER_REFER_RIDER } from "../shared/pricing.js";
 
 /*
  * Promo codes, refer-a-friend and tips.
@@ -121,6 +121,7 @@ export function createRewards({ supabase, paystackRequest, push }) {
       .from("referrals")
       .select("id")
       .eq("referred_id", customerId)
+      .eq("kind", "customer")
       .neq("status", "released")
       .limit(1);
     if (earlierError) throw earlierError;
@@ -217,7 +218,7 @@ export function createRewards({ supabase, paystackRequest, push }) {
     const now = new Date().toISOString();
     const stale = await Promise.all([
       supabase.from("promo_redemptions").update({ released_at: now }).is("delivery_id", null).is("released_at", null).lt("created_at", staleBefore),
-      supabase.from("referrals").update({ status: "released" }).is("delivery_id", null).eq("status", "pending").lt("created_at", staleBefore),
+      supabase.from("referrals").update({ status: "released" }).eq("kind", "customer").is("delivery_id", null).eq("status", "pending").lt("created_at", staleBefore),
       supabase.from("customer_credits").update({ used_at: null }).is("used_delivery_id", null).not("used_at", "is", null).lt("used_at", staleBefore),
     ]);
     for (const result of stale) if (result.error) throw result.error;
@@ -248,10 +249,12 @@ export function createRewards({ supabase, paystackRequest, push }) {
     const { data: pending, error: pendingError } = await supabase
       .from("referrals")
       .select("id, referrer_id, delivery_id")
+      .eq("kind", "customer")
       .eq("status", "pending")
       .not("delivery_id", "is", null)
       .limit(200);
     if (pendingError) throw pendingError;
+    await rewardRiderReferrals();
     if (!pending.length) return;
     const { data: orders, error: ordersError } = await supabase
       .from("deliveries")
@@ -276,6 +279,11 @@ export function createRewards({ supabase, paystackRequest, push }) {
         .maybeSingle();
       if (markError) throw markError;
       if (!marked) continue;
+      // A rider invited this customer: the rider earns Rider Change.
+      if (await isApprovedRider(referral.referrer_id)) {
+        await addRiderBonus(referral.referrer_id, RIDER_REFER_CUSTOMER * 100, "New customer you invited", referral.id);
+        continue;
+      }
       const rewardKobo = REFERRAL_REWARD * 100;
       if (rewardKobo > 0) {
         const { error: creditError } = await supabase.from("customer_credits").insert({
@@ -293,6 +301,72 @@ export function createRewards({ supabase, paystackRequest, push }) {
         });
       }
     }
+  }
+
+  async function isApprovedRider(userId) {
+    const { data, error } = await supabase
+      .from("rider_profiles")
+      .select("approval_status")
+      .eq("id", userId)
+      .maybeSingle();
+    if (error) throw error;
+    return data?.approval_status === "approved";
+  }
+
+  async function addRiderBonus(riderId, amountKobo, reason, referralId) {
+    if (!(amountKobo > 0)) return;
+    const { error } = await supabase
+      .from("rider_bonuses")
+      .insert({ rider_id: riderId, amount_kobo: amountKobo, reason, referral_id: referralId });
+    if (error) {
+      if (error.code === "23505") return;
+      throw error;
+    }
+    push.toRiders([riderId], {
+      title: `You earned ${naira(amountKobo)} 🎉`,
+      body: `${reason} joined HOKADA. It's in your Rider Change, ready to withdraw.`,
+      url: "/hokada/rider/",
+      tag: `rider-bonus-${referralId}`,
+    });
+  }
+
+  // Riders who invited a rider HOKADA has now approved (one rider, or all).
+  async function rewardRiderReferrals(referredId) {
+    let query = supabase.from("referrals").select("id, referrer_id, referred_id").eq("kind", "rider").eq("status", "pending").limit(200);
+    if (referredId) query = query.eq("referred_id", referredId);
+    const { data: pending, error } = await query;
+    if (error) throw error;
+    if (!pending.length) return;
+    const { data: riders, error: ridersError } = await supabase
+      .from("rider_profiles")
+      .select("id, approval_status")
+      .in("id", pending.map((row) => row.referred_id));
+    if (ridersError) throw ridersError;
+    const statusOf = new Map(riders.map((row) => [row.id, row.approval_status]));
+    for (const referral of pending) {
+      const status = statusOf.get(referral.referred_id);
+      if (!status) {
+        await supabase.from("referrals").update({ status: "released" }).eq("id", referral.id).eq("status", "pending");
+        continue;
+      }
+      if (status !== "approved") continue;
+      const { data: marked, error: markError } = await supabase
+        .from("referrals")
+        .update({ status: "rewarded", rewarded_at: new Date().toISOString() })
+        .eq("id", referral.id)
+        .eq("status", "pending")
+        .select("id")
+        .maybeSingle();
+      if (markError) throw markError;
+      if (marked) await addRiderBonus(referral.referrer_id, RIDER_REFER_RIDER * 100, "A new rider you invited", referral.id);
+    }
+  }
+
+  // Rider Change: bonuses minus withdrawals (asked for or paid).
+  async function riderBonusBalanceKobo(riderId) {
+    const { data, error } = await supabase.rpc("rider_bonus_balance", { p_rider_id: riderId });
+    if (error) throw error;
+    return Number(data || 0);
   }
 
   // The customer's own code (made the first time they ask).
@@ -369,10 +443,220 @@ export function createRewards({ supabase, paystackRequest, push }) {
     });
   }
 
-  return { lookupDiscount, claimDiscount, releaseForDeliveries, sweep, referralCodeFor, recordTip, notifyTip };
+  return {
+    lookupDiscount,
+    claimDiscount,
+    releaseForDeliveries,
+    sweep,
+    referralCodeFor,
+    recordTip,
+    notifyTip,
+    rewardRiderReferrals,
+    riderBonusBalanceKobo,
+  };
 }
 
-export function registerRewardRoutes(app, { supabase, rewards, requireCustomer, admin, limiter, paystackRequest, callbackUrl, isUuid }) {
+export function registerRewardRoutes(app, {
+  supabase,
+  rewards,
+  requireCustomer,
+  requireRider,
+  admin,
+  limiter,
+  paystackRequest,
+  callbackUrl,
+  isUuid,
+  push,
+  adminMoneyUrl,
+}) {
+  // ---------- Riders: invite code and Rider Change ----------
+  const MIN_RIDER_WITHDRAWAL = 500;
+
+  app.get("/api/rider/referral", requireRider, async (req, res) => {
+    try {
+      const approved = req.riderProfile.approval_status === "approved";
+      const [code, balanceKobo, invited, open, used] = await Promise.all([
+        approved ? rewards.referralCodeFor(req.rider.id, req.riderProfile.full_name) : null,
+        rewards.riderBonusBalanceKobo(req.rider.id),
+        supabase.from("referrals").select("kind, status").eq("referrer_id", req.rider.id).neq("status", "released"),
+        supabase
+          .from("rider_bonus_withdrawals")
+          .select("amount_kobo, created_at")
+          .eq("rider_id", req.rider.id)
+          .eq("status", "requested")
+          .maybeSingle(),
+        supabase.from("referrals").select("id").eq("referred_id", req.rider.id).eq("kind", "rider").neq("status", "released").limit(1),
+      ]);
+      for (const result of [invited, open, used]) if (result.error) throw result.error;
+      const rows = invited.data || [];
+      return res.json({
+        code,
+        approved,
+        perRider: RIDER_REFER_RIDER,
+        perCustomer: RIDER_REFER_CUSTOMER,
+        friendDiscount: REFERRAL_FRIEND,
+        balance: balanceKobo / 100,
+        minWithdrawal: MIN_RIDER_WITHDRAWAL,
+        withdrawing: open.data ? Number(open.data.amount_kobo) / 100 : 0,
+        ridersJoined: rows.filter((row) => row.kind === "rider" && row.status === "rewarded").length,
+        customersJoined: rows.filter((row) => row.kind === "customer" && row.status === "rewarded").length,
+        waiting: rows.filter((row) => row.status === "pending").length,
+        bankReady: Boolean(req.riderProfile.bank_checked_at),
+        usedInviteCode: Boolean(used.data?.length),
+      });
+    } catch (error) {
+      console.error("Could not load rider referral:", error.message);
+      return res.status(500).json({ error: "Could not load your invite code." });
+    }
+  });
+
+  // A new rider says who invited them (before they're approved).
+  app.post("/api/rider/referral/use", limiter, requireRider, async (req, res) => {
+    const code = cleanCode(req.body?.code);
+    if (!code) return res.status(400).json({ error: "Enter the invite code." });
+    if (req.riderProfile.approval_status === "approved") {
+      return res.status(409).json({ error: "Invite codes can only be added before you're approved." });
+    }
+    try {
+      const { data: owner, error } = await supabase.from("referral_codes").select("customer_id").eq("code", code).maybeSingle();
+      if (error) throw error;
+      if (!owner) return res.status(400).json({ error: "That code isn't valid. Check it and try again." });
+      if (owner.customer_id === req.rider.id) return res.status(400).json({ error: "That's your own code." });
+      const { data: inviter, error: inviterError } = await supabase
+        .from("rider_profiles")
+        .select("approval_status")
+        .eq("id", owner.customer_id)
+        .maybeSingle();
+      if (inviterError) throw inviterError;
+      if (inviter?.approval_status !== "approved") {
+        return res.status(400).json({ error: "That code isn't from a HOKADA rider." });
+      }
+      const { error: insertError } = await supabase
+        .from("referrals")
+        .insert({ referrer_id: owner.customer_id, referred_id: req.rider.id, kind: "rider" });
+      if (insertError) {
+        if (insertError.code === "23505") return res.status(409).json({ error: "You've already added an invite code." });
+        throw insertError;
+      }
+      return res.json({ ok: true });
+    } catch (error) {
+      console.error("Could not add rider invite code:", error.message);
+      return res.status(500).json({ error: "Could not add the code. Try again." });
+    }
+  });
+
+  // Withdraw Rider Change to the rider's checked bank account. An admin pays it.
+  app.post("/api/rider/bonus/withdraw", limiter, requireRider, async (req, res) => {
+    const amount = Number(req.body?.amount);
+    if (!Number.isInteger(amount) || amount < MIN_RIDER_WITHDRAWAL) {
+      return res.status(400).json({ error: `You can withdraw from ₦${MIN_RIDER_WITHDRAWAL.toLocaleString("en-NG")}, in whole naira.` });
+    }
+    try {
+      const { data: bank, error } = await supabase
+        .from("rider_profiles")
+        .select("full_name, bank_name, account_number, account_name, bank_checked_at")
+        .eq("id", req.rider.id)
+        .maybeSingle();
+      if (error) throw error;
+      if (!bank?.account_number || !bank.bank_checked_at) {
+        return res.status(400).json({ error: "Add your bank account in Earnings first." });
+      }
+      const { data: id, error: requestError } = await supabase.rpc("request_rider_bonus_withdrawal", {
+        p_rider_id: req.rider.id,
+        p_amount_kobo: amount * 100,
+        p_bank_name: bank.bank_name,
+        p_account_number: bank.account_number,
+        p_account_name: bank.account_name,
+      });
+      if (requestError) {
+        if (/Not enough Rider Change/.test(requestError.message)) {
+          return res.status(400).json({ error: "You don't have that much Rider Change." });
+        }
+        if (/already being processed|one_open/.test(requestError.message)) {
+          return res.status(409).json({ error: "You already have a withdrawal waiting. HOKADA will pay it soon." });
+        }
+        throw requestError;
+      }
+      push.toAdmins({
+        title: "Rider Change withdrawal 🏦",
+        body: `${bank.full_name || "A rider"} asked for ₦${amount.toLocaleString("en-NG")} of Rider Change. Approve it under Money.`,
+        url: adminMoneyUrl,
+        tag: `rider-bonus-withdrawal-${id}`,
+      });
+      return res.json({ id });
+    } catch (error) {
+      console.error("Could not request rider withdrawal:", error.message);
+      return res.status(500).json({ error: "Could not send your withdrawal request." });
+    }
+  });
+
+  // Admin: Rider Change withdrawals waiting (and the last few handled).
+  app.get("/api/admin/rider-bonus-withdrawals", ...admin, async (_req, res) => {
+    try {
+      const { data, error } = await supabase
+        .from("rider_bonus_withdrawals")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(50);
+      if (error) throw error;
+      const ids = [...new Set(data.map((row) => row.rider_id))];
+      const { data: riders, error: ridersError } = ids.length
+        ? await supabase.from("rider_profiles").select("id, full_name, phone").in("id", ids)
+        : { data: [], error: null };
+      if (ridersError) throw ridersError;
+      const byId = new Map(riders.map((row) => [row.id, row]));
+      return res.json({
+        withdrawals: data.map((row) => ({
+          id: row.id,
+          riderName: byId.get(row.rider_id)?.full_name || "Rider",
+          riderPhone: byId.get(row.rider_id)?.phone || null,
+          amount: Number(row.amount_kobo) / 100,
+          bank: { bankName: row.bank_name, accountNumber: row.account_number, accountName: row.account_name },
+          status: row.status,
+          note: row.admin_note,
+          createdAt: row.created_at,
+          handledAt: row.handled_at,
+        })),
+      });
+    } catch (error) {
+      console.error("Could not load rider withdrawals:", error.message);
+      return res.status(500).json({ error: "Could not load Rider Change withdrawals." });
+    }
+  });
+
+  app.post("/api/admin/rider-bonus-withdrawals/:id", ...admin, async (req, res) => {
+    if (!isUuid(req.params.id)) return res.status(400).json({ error: "Invalid withdrawal." });
+    const status = req.body?.status;
+    if (!["paid", "rejected"].includes(status)) return res.status(400).json({ error: "Choose paid or rejected." });
+    try {
+      const { data, error } = await supabase.rpc("settle_rider_bonus_withdrawal", {
+        p_withdrawal_id: req.params.id,
+        p_status: status,
+        p_admin_id: req.customer.id,
+        p_note: typeof req.body?.note === "string" ? req.body.note.slice(0, 300) : null,
+      });
+      if (error) {
+        if (/already been handled/.test(error.message)) return res.status(409).json({ error: "This withdrawal was already handled." });
+        throw error;
+      }
+      const row = Array.isArray(data) ? data[0] : data;
+      push.toRiders([row.rider_id], {
+        title: status === "paid" ? "Rider Change sent 💸" : "Withdrawal not sent",
+        body:
+          status === "paid"
+            ? `HOKADA sent ₦${(Number(row.amount_kobo) / 100).toLocaleString("en-NG")} to your ${row.bank_name} account.`
+            : "HOKADA couldn't send your Rider Change withdrawal. The money is back in your Rider Change.",
+        url: "/hokada/rider/",
+        tag: `rider-bonus-withdrawal-${row.id}`,
+      });
+      return res.json({ ok: true });
+    } catch (error) {
+      console.error("Could not settle rider withdrawal:", error.message);
+      return res.status(500).json({ error: "Could not update the withdrawal." });
+    }
+  });
+
+  // ---------- Customers ----------
   // Check a code at checkout: what it takes off this order.
   app.post("/api/discount/check", limiter, requireCustomer, async (req, res) => {
     const feeKobo = Math.round(Number(req.body?.feeNaira) * 100);

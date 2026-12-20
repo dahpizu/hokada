@@ -5034,7 +5034,7 @@ app.get("/api/admin/badges", ...admin, async (req, res) => {
   try {
     const { riderVerificationRequired } = await refreshSettings();
     const activitySince = Number(req.query.activitySince);
-    const [active, refunds, toReview, waiting, withdrawals, latest, newer] = await Promise.all([
+    const [active, refunds, toReview, waiting, withdrawals, riderWithdrawals, latest, newer] = await Promise.all([
       supabase.from("deliveries").select(ADMIN_DELIVERY_COLUMNS).in("status", ACTIVE_DELIVERY_STATUSES),
       supabase.from("deliveries").select("id", { count: "exact", head: true }).in("refund_status", ["failed", "pending"]),
       supabase.from("rider_kyc").select("rider_id", { count: "exact", head: true }).eq("status", "submitted"),
@@ -5042,16 +5042,19 @@ app.get("/api/admin/badges", ...admin, async (req, res) => {
         ? Promise.resolve({ count: 0 })
         : supabase.from("rider_profiles").select("id", { count: "exact", head: true }).eq("approval_status", "pending"),
       supabase.from("wallet_withdrawals").select("id", { count: "exact", head: true }).eq("status", "requested"),
+      supabase.from("rider_bonus_withdrawals").select("id", { count: "exact", head: true }).eq("status", "requested"),
       supabase.from("activity_log").select("id").order("id", { ascending: false }).limit(1).maybeSingle(),
       Number.isInteger(activitySince) && activitySince > 0
         ? supabase.from("activity_log").select("id", { count: "exact", head: true }).gt("id", activitySince).eq("by_admin", false)
         : Promise.resolve({ count: 0 }),
     ]);
-    for (const result of [active, refunds, toReview, waiting, withdrawals, latest, newer]) if (result.error) throw result.error;
+    for (const result of [active, refunds, toReview, waiting, withdrawals, riderWithdrawals, latest, newer]) {
+      if (result.error) throw result.error;
+    }
     res.json({
       orders: (active.data || []).filter((d) => adminAttentionReason(d)).length + (refunds.count || 0),
       riders: (toReview.count || 0) + (waiting.count || 0),
-      money: withdrawals.count || 0,
+      money: (withdrawals.count || 0) + (riderWithdrawals.count || 0),
       activity: newer.count || 0,
       latestActivityId: latest.data?.id || 0,
     });
@@ -5458,6 +5461,7 @@ app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
         tag: "approval",
       });
       emails.sendOnce(data.id, "rider_approved");
+      rewards.rewardRiderReferrals(data.id).catch((err) => console.error("Rider invite reward failed:", err.message));
     }
     logActivity({
       userId: data.id,
@@ -6785,8 +6789,11 @@ registerRewardRoutes(app, {
   supabase,
   rewards,
   requireCustomer,
+  requireRider,
   admin,
   isUuid,
+  push,
+  adminMoneyUrl: ADMIN_MONEY_URL,
   paystackRequest,
   callbackUrl: () => process.env.PAYSTACK_CALLBACK_URL || `${allowedOrigins[0]}/hokada/app/payment-callback`,
   limiter: rateLimit({
@@ -7118,7 +7125,12 @@ app.post("/api/admin/riders/:riderId/kyc", ...admin, async (req, res) => {
           title: "You're approved ✅",
           body: "Go online to start getting delivery jobs. Add your NIN and ID in the app to get shopping jobs too.",
         };
-    if (decision === "verified") emails.sendOnce(req.params.riderId, "rider_approved");
+    if (decision === "verified") {
+      emails.sendOnce(req.params.riderId, "rider_approved");
+      rewards
+        .rewardRiderReferrals(req.params.riderId)
+        .catch((err) => console.error("Rider invite reward failed:", err.message));
+    }
     push.toRiders([req.params.riderId], decision === "verified"
       ? { ...verifiedMessage, url: RIDER_APP_URL, tag: "approval" }
       : { title: "Please update your verification", body: note, url: RIDER_APP_URL, tag: "approval" });

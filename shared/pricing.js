@@ -78,6 +78,10 @@ export let BAG_PRICE = 500;
 // credit the person who invited them gets once that order is delivered.
 export let REFERRAL_FRIEND = 500;
 export let REFERRAL_REWARD = 500;
+// Riders inviting: what the rider earns (withdrawable Rider Change) for a new
+// rider HOKADA approves, and for a new customer whose first order is delivered.
+export let RIDER_REFER_RIDER = 500;
+export let RIDER_REFER_CUSTOMER = 500;
 export const MAX_GOODS_TOTAL = 300000;
 // Shelf prices move; the buffer lets the rider buy the full list anyway.
 export const PRICE_BUFFER_RATE = 0.1;
@@ -182,6 +186,8 @@ export const RATE_FIELDS = Object.freeze([
   { key: "bagPrice", label: "Shopping bag price (per bag)", min: 0, max: 5000 },
   { key: "referralFriend", label: "Refer a friend: friend's first-order discount", min: 0, max: 5000 },
   { key: "referralReward", label: "Refer a friend: reward for the inviter", min: 0, max: 5000 },
+  { key: "riderReferRider", label: "Rider invites a rider: rider earns", min: 0, max: 10000 },
+  { key: "riderReferCustomer", label: "Rider invites a customer: rider earns", min: 0, max: 10000 },
   { key: "riderPercent", label: "Rider's share, normal jobs (%)", min: 30, max: 95 },
   { key: "petRiderPercent", label: "Rider's share, pet jobs (%)", min: 30, max: 95 },
 ]);
@@ -201,6 +207,8 @@ export function currentRates() {
     bagPrice: BAG_PRICE,
     referralFriend: REFERRAL_FRIEND,
     referralReward: REFERRAL_REWARD,
+    riderReferRider: RIDER_REFER_RIDER,
+    riderReferCustomer: RIDER_REFER_CUSTOMER,
     riderPercent: Math.round(RIDER_SHARE * 100),
     petRiderPercent: Math.round(PET_RIDER_SHARE * 100),
   };
@@ -240,6 +248,8 @@ export function setRates(input) {
   BAG_PRICE = use.bagPrice;
   REFERRAL_FRIEND = use.referralFriend;
   REFERRAL_REWARD = use.referralReward;
+  RIDER_REFER_RIDER = use.riderReferRider;
+  RIDER_REFER_CUSTOMER = use.riderReferCustomer;
   RIDER_SHARE = use.riderPercent / 100;
   PET_RIDER_SHARE = use.petRiderPercent / 100;
   return use;
