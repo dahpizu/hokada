@@ -1,16 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22407a"/><stop offset="1" stop-color="#132651"/></linearGradient></defs>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d3564"/><stop offset="1" stop-color="#1d3564"/></linearGradient></defs>
   <rect width="512" height="512" rx="112" fill="url(#bg)"/>
   <g transform="translate(256 256) scale(1) translate(-256 -256)">
-  <g transform="translate(276 262) skewX(-12)">
-    <rect x="-118" y="-130" width="64" height="260" rx="14" fill="#fff"/>
-    <rect x="54" y="-130" width="64" height="260" rx="14" fill="#fff"/>
-    <rect x="-60" y="-30" width="120" height="60" rx="10" fill="#f97316"/>
-  </g>
-  <g stroke="#f97316" stroke-width="22" stroke-linecap="round">
-    <line x1="58" y1="210" x2="118" y2="210"/>
-    <line x1="38" y1="262" x2="112" y2="262"/>
-    <line x1="58" y1="314" x2="104" y2="314"/>
-  </g>
+<g transform="translate(256 262) rotate(-3) scale(14) translate(-12 -12.5)" fill="none" stroke="#ff8a1f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></g>
 </g>
 </svg>
