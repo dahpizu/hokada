@@ -41,6 +41,9 @@ export default function RiderAuth({ onLogin }) {
   const [firstName, setFirstName] = useState("");
   const name = [firstName.trim(), surname.trim()].filter(Boolean).join(" ");
   const [vehicleType, setVehicleType] = useState("");
+  // Typed on the sign-up form for an email that already has an account; used
+  // for the new rider profile once they sign in with that account's password.
+  const [pendingRider, setPendingRider] = useState(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -153,6 +156,7 @@ export default function RiderAuth({ onLogin }) {
         }
 
         if (isExistingAccount(data)) {
+          setPendingRider({ email: email.trim().toLowerCase(), name: name.trim(), vehicleType });
           setMode("login");
           setPassword("");
           setError(
@@ -178,7 +182,8 @@ export default function RiderAuth({ onLogin }) {
           throw loginError;
         }
 
-        await ensureRiderProfile(data.user);
+        const typed = pendingRider?.email === email.trim().toLowerCase() ? pendingRider : null;
+        await ensureRiderProfile(data.user, typed?.name, typed?.vehicleType);
         onLogin(data.user);
       }
     } catch (authError) {
