@@ -1755,3 +1755,65 @@
   min-height: 36px;
   padding: 0 12px;
 }
+
+.admin-two-step-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow-y: auto;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.admin-two-step-overlay .admin-gate-card {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+
+
+/* Two-step login: its own card under the header instead of crowding it. */
+.admin-two-step-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 728px;
+  margin: 14px auto 0;
+  margin-left: max(16px, calc(50% - 364px));
+  margin-right: max(16px, calc(50% - 364px));
+  padding: 12px 14px;
+  border: 1px solid #fed7aa;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fff7ed, #ffedd5);
+  color: #9a3412;
+}
+.admin-two-step-banner > svg {
+  flex: 0 0 auto;
+}
+.admin-two-step-banner span {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 2px;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.admin-two-step-banner strong {
+  color: #7c2d12;
+  font-size: 14px;
+}
+.admin-two-step-banner button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #ea580c;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+

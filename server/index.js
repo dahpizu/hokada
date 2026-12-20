@@ -4795,9 +4795,11 @@ async function adminTwoStepOn(userId) {
   return (data?.factors || []).some((factor) => factor.status === "verified");
 }
 
-// Two-step login is required for every admin: a password alone never opens Admin.
+// Two-step login is asked for once the admin has finished setting it up.
+// (Optional for now, until the admin installs an authenticator app.)
 async function adminTwoStepPassed(req) {
-  return sessionAssuranceLevel(req) === "aal2";
+  if (sessionAssuranceLevel(req) === "aal2") return true;
+  return !(await adminTwoStepOn(req.customer.id));
 }
 
 async function requireAdminTwoStep(req, res, next) {
@@ -5018,7 +5020,7 @@ app.get("/api/admin/me", ...adminSignedIn, async (req, res) => {
       admin: true,
       email: req.customer.email,
       twoStepOn,
-      twoStepDone: sessionAssuranceLevel(req) === "aal2",
+      twoStepDone: !twoStepOn || sessionAssuranceLevel(req) === "aal2",
     });
   } catch (error) {
     console.error("Could not check admin two-step login:", error.message);
