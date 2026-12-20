@@ -10,39 +10,10 @@ const STATUS_BADGES = {
 
 // The structured shopping list of an errand, for customers and riders.
 // With onChoose, the customer can answer for items the rider couldn't find.
-// With shopNames (two-shop orders), items are grouped under each shop;
-// shopField says which field of a line holds its shop ("stop" on orders,
-// "shop" while booking).
-export default function ErrandItemList({ items, onChoose, choosing, canChoose = false, shopNames, shopField = "stop" }) {
-  if (shopNames?.length > 1) {
-    const shopOf = (line) => (Number.isInteger(line?.[shopField]) ? line[shopField] : 0);
-    return (
-      <div className="errand-items-shops">
-        {shopNames.map((name, shop) => (
-          <div key={`${name}-${shop}`} className="errand-items-shop">
-            <strong className="errand-items-shop-name">
-              🏪 Shop {shop + 1}: {name}
-            </strong>
-            <ErrandItemRows
-              items={items}
-              only={(line) => shopOf(line) === shop}
-              onChoose={onChoose}
-              choosing={choosing}
-              canChoose={canChoose}
-            />
-          </div>
-        ))}
-      </div>
-    );
-  }
-  return <ErrandItemRows items={items} onChoose={onChoose} choosing={choosing} canChoose={canChoose} />;
-}
-
-function ErrandItemRows({ items, onChoose, choosing, canChoose, only }) {
+export default function ErrandItemList({ items, onChoose, choosing, canChoose = false }) {
   return (
     <ul className="errand-items">
       {items.map((line, index) => {
-        if (only && !only(line)) return null;
         const badge = STATUS_BADGES[line.shopStatus];
         const missing = line.shopStatus === "not_found";
         return (

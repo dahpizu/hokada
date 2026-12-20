@@ -31,7 +31,6 @@ import { describeSchedule } from "../../../shared/deliverySlots.js";
 import "./Admin.css";
 import { VerificationBars } from "../Rider/VerificationLevel";
 import { riderVerificationSteps } from "../../lib/riderVerification";
-import { errandStops } from "../../../shared/errandStops.js";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -1041,16 +1040,7 @@ function OrderRow({ delivery, busy, onAct, onFloat }) {
         )}
         <div>
           <dt>From</dt>
-          <dd>
-            {errandStops(delivery)
-              ? errandStops(delivery).map((stop, index) => (
-                  <div key={stop.name}>
-                    {index + 1}. {stop.name} — {stop.address}
-                    {stop.receiptPath ? ` · receipt ${formatNaira(stop.spent)}` : stop.skipped ? " · nothing found" : ""}
-                  </div>
-                ))
-              : delivery.pickup_address}
-          </dd>
+          <dd>{delivery.pickup_address}</dd>
         </div>
         <div>
           <dt>To</dt>

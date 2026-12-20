@@ -7,7 +7,6 @@ import { VEHICLE_TYPES } from "../../../shared/vehicles.js";
 import RiderTrackingChat from "./RiderTrackingChat";
 import RiderAuth from "./RiderAuth";
 import { ErrandJobDetails, ReceiptCapture } from "./ErrandRiderPanel";
-import { pickupLabel } from "../../../shared/errandStops.js";
 import RiderMoneyCard from "./RiderMoneyCard";
 import RiderProfilePage from "./RiderProfilePage";
 import RiderVerification from "./RiderVerification";
@@ -848,7 +847,7 @@ export default function RiderApp() {
                   <div>
                     <span>Pickup</span>
                     <strong>
-                      {pickupLabel(activeDelivery)}
+                      {activeDelivery.pickup_address || "Pickup location"}
                     </strong>
                   </div>
                 </div>
@@ -940,7 +939,7 @@ export default function RiderApp() {
                     <div>
                       <span>PICKUP LOCATION</span>
                       <strong>
-                        {pickupLabel(activeDelivery)}
+                        {activeDelivery.pickup_address || "Pickup location"}
                       </strong>
                     </div>
                   </div>
@@ -1357,7 +1356,7 @@ export default function RiderApp() {
                 <div>
                   <span>Pickup</span>
                   <strong>
-                    {pickupLabel(availableDelivery)}
+                    {availableDelivery.pickup_address || "Pickup location"}
                   </strong>
                 </div>
               </div>
@@ -1572,7 +1571,7 @@ export default function RiderApp() {
 
                       <div>
                         <small>PICKUP</small>
-                        <p>{pickupLabel(delivery)}</p>
+                        <p>{delivery.pickup_address || "Pickup location"}</p>
                       </div>
                     </div>
 
