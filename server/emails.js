@@ -13,6 +13,38 @@ function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
+// How many times `kind` went to this user (older sends only kept a date: that's one).
+export function sentCount(appMetadata, kind) {
+  const emails = appMetadata?.emails || {};
+  const count = Number(emails[`${kind}_count`]);
+  if (Number.isInteger(count) && count > 0) return count;
+  return emails[kind] ? 1 : 0;
+}
+
+/*
+ * Automatic sign-up reminders: the first 12 hours after sign-up, then every
+ * 24 hours, 3 at most. Reminders HOKADA sent by hand count too.
+ */
+export const RIDER_REMINDER_SCHEDULE = Object.freeze({ firstAfterHours: 12, thenEveryHours: 24, max: 3 });
+
+export function riderReminderDue({ signedUpAt, lastSentAt, sentSoFar, now = Date.now() }) {
+  const { firstAfterHours, thenEveryHours, max } = RIDER_REMINDER_SCHEDULE;
+  if (sentSoFar >= max) return false;
+  const hour = 3600 * 1000;
+  const last = Date.parse(lastSentAt || "");
+  if (sentSoFar === 0 || !Number.isFinite(last)) {
+    const start = Date.parse(signedUpAt || "");
+    return Number.isFinite(start) && now - start >= firstAfterHours * hour;
+  }
+  return now - last >= thenEveryHours * hour;
+}
+
+// Emails go out between 8am and 8pm Lagos time, not in the night.
+export function isLagosDaytime(now = Date.now()) {
+  const hour = (new Date(now).getUTCHours() + 1) % 24;
+  return hour >= 8 && hour < 20;
+}
+
 export function firstName(user) {
   const meta = user?.user_metadata || {};
   const full = String(meta.first_name || meta.full_name || meta.name || "").trim();
@@ -83,7 +115,7 @@ export const TEMPLATES = {
       paragraphs: [
         hello(name),
         "Welcome to HOKADA Rider! Your account is created, but we can’t approve you until you finish your sign-up.",
-        "<strong>Open the rider app, sign in, then:</strong><br>1. Add your phone number in <strong>Profile</strong><br>2. Complete your ID check: your details, NIN, a selfie and a photo of your vehicle<br>3. Add your bank account in <strong>Earnings</strong> so we can pay you",
+        "<strong>Open the rider app, sign in, and fill in the short form:</strong><br>1. Your details: name, date of birth, phone number and home address<br>2. A selfie and a photo of your vehicle<br>3. A guarantor’s name and phone number<br>Then tap <strong>Send for verification</strong>.",
         "It takes about 3 minutes. Once your details are in, we’ll review them, usually within 24 hours, and let you know when you’re approved.",
         "Questions? Just reply to this email.",
       ],
@@ -166,10 +198,11 @@ export function createEmailService({ supabase, apiKey, senderEmail, senderName =
     }
   }
 
-  async function markSent(user, kind, value) {
+  async function markSent(user, kind, value, count = false) {
     const emails = { ...(user.app_metadata?.emails || {}) };
     if (value) emails[kind] = value;
     else delete emails[kind];
+    if (count) emails[`${kind}_count`] = sentCount(user.app_metadata, kind) + 1;
     const { error } = await supabase.auth.admin.updateUserById(user.id, {
       app_metadata: { ...user.app_metadata, emails },
     });
@@ -214,14 +247,15 @@ export function createEmailService({ supabase, apiKey, senderEmail, senderName =
 
   // An admin-sent email that can be sent again, but not more than once every
   // `gapHours`. Returns { sent } or { error } (shown to the admin).
-  async function sendAgain(userId, kind, gapHours = 12) {
+  // force: skip the gap check (the caller already checked when it's due).
+  async function sendAgain(userId, kind, gapHours = 12, { force = false } = {}) {
     if (!enabled) return { error: "Emails are off on the server." };
     if (!TEMPLATES[kind]) return { error: "Unknown email." };
     const { data, error } = await supabase.auth.admin.getUserById(userId);
     if (error || !data?.user?.email) return { error: "This person has no email address." };
     const user = data.user;
     const last = Date.parse(user.app_metadata?.emails?.[kind] || "");
-    if (Number.isFinite(last) && Date.now() - last < gapHours * 3600 * 1000) {
+    if (!force && Number.isFinite(last) && Date.now() - last < gapHours * 3600 * 1000) {
       return { error: `Already sent ${new Date(last).toLocaleString("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })}. You can send again ${gapHours} hours after that.` };
     }
     const name = firstName(user);
@@ -231,9 +265,9 @@ export function createEmailService({ supabase, apiKey, senderEmail, senderName =
       console.error(`Could not send ${kind} email:`, sendError.message);
       return { error: "Could not send the email. Try again later." };
     }
-    await markSent(user, kind, new Date().toISOString()).catch(() => {});
+    await markSent(user, kind, new Date().toISOString(), true).catch(() => {});
     return { sent: true };
   }
 
-  return { enabled, sendOnce, sendTo, sendAgain };
+  return { enabled, sendOnce, sendTo, sendAgain, sentCount };
 }

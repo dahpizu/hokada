@@ -37,7 +37,7 @@ import {
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
 import { registerPasskeyRoutes } from "./passkeys.js";
 import { createRewards, isTipReference, registerRewardRoutes } from "./rewards.js";
-import { adminNewRiderEmail, createEmailService } from "./emails.js";
+import { adminNewRiderEmail, createEmailService, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
 import { accountNameMatches } from "../shared/nameMatch.js";
 import {
   currentStopIndex,
@@ -1575,6 +1575,7 @@ async function sweepStaleOrders() {
   }
   try {
     await rewards.sweep();
+    await remindUnfinishedRiders();
   } catch (error) {
     console.error("Rewards sweep failed:", error.message);
   }
@@ -5254,6 +5255,7 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
         email: usersById.get(rider.id)?.email || null,
         email_confirmed: Boolean(usersById.get(rider.id)?.email_confirmed_at),
         reminder_sent_at: usersById.get(rider.id)?.app_metadata?.emails?.rider_reminder || null,
+        reminder_count: sentCount(usersById.get(rider.id)?.app_metadata, "rider_reminder"),
         kyc_status: kycById.get(rider.id)?.status || "incomplete",
         kyc_submitted_at: kycById.get(rider.id)?.submitted_at || null,
         // The name their bank account is checked against.
@@ -5299,6 +5301,63 @@ app.get("/api/admin/activity", ...admin, async (req, res) => {
 });
 
 // HOKADA sets a rider's level by hand ("auto" goes back to jobs + ratings).
+// Automatic sign-up reminders for riders who haven't sent their details:
+// 12 hours after sign-up, then every 24 hours, 3 at most (see emails.js).
+// Checked every 30 minutes, daytime in Lagos only.
+const REMINDER_CHECK_MS = 30 * 60 * 1000;
+let lastReminderCheck = 0;
+
+async function remindUnfinishedRiders() {
+  if (!emails.enabled || !isLagosDaytime() || Date.now() - lastReminderCheck < REMINDER_CHECK_MS) return;
+  lastReminderCheck = Date.now();
+  try {
+    const { riderVerificationRequired } = await refreshSettings();
+    if (!riderVerificationRequired) return; // With checks off there's no form to finish.
+    const { data: riders, error } = await supabase
+      .from("rider_profiles")
+      .select("id, full_name, created_at")
+      .eq("approval_status", "pending")
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (error) throw error;
+    if (!riders.length) return;
+    const { data: kyc, error: kycError } = await supabase
+      .from("rider_kyc")
+      .select("rider_id, status")
+      .in("rider_id", riders.map((rider) => rider.id));
+    if (kycError) throw kycError;
+    const sentDetails = new Set(kyc.filter((row) => row.status !== "incomplete").map((row) => row.rider_id));
+    let sent = 0;
+    for (const rider of riders) {
+      if (sentDetails.has(rider.id) || sent >= 20) continue;
+      const { data, error: userError } = await supabase.auth.admin.getUserById(rider.id);
+      const user = data?.user;
+      // Unconfirmed emails already have the confirmation email; it may be a typo.
+      if (userError || !user?.email || !user.email_confirmed_at) continue;
+      const due = riderReminderDue({
+        signedUpAt: rider.created_at,
+        lastSentAt: user.app_metadata?.emails?.rider_reminder,
+        sentSoFar: sentCount(user.app_metadata, "rider_reminder"),
+      });
+      if (!due) continue;
+      const result = await emails.sendAgain(rider.id, "rider_reminder", 0, { force: true });
+      if (result.sent) {
+        sent += 1;
+        logActivity({
+          userId: rider.id,
+          role: "rider",
+          name: rider.full_name,
+          byAdmin: true,
+          kind: "reminder_sent",
+          summary: `HOKADA emailed ${rider.full_name || "the rider"} a reminder to finish signing up (automatic)`,
+        });
+      }
+    }
+  } catch (error) {
+    console.error("Automatic rider reminders failed:", error.message);
+  }
+}
+
 // Email a rider who hasn't finished signing up: what's left to do.
 app.post("/api/admin/riders/:riderId/remind", ...admin, async (req, res) => {
   if (!isUuid(req.params.riderId)) return res.status(400).json({ error: "Invalid rider." });
