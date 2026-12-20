@@ -1047,3 +1047,73 @@
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
 }
+
+/* Send back: reasons checklist */
+.admin-send-back {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1.5px solid #fecaca;
+  border-radius: 14px;
+  background: #fff7f7;
+}
+
+.admin-send-back-hint {
+  font-size: 13px;
+  color: #6b6560;
+}
+
+.admin-send-back-list {
+  display: grid;
+  gap: 6px;
+}
+
+.admin-send-back-list label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #ece7e1;
+  border-radius: 10px;
+  background: #ffffff;
+  font-size: 14px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.admin-send-back-list label.picked {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
+
+.admin-send-back-list input {
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  flex: 0 0 auto;
+  accent-color: #dc2626;
+}
+
+.admin-send-back-other {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.admin-send-back-other textarea {
+  padding: 10px 12px;
+  border: 1px solid #ddd6ce;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.admin-send-back-warn {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 13px;
+  font-weight: 700;
+}

@@ -394,9 +394,15 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
       )}
 
       {status?.status === "rejected" && status.reviewNote && (
-        <p className="kyc-rejected">
-          <strong>Please fix this:</strong> {status.reviewNote}
-        </p>
+        <div className="kyc-rejected">
+          <strong>HOKADA sent your details back. Please fix:</strong>
+          <ul className="kyc-fix-list">
+            {status.reviewNote.split(" • ").map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+          <span>Then tap “Send for verification” at the bottom.</span>
+        </div>
       )}
 
       <section className="kyc-card">

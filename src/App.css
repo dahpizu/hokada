@@ -12603,3 +12603,12 @@ html.rider-offline body {
 .rider-app .rider-tabs {
   transition: background 0.5s ease, border-color 0.5s ease;
 }
+
+.kyc-fix-list {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+.kyc-fix-list li {
+  margin: 4px 0;
+}

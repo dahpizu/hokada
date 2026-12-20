@@ -1057,6 +1057,7 @@ function KycReview({ rider, onDone }) {
   const [kyc, setKyc] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [sendingBack, setSendingBack] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -1068,10 +1069,8 @@ function KycReview({ rider, onDone }) {
     };
   }, [rider.id]);
 
-  async function decide(decision) {
-    let note = null;
+  async function decide(decision, note = null) {
     if (decision === "rejected") {
-      note = window.prompt("What should the rider fix? (They will see this.)", "Your ID photo is not clear. Please retake it.");
       if (!note?.trim()) return;
     } else if (
       !window.confirm(
@@ -1155,8 +1154,72 @@ function KycReview({ rider, onDone }) {
             {kyc.full ? "Verify & approve" : "Approve basic check"}
           </button>
         )}
-        <button type="button" className="secondary-button danger" disabled={saving} onClick={() => decide("rejected")}>
-          Send back
+        {!sendingBack && (
+          <button type="button" className="secondary-button danger" disabled={saving} onClick={() => setSendingBack(true)}>
+            Send back
+          </button>
+        )}
+      </div>
+      {sendingBack && (
+        <SendBackReasons
+          full={kyc.full}
+          saving={saving}
+          onCancel={() => setSendingBack(false)}
+          onSend={(note) => decide("rejected", note)}
+        />
+      )}
+    </div>
+  );
+}
+
+// Reasons HOKADA most often sends a rider's details back for. The rider sees the ticked ones as a list.
+const SEND_BACK_REASONS = [
+  { id: "selfie", text: "Retake your selfie: clear face, no cap or sunglasses" },
+  { id: "vehicle", text: "Retake the vehicle photo: show the whole vehicle" },
+  { id: "plate", text: "Plate number not clear in the vehicle photo" },
+  { id: "name", text: "Enter your full name as on your ID" },
+  { id: "dob", text: "Check your date of birth" },
+  { id: "phone", text: "Your phone number didn't work. Check it" },
+  { id: "address", text: "Add your full home address" },
+  { id: "guarantor", text: "We couldn't reach your guarantor. Add another" },
+  { id: "id_photo", text: "Retake the ID photo: whole ID, readable", full: true },
+  { id: "nin", text: "Your NIN doesn't match your ID", full: true },
+];
+const NOTE_LIMIT = 300;
+const NOTE_JOIN = " • ";
+
+function SendBackReasons({ full, saving, onCancel, onSend }) {
+  const [picked, setPicked] = useState([]);
+  const [other, setOther] = useState("");
+  const reasons = SEND_BACK_REASONS.filter((reason) => !reason.full || full);
+  const parts = [...reasons.filter((reason) => picked.includes(reason.id)).map((reason) => reason.text), other.trim()].filter(Boolean);
+  const note = parts.join(NOTE_JOIN);
+  const tooLong = note.length > NOTE_LIMIT;
+  const toggle = (id) => setPicked((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+
+  return (
+    <div className="admin-send-back">
+      <strong>Why are you sending it back?</strong>
+      <span className="admin-send-back-hint">Tick everything the rider needs to fix. They’ll see this list.</span>
+      <div className="admin-send-back-list">
+        {reasons.map((reason) => (
+          <label key={reason.id} className={picked.includes(reason.id) ? "picked" : ""}>
+            <input type="checkbox" checked={picked.includes(reason.id)} onChange={() => toggle(reason.id)} />
+            <span>{reason.text}</span>
+          </label>
+        ))}
+      </div>
+      <label className="admin-send-back-other">
+        Something else (optional)
+        <textarea value={other} onChange={(event) => setOther(event.target.value)} rows={2} maxLength={NOTE_LIMIT} placeholder="e.g. Your guarantor can't be a family member under 18." />
+      </label>
+      {tooLong && <p className="admin-send-back-warn">Too long: untick a reason or shorten your note ({note.length}/{NOTE_LIMIT}).</p>}
+      <div className="admin-actions">
+        <button type="button" className="primary-button" disabled={saving || !note || tooLong} onClick={() => onSend(note)}>
+          {saving ? "Sending…" : `Send back${parts.length ? ` (${parts.length})` : ""}`}
+        </button>
+        <button type="button" className="secondary-button" disabled={saving} onClick={onCancel}>
+          Cancel
         </button>
       </div>
     </div>
