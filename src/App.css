@@ -11131,10 +11131,11 @@ body:has(.customer-tabs) .app-footer {
 }
 
 .wallet-pay-toggle input {
-  width: 20px;
-  height: 20px;
   margin-top: 1px;
-  accent-color: #16a34a;
+}
+.wallet-pay-toggle input:checked {
+  border-color: #16a34a;
+  background: #16a34a;
 }
 
 .wallet-pay-toggle span {
@@ -13504,9 +13505,8 @@ html.rider-offline body {
   color: #14213d;
 }
 .pet-agree input {
-  width: 20px;
-  height: 20px;
-  accent-color: #f97316;
+  width: 24px;
+  height: 24px;
 }
 .rider-job-pet {
   display: block;
