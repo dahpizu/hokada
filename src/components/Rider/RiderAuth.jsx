@@ -16,6 +16,7 @@ import { riderApiRequest } from "../../lib/riderApi";
 import CheckEmail, { CreatingAccount } from "../CheckEmail";
 import { emailHasAccount, friendlySignUpError, isExistingAccount, signInFailure, wrongPasswordOrNew } from "../../lib/signUp";
 import NewHereHint from "../NewHereHint";
+import { PasskeySignIn } from "../PasskeyButtons";
 import { emailProblem } from "../../lib/emailCheck";
 import PasswordStrength from "../PasswordStrength";
 import { VEHICLE_TYPES, isVehicleType } from "../../../shared/vehicles.js";
@@ -297,6 +298,8 @@ export default function RiderAuth({ onLogin }) {
         ) : (
         <>
         {message && <div className="rider-auth-message">{message}</div>}
+
+        {mode === "login" && <PasskeySignIn client={supabase} app="rider" />}
 
         <form onSubmit={handleSubmit}>
           {mode === "signup" && (

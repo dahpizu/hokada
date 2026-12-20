@@ -26,6 +26,7 @@ import { rememberAccount } from "./lib/recentAccounts";
 import DeleteAccount from "./components/DeleteAccount";
 import CompleteProfile from "./components/CompleteProfile";
 import NotificationPrompt from "./components/NotificationPrompt";
+import { PasskeyOffer, PasskeySettings } from "./components/PasskeyButtons";
 import InstallPrompt from "./components/InstallPrompt";
 import { scrollToTop } from "./lib/scrollToTop";
 import OrdersPage from "./components/Orders/OrdersPage";
@@ -1604,6 +1605,7 @@ function HomePage({ onShop, onBook, onWallet }) {
       <HokadaChangeBadge onOpen={onWallet} />
       <InstallPrompt app="customer" />
       <NotificationPrompt app="customer" apiRequest={paymentApiRequest} />
+      <PasskeyOffer client={supabase} app="customer" />
       <button className="home-choice-card home-choice-dispatch" onClick={onBook}>
         <span className="home-choice-icon">
           <Bike size={34} />
@@ -2974,6 +2976,10 @@ function ProfilePage({ customerUser, onBack, onLogout }) {
             <CustomerBankAccount profileName={profile?.full_name} />
           </div>
         )}
+
+        <div className="profile-menu-panel passkey-profile-panel">
+          <PasskeySettings client={supabase} app="customer" />
+        </div>
 
         <a
           className="profile-menu-item"

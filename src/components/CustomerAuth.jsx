@@ -5,6 +5,7 @@ import { Turnstile } from "@marsidev/react-turnstile";
 import { ArrowRight, Bike, Eye, EyeOff, Lock, Mail, Phone, User } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import SocialSignIn from "./SocialSignIn";
+import { PasskeySignIn } from "./PasskeyButtons";
 import CheckEmail, { CreatingAccount } from "./CheckEmail";
 import { emailHasAccount, friendlySignUpError, isExistingAccount, signInFailure, wrongPasswordOrNew } from "../lib/signUp";
 import NewHereHint from "./NewHereHint";
@@ -348,6 +349,8 @@ export default function CustomerAuth({ onAuthenticated }) {
           {successMessage && (
             <div className="auth-message success">{successMessage}</div>
           )}
+
+          {mode === "login" && <PasskeySignIn client={supabase} app="customer" />}
 
           <SocialSignIn
             mode={mode}

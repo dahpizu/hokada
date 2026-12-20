@@ -3,6 +3,7 @@ import { usePricesVersion } from "../../lib/prices";
 import HokadaLoader from "../HokadaLoader";
 import RiderLocationBroadcaster from "../RiderLocationBroadcaster";
 import { openedFromPasswordReset, riderSupabase as supabase } from "../../lib/supabase";
+import { PasskeyOffer } from "../PasskeyButtons";
 import SetNewPassword from "../SetNewPassword";
 import { riderApiRequest } from "../../lib/riderApi";
 import { VEHICLE_TYPES } from "../../../shared/vehicles.js";
@@ -765,6 +766,7 @@ export default function RiderApp() {
 
         <InstallPrompt app="rider" />
         <NotificationPrompt app="rider" apiRequest={riderApiRequest} />
+        <PasskeyOffer client={supabase} app="rider" />
         <AnnouncementBanner audience="riders" apiRequest={riderApiRequest} />
 
         {riderProfile?.approval_status === "approved" && (

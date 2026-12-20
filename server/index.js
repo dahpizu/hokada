@@ -35,6 +35,7 @@ import {
   slotWindow,
 } from "../shared/deliverySlots.js";
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
+import { registerPasskeyRoutes } from "./passkeys.js";
 import { adminNewRiderEmail, createEmailService } from "./emails.js";
 import { accountNameMatches } from "../shared/nameMatch.js";
 import {
@@ -6575,6 +6576,20 @@ function sameSecret(a, b) {
   const right = Buffer.from(String(b));
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
+
+// Face ID / fingerprint sign-in (see passkeys.js).
+registerPasskeyRoutes(app, {
+  supabase,
+  allowedOrigins,
+  requireCustomer,
+  limiter: rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 60,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { error: "Too many tries. Wait a few minutes and try again." },
+  }),
+});
 
 app.post("/api/auth/signup-wait", signupWaitLimiter, async (req, res) => {
   const userId = req.body?.userId;
