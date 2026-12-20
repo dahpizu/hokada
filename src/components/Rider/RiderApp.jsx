@@ -133,6 +133,20 @@ export default function RiderApp() {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
+  // The whole screen (page behind the app and the phone's status bar) takes the online/offline colour.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("rider-online", isOnline);
+    root.classList.toggle("rider-offline", !isOnline);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const previous = meta?.getAttribute("content");
+    meta?.setAttribute("content", isOnline ? "#047857" : "#334155");
+    return () => {
+      root.classList.remove("rider-online", "rider-offline");
+      if (meta && previous) meta.setAttribute("content", previous);
+    };
+  }, [isOnline]);
+
   // New riders get a welcome email after verifying their email (the server sends it once).
   const sessionUser = session?.user;
   useEffect(() => {

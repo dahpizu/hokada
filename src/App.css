@@ -12551,3 +12551,55 @@ body:has(.customer-tabs) .app-footer {
     grid-template-columns: 1fr;
   }
 }
+
+/* =========================================================
+   Rider app: the whole screen changes colour online/offline
+   ========================================================= */
+html.rider-online,
+html.rider-online body {
+  background: #d1fae5;
+}
+
+html.rider-offline,
+html.rider-offline body {
+  background: #e2e8f0;
+}
+
+.rider-app.is-online {
+  background: linear-gradient(180deg, #a7f3d0 0%, #d1fae5 220px, #dcfce7 100%);
+}
+
+.rider-app.is-offline {
+  background: linear-gradient(180deg, #cbd5e1 0%, #e2e8f0 220px, #e2e8f0 100%);
+}
+
+.rider-app.is-online .rider-content [class*="-card"] {
+  border-color: #86efac;
+}
+
+.rider-app.is-offline .rider-content [class*="-card"] {
+  border-color: #cbd5e1;
+}
+
+.rider-app.is-online .rider-tabs {
+  border-top-color: #86efac;
+  background: #f0fdf4;
+}
+
+.rider-app.is-offline .rider-tabs {
+  border-top-color: #cbd5e1;
+  background: #f1f5f9;
+}
+
+.rider-app.is-online .rider-big-switch.online {
+  box-shadow: 0 8px 22px rgba(4, 120, 87, 0.28);
+}
+
+.rider-app.is-offline .rider-big-switch.offline {
+  background: #ffffff;
+  box-shadow: 0 6px 16px rgba(51, 65, 85, 0.12);
+}
+
+.rider-app .rider-tabs {
+  transition: background 0.5s ease, border-color 0.5s ease;
+}
