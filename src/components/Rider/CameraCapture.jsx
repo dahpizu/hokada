@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Camera, RefreshCcw, X } from "lucide-react";
 
 // Camera inside the page (no hand-off to the phone's camera app, which shows
@@ -73,7 +74,8 @@ export default function CameraCapture({ facing = "environment", title, onCapture
     );
   }
 
-  return (
+  // Rendered on <body> so no parent layout can stretch it or push the buttons off screen.
+  return createPortal(
     <div className="camera-capture" role="dialog" aria-modal="true" aria-label={title}>
       <div className="camera-capture-top">
         <strong>{title}</strong>
@@ -100,6 +102,7 @@ export default function CameraCapture({ facing = "environment", title, onCapture
         </button>
         <span className="camera-capture-spacer" />
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -12219,7 +12219,12 @@ body:has(.customer-tabs) .app-footer {
   inset: 0;
   z-index: 1000;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  /* minmax(0, …) keeps a tall camera picture from pushing the buttons off the screen. */
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   background: #000;
   color: #fff;
 }
@@ -12247,13 +12252,17 @@ body:has(.customer-tabs) .app-footer {
 
 .camera-capture-view {
   position: relative;
+  min-height: 0;
   overflow: hidden;
 }
 
+/* Show the whole camera picture (what the photo will capture), not a zoomed-in crop. */
 .camera-capture-view video {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .camera-capture-view video.mirrored {
