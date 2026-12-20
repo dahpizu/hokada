@@ -850,12 +850,13 @@ app.use(express.json({ limit: "32kb" }));
 
 /*
  * After a failed sign-in, the apps ask whether the email has an account, so
- * they can say "wrong password" or offer to create one. Tightly rate limited
- * so it can't be used to test lists of emails.
+ * they can say "invalid login" or offer to create one. Rate limited so it
+ * can't be used to test long lists of emails, but loose enough for people who
+ * share a mobile network's internet address (common in Nigeria).
  */
 const emailStatusLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 8,
+  limit: 60,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { error: "Too many checks. Please wait a few minutes." },

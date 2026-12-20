@@ -42,17 +42,27 @@ export function signInFailure(error) {
 
 const API_URL = (import.meta.env.VITE_PAYMENT_API_URL || "http://localhost:4242").replace(/\/+$/, "");
 
-// true / false, or null if we couldn't check.
+// true / false, or null if we couldn't check. Answers are remembered for a
+// few minutes so repeated tries with the same email don't ask again.
+const emailChecks = new Map();
+const EMAIL_CHECK_MS = 5 * 60 * 1000;
+
 export async function emailHasAccount(email) {
+  const key = String(email || "").trim().toLowerCase();
+  const saved = emailChecks.get(key);
+  if (saved && Date.now() - saved.at < EMAIL_CHECK_MS) return saved.exists;
   try {
     const response = await fetch(`${API_URL}/api/auth/email-status`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: String(email || "").trim().toLowerCase() }),
+      body: JSON.stringify({ email: key }),
     });
     if (!response.ok) return null;
     const data = await response.json();
-    return typeof data.exists === "boolean" ? data.exists : null;
+    if (typeof data.exists !== "boolean") return null;
+    // "No account" may change once they sign up, so only remember "has one".
+    if (data.exists) emailChecks.set(key, { exists: true, at: Date.now() });
+    return data.exists;
   } catch {
     return null;
   }
@@ -68,5 +78,8 @@ export function wrongPasswordOrNew(exists) {
   if (exists === false) {
     return { message: "There’s no HOKADA account with this email. Create one below.", maybeNew: true };
   }
-  return { message: "Invalid login. Try again, or tap “Forgot password?”.", maybeNew: true };
+  return {
+    message: "Invalid login. If you’re new to HOKADA, create your account below. Otherwise try again or tap “Forgot password?”.",
+    maybeNew: true,
+  };
 }
