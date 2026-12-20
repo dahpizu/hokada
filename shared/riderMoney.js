@@ -8,6 +8,10 @@
 //                 Negative means the rider topped up with their own money.
 //   floatInUse    grocery money sent for errands still in progress
 //   netToPay      what HOKADA should pay now (negative: the rider owes HOKADA)
+//
+// Also split out for the rider's Earnings page: earnedDeliveries / earnedShopping
+// (their pay), and grocerySent / grocerySpent / groceryReturned / groceryReimbursed
+// (customers' money they handled, which is never their earnings).
 
 const SETTLED_ERRAND_STATUSES = new Set(["delivered", "cancelled"]);
 
@@ -18,17 +22,26 @@ function naira(value) {
 
 export function computeRiderBalance({ deliveries = [], payments = [] }) {
   let earned = 0;
+  let earnedDeliveries = 0;
+  let earnedShopping = 0;
   let groceryLeftover = 0;
+  let grocerySent = 0;
+  let grocerySpent = 0;
   let floatInUse = 0;
 
   for (const delivery of deliveries) {
     if (delivery.status === "delivered" || delivery.status === "cancelled") {
-      earned += naira(delivery.rider_earnings);
+      const pay = naira(delivery.rider_earnings);
+      earned += pay;
+      if (delivery.delivery_kind === "errand") earnedShopping += pay;
+      else earnedDeliveries += pay;
     }
     if (delivery.delivery_kind !== "errand") continue;
 
     const sent = naira(delivery.float_sent);
     if (SETTLED_ERRAND_STATUSES.has(delivery.status)) {
+      grocerySent += sent;
+      grocerySpent += naira(delivery.goods_spent);
       groceryLeftover += sent - naira(delivery.goods_spent);
     } else {
       floatInUse += sent;
@@ -37,11 +50,19 @@ export function computeRiderBalance({ deliveries = [], payments = [] }) {
 
   let paidOut = 0;
   let floatReturned = 0;
+  let groceryReturned = 0;
+  let groceryReimbursed = 0;
   for (const payment of payments) {
     if (payment.kind === "payout") paidOut += naira(payment.amount);
-    if (payment.kind === "float_returned") floatReturned += naira(payment.amount);
+    if (payment.kind === "float_returned") {
+      floatReturned += naira(payment.amount);
+      groceryReturned += naira(payment.amount);
+    }
     // HOKADA paid the rider back for groceries bought with their own money.
-    if (payment.kind === "grocery_reimbursed") floatReturned -= naira(payment.amount);
+    if (payment.kind === "grocery_reimbursed") {
+      floatReturned -= naira(payment.amount);
+      groceryReimbursed += naira(payment.amount);
+    }
   }
 
   const round = (value) => Math.round(value * 100) / 100;
@@ -50,6 +71,12 @@ export function computeRiderBalance({ deliveries = [], payments = [] }) {
 
   return {
     earned: round(earned),
+    earnedDeliveries: round(earnedDeliveries),
+    earnedShopping: round(earnedShopping),
+    grocerySent: round(grocerySent),
+    grocerySpent: round(grocerySpent),
+    groceryReturned: round(groceryReturned),
+    groceryReimbursed: round(groceryReimbursed),
     paidOut: round(paidOut),
     owedEarnings,
     groceryHeld,

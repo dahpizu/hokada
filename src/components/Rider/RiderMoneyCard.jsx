@@ -7,7 +7,7 @@ function formatNaira(amount) {
   return `${value < 0 ? "-" : ""}₦${Math.abs(value).toLocaleString("en-NG")}`;
 }
 
-// Earnings owed, grocery money held, and where HOKADA should send payouts.
+// The rider's earnings, the customers' grocery money they handle (kept apart), and Monday's payout.
 export default function RiderMoneyCard({ refreshKey }) {
   const [money, setMoney] = useState(null);
   const [error, setError] = useState("");
@@ -70,36 +70,126 @@ export default function RiderMoneyCard({ refreshKey }) {
 
       {balance && (
         <>
-          <div className="rider-money-total">
-            <span>{balance.netToPay >= 0 ? "HOKADA will pay you" : "You owe HOKADA"}</span>
-            <strong>{formatNaira(Math.abs(balance.netToPay))}</strong>
+          {/* 1. The rider's own money */}
+          <div className="money-block earnings">
+            <div className="money-block-head">
+              <span className="money-block-icon">💰</span>
+              <div>
+                <strong>Your earnings</strong>
+                <small>Your money from jobs</small>
+              </div>
+            </div>
+            <div className="money-block-big">
+              <span>Not yet paid to you</span>
+              <strong>{formatNaira(balance.owedEarnings)}</strong>
+            </div>
+            <dl className="rider-money-lines">
+              <div>
+                <dt>From delivery jobs</dt>
+                <dd>{formatNaira(balance.earnedDeliveries)}</dd>
+              </div>
+              <div>
+                <dt>From shopping jobs (your fee)</dt>
+                <dd>{formatNaira(balance.earnedShopping)}</dd>
+              </div>
+              <div className="money-line-total">
+                <dt>Total earned</dt>
+                <dd>{formatNaira(balance.earned)}</dd>
+              </div>
+              <div>
+                <dt>Already paid to you</dt>
+                <dd>{formatNaira(balance.paidOut)}</dd>
+              </div>
+            </dl>
           </div>
-          <dl className="rider-money-lines">
-            <div>
-              <dt>Earnings not yet paid</dt>
-              <dd>{formatNaira(balance.owedEarnings)}</dd>
-            </div>
-            {balance.groceryHeld !== 0 && (
-              <div>
-                <dt>{balance.groceryHeld > 0 ? "Unspent grocery money with you" : "Groceries you paid for yourself"}</dt>
-                <dd>{balance.groceryHeld > 0 ? `− ${formatNaira(balance.groceryHeld)}` : `+ ${formatNaira(-balance.groceryHeld)}`}</dd>
+
+          {/* 2. Customers' grocery money the rider handled: never their earnings */}
+          {(balance.grocerySent > 0 || balance.floatInUse > 0 || balance.groceryHeld !== 0) && (
+            <div className="money-block shopping">
+              <div className="money-block-head">
+                <span className="money-block-icon">🛒</span>
+                <div>
+                  <strong>Shopping money</strong>
+                  <small>Customers’ money for buying groceries. Not part of your earnings.</small>
+                </div>
               </div>
-            )}
-            {balance.floatInUse > 0 && (
-              <div>
-                <dt>Grocery money for your current shopping</dt>
-                <dd>{formatNaira(balance.floatInUse)}</dd>
+              <dl className="rider-money-lines">
+                {balance.grocerySent > 0 && (
+                  <div>
+                    <dt>Given to you for groceries</dt>
+                    <dd>{formatNaira(balance.grocerySent)}</dd>
+                  </div>
+                )}
+                {balance.grocerySent > 0 && (
+                  <div>
+                    <dt>Spent on groceries</dt>
+                    <dd>{formatNaira(balance.grocerySpent)}</dd>
+                  </div>
+                )}
+                {balance.groceryReturned > 0 && (
+                  <div>
+                    <dt>You sent back to HOKADA</dt>
+                    <dd>{formatNaira(balance.groceryReturned)}</dd>
+                  </div>
+                )}
+                {balance.groceryReimbursed > 0 && (
+                  <div>
+                    <dt>HOKADA paid you back</dt>
+                    <dd>{formatNaira(balance.groceryReimbursed)}</dd>
+                  </div>
+                )}
+                {balance.floatInUse > 0 && (
+                  <div>
+                    <dt>For the shopping you’re doing now</dt>
+                    <dd>{formatNaira(balance.floatInUse)}</dd>
+                  </div>
+                )}
+              </dl>
+              <div className={`money-block-big ${balance.groceryHeld > 0 ? "owe" : ""}`}>
+                <span>
+                  {balance.groceryHeld > 0
+                    ? "Left with you (HOKADA’s money)"
+                    : balance.groceryHeld < 0
+                      ? "You paid extra; HOKADA owes you"
+                      : "Shopping money"}
+                </span>
+                <strong>{balance.groceryHeld === 0 ? "All settled ✓" : formatNaira(Math.abs(balance.groceryHeld))}</strong>
               </div>
-            )}
-            <div>
-              <dt>Paid to you so far</dt>
-              <dd>{formatNaira(balance.paidOut)}</dd>
             </div>
-          </dl>
-          <p className="rider-money-note">
-            You keep 80% of every delivery fee. Unspent grocery money is taken off your payout, or you can send it
-            back to HOKADA.
-          </p>
+          )}
+
+          {/* 3. How the two meet on payday */}
+          <div className="money-block payout">
+            <div className="money-block-head">
+              <span className="money-block-icon">📅</span>
+              <div>
+                <strong>This Monday’s payout</strong>
+                <small>How we work out what you receive</small>
+              </div>
+            </div>
+            <dl className="rider-money-lines">
+              <div>
+                <dt>Your earnings not yet paid</dt>
+                <dd>{formatNaira(balance.owedEarnings)}</dd>
+              </div>
+              {balance.groceryHeld > 0 && (
+                <div>
+                  <dt>Minus shopping money left with you</dt>
+                  <dd>− {formatNaira(balance.groceryHeld)}</dd>
+                </div>
+              )}
+              {balance.groceryHeld < 0 && (
+                <div>
+                  <dt>Plus groceries you paid for</dt>
+                  <dd>+ {formatNaira(-balance.groceryHeld)}</dd>
+                </div>
+              )}
+              <div className="money-line-total">
+                <dt>{balance.netToPay >= 0 ? "You’ll receive" : "You owe HOKADA"}</dt>
+                <dd>{formatNaira(Math.abs(balance.netToPay))}</dd>
+              </div>
+            </dl>
+          </div>
         </>
       )}
 

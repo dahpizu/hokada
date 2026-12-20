@@ -5,6 +5,7 @@ import { computeRiderBalance } from "../shared/riderMoney.js";
 test("a rider with no activity is owed nothing", () => {
   assert.deepEqual(computeRiderBalance({}), {
     earned: 0, paidOut: 0, owedEarnings: 0, groceryHeld: 0, floatInUse: 0, netToPay: 0,
+    earnedDeliveries: 0, earnedShopping: 0, grocerySent: 0, grocerySpent: 0, groceryReturned: 0, groceryReimbursed: 0,
   });
 });
 
@@ -87,4 +88,24 @@ test("a cancellation fee on a cancelled job counts as rider earnings", async () 
   });
   assert.equal(balance.earned, 1300);
   assert.equal(balance.netToPay, 1300);
+});
+
+test("earnings are split into delivery and shopping pay, apart from grocery money", () => {
+  const balance = computeRiderBalance({
+    deliveries: [
+      { status: "delivered", delivery_kind: "parcel", rider_earnings: 1200 },
+      { status: "delivered", delivery_kind: "errand", rider_earnings: 900, float_sent: 20000, goods_spent: 18500 },
+      { status: "collected", delivery_kind: "errand", rider_earnings: 0, float_sent: 10000 },
+    ],
+    payments: [{ kind: "float_returned", amount: 1000 }],
+  });
+  assert.equal(balance.earnedDeliveries, 1200);
+  assert.equal(balance.earnedShopping, 900);
+  assert.equal(balance.earned, 2100);
+  assert.equal(balance.grocerySent, 20000);
+  assert.equal(balance.grocerySpent, 18500);
+  assert.equal(balance.groceryReturned, 1000);
+  assert.equal(balance.groceryHeld, 500);
+  assert.equal(balance.floatInUse, 10000);
+  assert.equal(balance.netToPay, 1600);
 });
