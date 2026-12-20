@@ -1084,10 +1084,47 @@ async function refreshSettings(force = false) {
   return settings;
 }
 
+// With the basic check, riders get a few trial deliveries before NIN and ID are needed.
+const TRIAL_DELIVERIES = 3;
+
+// Jobs each rider has taken (anything not cancelled), as { riderId: count }.
+async function jobsTakenByRiders(riderIds) {
+  const counts = new Map();
+  await Promise.all(
+    [...new Set(riderIds)].map(async (riderId) => {
+      const { count, error } = await supabase
+        .from("deliveries")
+        .select("id", { count: "exact", head: true })
+        .eq("rider_id", riderId)
+        .neq("status", "cancelled");
+      if (error) throw error;
+      counts.set(riderId, count || 0);
+    })
+  );
+  return counts;
+}
+
+async function withJobsTaken(riderProfiles) {
+  const list = riderProfiles || [];
+  if (!settings.riderVerificationRequired) return list;
+  const counts = await jobsTakenByRiders(list.filter((rider) => !rider.identity_verified).map((rider) => rider.id));
+  return list.map((rider) => ({ ...rider, jobs_taken: counts.get(rider.id) || 0 }));
+}
+
+function trialUsedUp(riderProfile) {
+  return (riderProfile.jobs_taken || 0) >= TRIAL_DELIVERIES;
+}
+
+// Whether this rider must now add NIN and ID (the full check) to keep getting jobs.
+function fullCheckRequiredFor(riderProfile) {
+  if (!settings.riderVerificationRequired || riderProfile?.identity_verified) return false;
+  return settings.riderFullCheckRequired || trialUsedUp(riderProfile || {});
+}
+
 // identity_verified = HOKADA verified the rider's full check (NIN, ID photo…).
 function needsVerifiedIdentity(riderProfile, delivery) {
   if (!settings.riderVerificationRequired || riderProfile.identity_verified) return false;
-  return settings.riderFullCheckRequired || delivery.delivery_kind === "errand";
+  return fullCheckRequiredFor(riderProfile) || delivery.delivery_kind === "errand";
 }
 
 function riderCanTake(riderProfile, delivery) {
@@ -1339,7 +1376,7 @@ async function nudgeOfflineRiders() {
         .select("rider_id")
         .eq("delivery_id", order.id);
       const declinedIds = new Set((declined || []).map((row) => row.rider_id));
-      const riderIds = (riders || [])
+      const riderIds = (await withJobsTaken(riders))
         .filter((rider) => !declinedIds.has(rider.id) && riderCanTake(rider, order))
         .map((rider) => rider.id);
       if (riderIds.length === 0) continue;
@@ -1389,7 +1426,7 @@ async function announceNewOrder(deliveryId) {
       .eq("is_online", true);
     if (ridersError) throw ridersError;
 
-    const riderIds = (riders || []).filter((rider) => riderCanTake(rider, delivery)).map((rider) => rider.id);
+    const riderIds = (await withJobsTaken(riders)).filter((rider) => riderCanTake(rider, delivery)).map((rider) => rider.id);
     push.toRiders(riderIds, {
       title: errand ? "New shopping job 🛒" : "New delivery job 📦",
       body: `${route} · you earn about ${nairaText(Number(delivery.delivery_fee) * 0.8)}`,
@@ -1462,6 +1499,8 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
     if (req.riderProfile.approval_status !== "approved") {
       return res.status(403).json({ error: "Your rider account is awaiting approval." });
     }
+    await refreshSettings();
+    [req.riderProfile] = await withJobsTaken([req.riderProfile]);
 
     const { data: assignedRows, error: assignedError } = await supabase
       .from("deliveries")
@@ -1593,14 +1632,21 @@ app.post("/api/rider/profile/details", requireRider, async (req, res) => {
 });
 
 app.get("/api/rider/profile", requireRider, async (req, res) => {
-  const { riderVerificationRequired, riderFullCheckRequired } = await refreshSettings();
-  res.json({
-    profile: {
-      ...req.riderProfile,
-      verification_required: riderVerificationRequired,
-      full_check_required: riderFullCheckRequired,
-    },
-  });
+  try {
+    const { riderVerificationRequired } = await refreshSettings();
+    const [profile] = await withJobsTaken([req.riderProfile]);
+    res.json({
+      profile: {
+        ...profile,
+        verification_required: riderVerificationRequired,
+        full_check_required: fullCheckRequiredFor(profile),
+        trial_deliveries: TRIAL_DELIVERIES,
+      },
+    });
+  } catch (error) {
+    console.error("Could not load rider profile:", error.message);
+    res.status(500).json({ error: "Could not load your profile." });
+  }
 });
 
 app.get("/api/rider/history", requireRider, async (req, res) => {
@@ -1976,11 +2022,14 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
     const tripBlock = tripBlockReason(await riderActiveTrip(req.rider.id), offered);
     if (tripBlock) return res.status(409).json({ error: tripBlock });
     await refreshSettings();
+    [req.riderProfile] = await withJobsTaken([req.riderProfile]);
     if (needsVerifiedIdentity(req.riderProfile, offered)) {
       return res.status(403).json({
         error: settings.riderFullCheckRequired
           ? "Add your NIN and ID in Verify to keep getting jobs."
-          : "Shopping jobs are for riders who've added their NIN and ID. Add them in Verify.",
+          : trialUsedUp(req.riderProfile)
+            ? `You've done your ${TRIAL_DELIVERIES} trial deliveries. Add your NIN and ID in Verify to keep getting jobs.`
+            : "Shopping jobs are for riders who've added their NIN and ID. Add them in Verify.",
       });
     }
     if (!isReleasedToRiders(offered)) {
@@ -5323,11 +5372,14 @@ app.get("/api/rider/kyc", requireRider, async (req, res) => {
   try {
     await refreshSettings();
     const kyc = await loadKyc(req.rider.id);
+    const [profile] = await withJobsTaken([req.riderProfile]);
     res.json({
       status: kyc?.status || "incomplete",
       full: isFullKyc(kyc),
       missingFull: missingFullCheck(kyc),
-      fullCheckRequired: settings.riderFullCheckRequired,
+      fullCheckRequired: fullCheckRequiredFor(profile),
+      trialUsedUp: settings.riderVerificationRequired && !settings.riderFullCheckRequired && fullCheckRequiredFor(profile),
+      trialDeliveries: TRIAL_DELIVERIES,
       reviewNote: kyc?.review_note || null,
       submittedAt: kyc?.submitted_at || null,
       details: kyc
@@ -5383,7 +5435,15 @@ app.post("/api/rider/kyc/upload", chatLimiter, requireRider, async (req, res) =>
 });
 
 app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
-  const { riderFullCheckRequired } = await refreshSettings();
+  await refreshSettings();
+  let riderFullCheckRequired;
+  try {
+    const [profile] = await withJobsTaken([req.riderProfile]);
+    riderFullCheckRequired = fullCheckRequiredFor(profile);
+  } catch (error) {
+    console.error("Could not count rider jobs:", error.message);
+    return res.status(500).json({ error: "Could not save your verification. Try again." });
+  }
   const parsed = parseKyc(req.body, {
     full: riderFullCheckRequired,
     vehicleType: req.riderProfile?.vehicle_type || null,

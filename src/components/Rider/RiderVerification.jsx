@@ -165,9 +165,11 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         <CheckCircle2 size={30} />
         <strong>Basic check done ✓</strong>
         <span>
-          {fullRequired
-            ? "HOKADA now needs your NIN and ID from every rider. Add them to keep getting jobs."
-            : "You can take delivery jobs. Add your NIN and ID to get shopping jobs too."}
+          {status.trialUsedUp
+            ? `You've done your ${status.trialDeliveries || 3} trial deliveries. Add your NIN and ID to keep getting jobs.`
+            : fullRequired
+              ? "HOKADA now needs your NIN and ID from every rider. Add them to keep getting jobs."
+              : `You can take ${status.trialDeliveries || 3} trial deliveries. Then add your NIN and ID to keep working and to get shopping jobs.`}
         </span>
         <button type="button" className="rider-primary-button" onClick={() => { setAddIdNow(true); setEditing(true); }}>
           Add my NIN and ID
@@ -331,25 +333,13 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         </label>
       </section>
 
-      <section className="kyc-card">
-        <h2>
-          <IdCard size={18} /> NIN and ID
-        </h2>
-        {!fullRequired && (
-          <>
-            <p className="kyc-hint">You can add these later. You’ll need them to get shopping jobs.</p>
-            <div className="kyc-choice" role="radiogroup" aria-label="NIN and ID">
-              <button type="button" role="radio" aria-checked={addIdNow} className={addIdNow ? "active" : ""} onClick={() => setAddIdNow(true)}>
-                Add now
-              </button>
-              <button type="button" role="radio" aria-checked={!addIdNow} className={!addIdNow ? "active" : ""} onClick={() => setAddIdNow(false)}>
-                I’ll add later
-              </button>
-            </div>
-          </>
-        )}
-        {wantId && (
-          <>
+      {/* NIN and ID come only with the full check: after approval, or when Admin requires it. */}
+      {wantId && (
+        <section className="kyc-card">
+          <h2>
+            <IdCard size={18} /> NIN and ID
+          </h2>
+          {!fullRequired && <p className="kyc-hint">Needed for shopping jobs.</p>}
             <label>
               NIN (11 digits)
               <input
@@ -389,9 +379,8 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
               Phone
               <input value={form.emergencyPhone || ""} onChange={update("emergencyPhone")} inputMode="tel" required />
             </label>
-          </>
-        )}
-      </section>
+        </section>
+      )}
 
       <label className="kyc-consent">
         <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
