@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import HokadaLoader from "../HokadaLoader";
 import { Bike, Camera, CheckCircle2, Clock3, IdCard, ImageUp, ShieldCheck, UserRound, Users } from "lucide-react";
 import { riderSupabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
@@ -227,7 +228,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
     compressPhoto(file, 1400).then(keep).catch(() => {});
   }
 
-  if (!status && !error) return <p className="kyc-loading">Loading your verification…</p>;
+  if (!status && !error) return <HokadaLoader compact message="Loading your verification…" />;
 
   const update = (field) => (event) => setForm((previous) => ({ ...previous, [field]: event.target.value }));
   const needsPlate = vehicleNeedsPlate(vehicleType);

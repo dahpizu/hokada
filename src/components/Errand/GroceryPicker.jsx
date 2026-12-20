@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import HokadaLoader from "../HokadaLoader";
 import { ChevronLeft, Plus, Search, X } from "lucide-react";
 import Stepper from "./QuantityStepper";
 import { customerApiRequest } from "../../lib/customerApi";
@@ -176,7 +177,7 @@ export default function GroceryPicker({ basket, onChange }) {
       </div>
 
       {loadError && <p className="live-price-hint live-price-error">{loadError}</p>}
-      {items === null && !loadError && <p className="simple-booking-help">Loading price list…</p>}
+      {items === null && !loadError && <HokadaLoader compact message="Loading the price list…" />}
 
       {showCategoryGrid && items && (
         <>

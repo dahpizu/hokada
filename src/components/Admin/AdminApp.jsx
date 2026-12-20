@@ -1,4 +1,5 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import HokadaLoader from "../HokadaLoader";
 import { Turnstile } from "@marsidev/react-turnstile";
 import AdminTwoStep from "./AdminTwoStep";
 import {
@@ -201,7 +202,7 @@ export default function AdminApp() {
   if (session === undefined || (session && isAdmin === null)) {
     return (
       <main className="admin-gate">
-        <span className="admin-gate-loading">Loading HOKADA Admin…</span>
+        <HokadaLoader message="Loading HOKADA Admin…" />
       </main>
     );
   }
@@ -483,6 +484,7 @@ function Activity() {
         ))}
       </div>
       <Notice error={error || moreError} />
+      {loading && items.length === 0 && <HokadaLoader compact message="Loading activity…" />}
       {!loading && items.length === 0 && <p className="admin-empty">Nothing yet.</p>}
       <ul className="admin-activity">
         {items.map((item) => (
@@ -858,6 +860,7 @@ function Customers() {
         ))}
       </div>
 
+      {loading && list.length === 0 && <HokadaLoader compact message="Loading customers…" />}
       {!loading && list.length === 0 && <p className="admin-empty">No customers match.</p>}
 
       <div className="admin-list">
@@ -1023,6 +1026,7 @@ function Orders() {
       </div>
       <Notice error={error || notice.error} message={notice.message} />
 
+      {loading && deliveries.length === 0 && <HokadaLoader compact message="Loading orders…" />}
       {!loading && deliveries.length === 0 && !error && (
         <p className="admin-empty">
           {filter === "attention" ? "Nothing needs your attention. 🎉" : "No orders here."}
@@ -1272,7 +1276,7 @@ function KycReview({ rider, onDone }) {
   }
 
   if (loadError && !kyc) return <Notice error={loadError} />;
-  if (kyc === null) return <p className="admin-empty">Loading verification…</p>;
+  if (kyc === null) return <HokadaLoader compact message="Loading verification…" />;
   if (kyc === false) return <p className="admin-empty">This rider hasn't sent their ID yet.</p>;
 
   const photoLabels = { selfie: "Selfie", id_front: "ID", vehicle: "Vehicle" };
@@ -1599,6 +1603,7 @@ function Riders() {
       <SectionHeader title="Riders" loading={loading} onReload={reload} />
       <VerificationSwitch level={checkLevel} onChange={setCheckLevel} />
       <Notice error={error || actionError} />
+      {loading && riders.length === 0 && <HokadaLoader compact message="Loading riders…" />}
       {!loading && riders.length === 0 && <p className="admin-empty">No riders have signed up yet.</p>}
 
       {RIDER_GROUPS.map((group) => {
@@ -2086,6 +2091,7 @@ function CustomerWithdrawals() {
         Customers can send their Hokada Change to their bank. Transfer the amount from HOKADA's account, then tap
         “Mark as paid”. The money already left their wallet when they asked.
       </p>
+      {loading && open.length === 0 && <HokadaLoader compact message="Loading money…" />}
       {!loading && open.length === 0 && <p className="admin-empty">No withdrawals waiting.</p>}
 
       <div className="admin-list">
@@ -2202,6 +2208,7 @@ function Money() {
         Unspent grocery money is taken off their payout automatically.
       </p>
 
+      {loading && riders.length === 0 && <HokadaLoader compact message="Loading riders…" />}
       {!loading && riders.length === 0 && <p className="admin-empty">No approved riders yet.</p>}
 
       <div className="admin-list">

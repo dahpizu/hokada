@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import HokadaLoader from "../HokadaLoader";
 import { scrollToTop } from "../../lib/scrollToTop";
 import {
   ArrowLeft,
@@ -318,7 +319,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
         <section className="simple-booking-card">
           {storesError && <p className="live-price-hint live-price-error">{storesError}</p>}
           {stores === null && !storesError && (
-            <p className="simple-booking-help">Loading approved supermarkets…</p>
+            <HokadaLoader compact message="Loading supermarkets…" />
           )}
           {stores?.length === 0 && (
             <p className="simple-booking-help">

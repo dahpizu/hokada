@@ -1,4 +1,5 @@
 import { StrictMode, Suspense, lazy } from "react";
+import HokadaLoader from "./components/HokadaLoader";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import "./App.css";
@@ -33,7 +34,7 @@ const RootApp = isAdminApp ? AdminApp : isRiderApp ? RiderApp : App;
 createRoot(document.getElementById("root")).render(
   <StrictMode>
     <PullToRefresh />
-    <Suspense fallback={<main className="app-loading">Loading HOKADA…</main>}>
+    <Suspense fallback={<HokadaLoader full />}>
       <RootApp />
       <AppFooter />
     </Suspense>

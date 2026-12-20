@@ -1,4 +1,5 @@
 import { createElement, useEffect, useRef, useState } from "react";
+import HokadaLoader from "../HokadaLoader";
 import RiderLocationBroadcaster from "../RiderLocationBroadcaster";
 import { openedFromPasswordReset, riderSupabase as supabase } from "../../lib/supabase";
 import SetNewPassword from "../SetNewPassword";
@@ -620,19 +621,7 @@ export default function RiderApp() {
 
   if (authLoading) {
     return (
-      <div className="rider-auth-page">
-        <div className="rider-auth-card">
-          <div className="rider-auth-logo">
-            <Bike size={28} />
-          </div>
-
-          <div className="rider-auth-header">
-            <span className="eyebrow">HOKADA RIDER</span>
-            <h1>Checking your account</h1>
-            <p>Please wait while we securely sign you in.</p>
-          </div>
-        </div>
-      </div>
+      <HokadaLoader full message="Checking your account" />
     );
   }
 
@@ -829,11 +818,7 @@ export default function RiderApp() {
         </section>
 
         {loading ? (
-          <div className="rider-empty-card">
-            <RefreshCw size={28} className="rider-spin" />
-            <strong>Checking for deliveries...</strong>
-            <span>Please wait.</span>
-          </div>
+          <HokadaLoader compact message="Checking for deliveries…" />
         ) : activeDelivery ? (
           <>
             {(trip.length > 1 || tripSuggestions.length > 0) && (
@@ -1571,10 +1556,7 @@ export default function RiderApp() {
           </div>
 
           {historyLoading ? (
-            <div className="rider-history-empty">
-              <RefreshCw size={18} className="rider-history-spin" />
-              <span>Loading delivery history...</span>
-            </div>
+            <HokadaLoader compact message="Loading your delivery history…" />
           ) : deliveryHistory.length === 0 ? (
             <div className="rider-history-empty">
               <Package size={20} />

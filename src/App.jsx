@@ -1,4 +1,5 @@
 import { createElement, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import HokadaLoader from "./components/HokadaLoader";
 
 import GoogleAddressInput from "./components/GoogleAddressInput";
 import TrackingChat from "./components/TrackingChat";
@@ -1322,20 +1323,7 @@ function App() {
   if (authLoading) {
     return (
       <div className="app-shell">
-        <main className="auth-loading-page">
-          <div className="matching-animation">
-            <div className="matching-ring ring-one"></div>
-            <div className="matching-ring ring-two"></div>
-
-            <div className="matching-icon">
-              <Bike size={45} />
-            </div>
-          </div>
-
-          <span className="eyebrow">HOKADA</span>
-
-          <h1 className="matching-title">Loading your account...</h1>
-        </main>
+        <HokadaLoader full message="Loading your account" />
       </div>
     );
   }
@@ -2457,7 +2445,7 @@ function TrackingPage({
         )}
 
         {delivery?.id && riderMapVisible && (
-          <Suspense fallback={<div className="tracking-map-loading">Loading map…</div>}>
+          <Suspense fallback={<HokadaLoader compact message="Loading the map…" />}>
           <TrackingMap
             deliveryId={delivery.id}
             pickup={{
