@@ -830,7 +830,7 @@ function ConfirmEmailButton({ userId, onConfirmed }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function confirm() {
-    if (!window.confirm("Approve this account without the email link? Only do this if you know the person.")) return;
+    if (!window.confirm("Confirm this email without the link? Only do this if you know the person.")) return;
     setBusy(true);
     setError("");
     try {
@@ -844,7 +844,7 @@ function ConfirmEmailButton({ userId, onConfirmed }) {
   return (
     <>
       <button type="button" className="secondary-button" disabled={busy} onClick={confirm}>
-        {busy ? "Approving…" : "Approve account"}
+        {busy ? "Confirming…" : "Confirm email"}
       </button>
       <Notice error={error} />
     </>
@@ -1298,7 +1298,8 @@ function OrderRow({ delivery, busy, onAct, onFloat }) {
 /* ---------------------------------------------------------------- */
 
 const RIDER_GROUPS = [
-  { id: "pending", label: "Waiting for approval" },
+  { id: "pending", label: "Ready for you to check" },
+  { id: "signing_up", label: "Still signing up" },
   { id: "approved", label: "Approved" },
   { id: "rejected", label: "Rejected" },
 ];
@@ -1309,6 +1310,24 @@ const KYC_LABELS = {
   verified: "Full check ✓",
   rejected: "ID sent back",
 };
+
+// Pending riders who haven't sent (or re-sent) their details aren't ready to
+// approve yet, so they're listed apart. With checks off, everyone pending is ready.
+function riderGroup(rider, checkLevel) {
+  if (rider.approval_status !== "pending") return rider.approval_status;
+  if (checkLevel === "off") return "pending";
+  return rider.kyc_status === "incomplete" || rider.kyc_status === "rejected" ? "signing_up" : "pending";
+}
+
+function signUpNote(rider) {
+  if (rider.kyc_status === "rejected") {
+    return "⏳ Sign-up in progress: you sent their details back. Waiting for them to fix and resend them.";
+  }
+  const steps = [];
+  if (rider.email && !rider.email_confirmed) steps.push("confirm their email");
+  steps.push("fill in and send their details form (phone, photo, vehicle, address, guarantor)");
+  return `⏳ Sign-up in progress: they still need to ${steps.join(", ")}. You can approve or reject once they send it.`;
+}
 
 function KycRow({ label, children }) {
   if (!children) return null;
@@ -1703,7 +1722,7 @@ function Riders() {
       {!loading && riders.length === 0 && <p className="admin-empty">No riders have signed up yet.</p>}
 
       {RIDER_GROUPS.map((group) => {
-        const list = riders.filter((rider) => rider.approval_status === group.id);
+        const list = riders.filter((rider) => riderGroup(rider, checkLevel) === group.id);
         if (list.length === 0) return null;
         return (
           <div key={group.id} className="admin-group">
@@ -1821,6 +1840,9 @@ function Riders() {
                         </div>
                       )}
                     </dl>
+                    {riderGroup(rider, checkLevel) === "signing_up" && (
+                      <p className="admin-signup-note">{signUpNote(rider)}</p>
+                    )}
                     {cardMessage?.riderId === rider.id && <p className="admin-notice">{cardMessage.text}</p>}
                     {reviewing === rider.id && (
                       <KycReview
