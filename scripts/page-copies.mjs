@@ -1,0 +1,57 @@
+// After `vite build`: copy the app page to /app/, /rider/, /admin/ and 404.html,
+// each with its own link preview (WhatsApp, Facebook, X) and title.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+
+const SITE = "https://dahpizu.github.io/hokada";
+const page = readFileSync("dist/index.html", "utf8");
+
+function swap(html, pattern, value) {
+  if (!pattern.test(html)) throw new Error(`page-copies: ${pattern} not found in dist/index.html`);
+  return html.replace(pattern, value);
+}
+
+function withPreview(html, { title, description, url, image, icon, touchIcon, noindex }) {
+  let out = html;
+  out = swap(out, /<title>[^<]*<\/title>/, `<title>${title}</title>`);
+  out = swap(out, /(<meta name="description" content=")[^"]*/, `$1${description}`);
+  out = swap(out, /(<meta property="og:title" content=")[^"]*/, `$1${title}`);
+  out = swap(out, /(<meta property="og:description" content=")[^"]*/, `$1${description}`);
+  out = swap(out, /(<meta property="og:url" content=")[^"]*/, `$1${url}`);
+  if (image) out = swap(out, /(<meta property="og:image" content=")[^"]*/, `$1${image}`);
+  if (icon) out = swap(out, /(<link rel="icon" type="image\/svg\+xml" href=")[^"]*/, `$1${icon}`);
+  if (touchIcon) out = swap(out, /(<link rel="apple-touch-icon" sizes="180x180" href=")[^"]*/, `$1${touchIcon}`);
+  if (noindex) out = out.replace("</head>", '    <meta name="robots" content="noindex, nofollow" />\n  </head>');
+  return out;
+}
+
+const pages = {
+  "404.html": page,
+  "app/index.html": withPreview(page, {
+    title: "HOKADA — Fast. Safe. Delivered.",
+    description: "Parcels and supermarket shopping delivered across Lagos.",
+    url: `${SITE}/app/`,
+  }),
+  "rider/index.html": withPreview(page, {
+    title: "HOKADA Rider — Deliver. Earn. Grow.",
+    description: "Deliver parcels and shopping across Lagos and get paid every week.",
+    url: `${SITE}/rider/`,
+    image: `${SITE}/hokada-rider-share.png`,
+    icon: "/hokada/hokada-rider-icon.svg",
+    touchIcon: "/hokada/hokada-rider-icon-180.png",
+  }),
+  "admin/index.html": withPreview(page, {
+    title: "HOKADA Admin",
+    description: "For HOKADA staff only.",
+    url: `${SITE}/admin/`,
+    icon: "/hokada/hokada-admin-icon.svg",
+    touchIcon: "/hokada/hokada-admin-icon-180.png",
+    noindex: true,
+  }),
+};
+
+for (const [path, html] of Object.entries(pages)) {
+  const dir = path.includes("/") ? `dist/${path.split("/")[0]}` : null;
+  if (dir) mkdirSync(dir, { recursive: true });
+  writeFileSync(`dist/${path}`, html);
+}
+console.log("page-copies: app, rider, admin and 404 pages written");
