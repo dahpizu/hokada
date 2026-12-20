@@ -35,7 +35,7 @@ import {
   slotWindow,
 } from "../shared/deliverySlots.js";
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
-import { createEmailService } from "./emails.js";
+import { adminNewRiderEmail, createEmailService } from "./emails.js";
 import { inServiceArea, SERVICE_AREA_MESSAGE } from "../shared/serviceArea.js";
 import { distanceToTrip, MAX_TRIP_JOBS, tripBlockReason } from "../shared/trips.js";
 import {
@@ -4106,6 +4106,18 @@ async function attachPeople(deliveries) {
   });
 }
 
+// Emails every admin account (ADMIN_NOTIFY_EMAIL, if set, instead). Fire and forget.
+function emailAdmins(message) {
+  if (!emails.enabled) return;
+  (async () => {
+    const override = (process.env.ADMIN_NOTIFY_EMAIL || "").trim();
+    const recipients = override
+      ? override.split(",").map((address) => address.trim()).filter(Boolean)
+      : (await listAllAuthUsers()).filter((user) => user.app_metadata?.role === "admin" && user.email).map((user) => user.email);
+    await Promise.all(recipients.map((to) => emails.sendTo(to, message)));
+  })().catch((error) => console.error("Could not email admins:", error.message));
+}
+
 async function listAllAuthUsers() {
   const users = [];
   for (let page = 1; page <= 20; page += 1) {
@@ -5573,6 +5585,14 @@ app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
       tag: `kyc-${req.rider.id}`,
     });
     if (!existing || existing.status === "incomplete") emails.sendOnce(req.rider.id, "rider_received");
+    emailAdmins(
+      adminNewRiderEmail({
+        riderName: details.legalName,
+        vehicle: VEHICLE_TYPES[req.riderProfile?.vehicle_type]?.label,
+        phone: details.phone,
+        addedId: existing?.status === "verified",
+      })
+    );
     res.json({ status: "submitted" });
   } catch (error) {
     console.error("Could not save rider verification:", error.message);

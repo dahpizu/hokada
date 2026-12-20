@@ -21,3 +21,12 @@ test("emails stay off without a key and sender", async () => {
   assert.equal(service.enabled, false);
   assert.equal(await service.sendOnce("someone", "customer_welcome"), false);
 });
+
+test("admin new-rider email names the rider safely", async () => {
+  const { adminNewRiderEmail } = await import("../server/emails.js");
+  const fresh = adminNewRiderEmail({ riderName: "Ade <b>Bello</b>", vehicle: "Bicycle", phone: "08012345678" });
+  assert.match(fresh.subject, /^New rider to review/);
+  assert.match(fresh.html, /Ade &lt;b&gt;Bello/);
+  assert.match(fresh.html, /\?app=admin#\/riders/);
+  assert.match(adminNewRiderEmail({ riderName: "Ade", addedId: true }).subject, /added NIN and ID/);
+});

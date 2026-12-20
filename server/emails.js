@@ -104,6 +104,28 @@ export const TEMPLATES = {
   }),
 };
 
+// For HOKADA staff: a rider sent their details and is waiting for review.
+export function adminNewRiderEmail({ riderName, vehicle, phone, addedId }) {
+  const name = escapeHtml(riderName || "A rider");
+  const adminLogo = `${APP_URL}hokada-admin-icon-192.png`;
+  return {
+    subject: addedId ? `Rider added NIN and ID: ${riderName || "rider"} 🪪` : `New rider to review: ${riderName || "rider"} 🛵`,
+    html: layout({
+      logo: adminLogo,
+      heading: addedId ? "A rider added their NIN and ID" : "New rider to review",
+      paragraphs: [
+        addedId
+          ? `<strong>${name}</strong> added their NIN and ID photo. Check them in Admin.`
+          : `<strong>${name}</strong> just sent their rider details${vehicle ? ` (${escapeHtml(vehicle)})` : ""}.`,
+        phone ? `Phone: ${escapeHtml(phone)}` : "",
+        "Open Admin to check their photos and details, then approve them or send them back.",
+      ].filter(Boolean),
+      button: { label: "Review in Admin", url: `${APP_URL}?app=admin#/riders` },
+      footer: "You’re getting this because you’re a HOKADA admin.",
+    }),
+  };
+}
+
 export function createEmailService({ supabase, apiKey, senderEmail, senderName = "HOKADA" }) {
   const enabled = Boolean(supabase && apiKey && senderEmail);
   if (!enabled) console.log("Emails are off (set BREVO_API_KEY and BREVO_SENDER_EMAIL to turn them on).");
@@ -160,5 +182,17 @@ export function createEmailService({ supabase, apiKey, senderEmail, senderName =
     }
   }
 
-  return { enabled, sendOnce };
+  // A one-off email (not tracked), e.g. to admins. Never throws.
+  async function sendTo(to, { subject, html }) {
+    if (!enabled || !to) return false;
+    try {
+      await send({ to, subject, html });
+      return true;
+    } catch (error) {
+      console.error("Could not send email:", error.message);
+      return false;
+    }
+  }
+
+  return { enabled, sendOnce, sendTo };
 }
