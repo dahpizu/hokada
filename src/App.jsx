@@ -44,6 +44,7 @@ import {
   PRICE_PER_KM,
 } from "../shared/pricing.js";
 import AppUpdateButton from "./components/AppUpdateButton";
+import { addressProblem } from "../shared/addressCheck.js";
 
 import {
   ArrowLeft,
@@ -803,6 +804,12 @@ function App() {
 
     if (!booking.pickupCoords || !booking.dropoffCoords) {
       alert("Please confirm both pickup and drop-off locations using map search or GPS.");
+      return;
+    }
+
+    const addressGap = addressProblem(booking.pickup) || addressProblem(booking.dropoff);
+    if (addressGap) {
+      alert(`${addressProblem(booking.pickup) ? "Pickup" : "Drop-off"}: ${addressGap}`);
       return;
     }
 
@@ -1694,7 +1701,7 @@ function BookingPage({ booking, updateBooking, pricing, quoteLoading, quoteError
             <GoogleAddressInput
               id="booking-pickup"
               value={booking.pickup}
-              placeholder="Search pickup address"
+              placeholder="e.g. 12 Adeola Street, Ikotun"
               onChange={(value) => updateBooking("pickup", value)}
               onSelect={({ address, coords }) => {
                 updateBooking("pickup", address);
@@ -1708,7 +1715,7 @@ function BookingPage({ booking, updateBooking, pricing, quoteLoading, quoteError
             <GoogleAddressInput
               id="booking-dropoff"
               value={booking.dropoff}
-              placeholder="Search drop-off address"
+              placeholder="e.g. 12 Adeola Street, Ikotun"
               onChange={(value) => updateBooking("dropoff", value)}
               onSelect={({ address, coords }) => {
                 updateBooking("dropoff", address);
@@ -1716,7 +1723,7 @@ function BookingPage({ booking, updateBooking, pricing, quoteLoading, quoteError
               }}
             />
           </div>
-          <p className="simple-booking-help">Choose a search result to confirm each location.</p>
+          <p className="simple-booking-help">Each address needs a house number, street name and area. Type it, or pick a suggestion and add the number.</p>
         </div>
 
         <div className="simple-booking-fields-grid">

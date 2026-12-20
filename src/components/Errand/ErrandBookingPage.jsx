@@ -19,6 +19,7 @@ import QuantityStepper from "./QuantityStepper";
 import WalletPayToggle from "../WalletPayToggle";
 import { walletSplit } from "../../lib/walletSplit";
 import { customerApiRequest } from "../../lib/customerApi";
+import { addressProblem } from "../../../shared/addressCheck.js";
 import {
   EXPRESS_FEE,
   EXTRA_STOP_FEE,
@@ -195,7 +196,8 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
       return "";
     }
     if (index === 2) {
-      if (!errand.dropoffCoords) return "Choose your address from the search results.";
+      if (!errand.dropoffCoords) return "Confirm your address: type it in full or pick a suggestion.";
+      if (addressProblem(errand.dropoff)) return addressProblem(errand.dropoff);
       if (!errand.recipientName.trim()) return "Enter who will receive the shopping.";
       if (!/^0[789]\d{9}$/.test(normalizePhone(errand.recipientPhone))) {
         return "Enter a valid Nigerian mobile number, e.g. 08012345678.";
@@ -400,7 +402,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
             <GoogleAddressInput
               id="errand-dropoff"
               value={errand.dropoff}
-              placeholder="Street, estate or landmark"
+              placeholder="e.g. 12 Adeola Street, Ikotun"
               confirmed={Boolean(errand.dropoffCoords)}
               onChange={(value) => update("dropoff", value)}
               onSelect={({ address, coords }) =>
@@ -411,7 +413,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
 
           <label className="simple-booking-field">
             <span>
-              House no., flat or landmark <small className="optional-tag">Optional</small>
+              Flat, gate or landmark <small className="optional-tag">Optional</small>
             </span>
             <input
               value={errand.addressDetails}

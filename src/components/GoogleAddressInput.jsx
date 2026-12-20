@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, History, LocateFixed, MapPin, Search, X } from "lucide-react";
 import { rememberAddress, useSavedAddresses } from "../lib/savedAddresses";
 import { customerApiRequest } from "../lib/customerApi";
+import { ADDRESS_PART_LABELS, addressParts, addressProblem } from "../../shared/addressCheck.js";
 
 function newSessionToken() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -178,6 +179,8 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
   const [pickedAddress, setPickedAddress] = useState(null);
   const [approxNote, setApproxNote] = useState("");
   const [placing, setPlacing] = useState(false);
+  // A picked place that still needs a house number etc.: where it is on the map.
+  const [pendingPlace, setPendingPlace] = useState(null);
   const pickerRef = useRef(null);
   const sessionRef = useRef(newSessionToken());
   const requestRef = useRef(0);
@@ -186,6 +189,7 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
   const [savedOpen, setSavedOpen] = useState(false);
 
   const isConfirmed = confirmed ?? (pickedAddress !== null && pickedAddress === value);
+  const parts = addressParts(value);
 
   useEffect(() => {
     const search = query.trim();
@@ -227,6 +231,23 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
   }, [query]);
 
   function confirm(address, coords, matched = "") {
+    const problem = addressProblem(address);
+    if (problem) {
+      // Keep where it is on the map, and let them finish the address.
+      setPendingPlace({ coords, base: address.trim().toLowerCase() });
+      setSuggestions([]);
+      setOpen(false);
+      setQuery("");
+      setPickedAddress(null);
+      onChange(address);
+      setMessage(problem);
+      window.setTimeout(() => {
+        inputRef.current?.focus();
+        if (!addressParts(address).number) inputRef.current?.setSelectionRange(0, 0);
+      }, 0);
+      return;
+    }
+    setPendingPlace(null);
     setApproxNote(matched);
     setPickedAddress(address);
     setSuggestions([]);
@@ -259,6 +280,17 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
     const typed = value.trim().replace(/\s+/g, " ");
     if (typed.length < 6 || placing) {
       if (typed.length > 0 && typed.length < 6) setMessage("Type a bit more of the address (street and area).");
+      return;
+    }
+    const problem = addressProblem(typed);
+    if (problem) {
+      setMessage(problem);
+      return;
+    }
+    // They finished a place they picked: it's still in the same spot.
+    if (pendingPlace && typed.toLowerCase().includes(pendingPlace.base.split(",")[0].trim())) {
+      setOpen(false);
+      confirm(typed, pendingPlace.coords);
       return;
     }
     setOpen(false);
@@ -303,6 +335,7 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
   }
 
   function change() {
+    setPendingPlace(null);
     setPickedAddress(null);
     setApproxNote("");
     onChange("");
@@ -343,6 +376,11 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
             Change
           </button>
         </div>
+        {addressProblem(value) && (
+          <p className="address-message" role="alert">
+            {addressProblem(value)} Tap Change to fix it.
+          </p>
+        )}
         {approxNote && (
           <p className="address-approx">
             📍 Price based on nearest match: {approxNote}. Your rider gets the full address you typed.
@@ -374,6 +412,7 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
             setPickedAddress(null);
             onChange(event.target.value);
             setQuery(event.target.value);
+            if (message && !addressProblem(event.target.value)) setMessage("");
           }}
           onFocus={() => {
             if (value.trim().length >= 3) {
@@ -394,6 +433,7 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
             type="button"
             className="address-clear"
             onClick={() => {
+              setPendingPlace(null);
               onChange("");
               setQuery("");
               inputRef.current?.focus();
@@ -405,22 +445,43 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
         )}
       </div>
 
+      {value.trim().length >= 3 && (
+        <ul className="address-checklist" aria-label="Address check">
+          {ADDRESS_PART_LABELS.map(([key, label]) => (
+            <li key={key} className={parts[key] ? "done" : ""}>
+              {parts[key] ? <Check size={13} aria-hidden="true" /> : <span aria-hidden="true">•</span>}
+              {label}
+            </li>
+          ))}
+        </ul>
+      )}
+
       {open && value.trim().length >= 6 && (
         <div className="address-suggestions" id={listId} role="listbox">
-          <button
-            type="button"
-            role="option"
-            aria-selected={false}
-            className="address-use-typed"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={keepTyped}
-          >
-            <Check size={18} aria-hidden="true" />
-            <span>
-              <strong>Use exactly what I typed</strong>
-              <small>{value.trim()}</small>
-            </span>
-          </button>
+          {addressProblem(value) ? (
+            <div className="address-use-typed incomplete" role="note">
+              <MapPin size={18} aria-hidden="true" />
+              <span>
+                <strong>Finish the address first</strong>
+                <small>{addressProblem(value)}</small>
+              </span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              role="option"
+              aria-selected={false}
+              className="address-use-typed"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={keepTyped}
+            >
+              <Check size={18} aria-hidden="true" />
+              <span>
+                <strong>Use exactly what I typed</strong>
+                <small>{value.trim()}</small>
+              </span>
+            </button>
+          )}
           {suggestions.length > 0 && <div className="address-suggest-label">Or pick a suggestion</div>}
           {suggestions.map((suggestion, index) => (
             <button

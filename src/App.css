@@ -13328,3 +13328,50 @@ html.rider-offline body {
   font-weight: 800;
   text-decoration: none;
 }
+
+/* Address check: house number, street, area */
+.address-checklist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.address-checklist li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #f3f4f6;
+  color: #6b7280;
+}
+.address-checklist li.done {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.address-suggestions .address-use-typed.incomplete {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 13px 14px;
+  border-bottom: 1px solid #f3eee6;
+  background: #fff7ed;
+  color: #9a3412;
+}
+.address-suggestions .address-use-typed.incomplete span {
+  display: grid;
+  gap: 2px;
+}
+.address-suggestions .address-use-typed.incomplete svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #ea580c;
+}
+.address-suggestions .address-use-typed.incomplete small {
+  color: #9a3412;
+}
