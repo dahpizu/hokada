@@ -27,7 +27,12 @@
       (() => {
         const path = window.location.pathname.replace(/^\/hokada/, "") || "/";
         const params = new URLSearchParams(window.location.search);
-        const isAdmin = params.get("app") === "admin";
+        // Admin has its own address (/hokada/admin/) so it installs as its own
+        // app; old ?app=admin links move there.
+        if (params.get("app") === "admin" && !path.startsWith("/admin")) {
+          window.location.replace("/hokada/admin/" + window.location.hash);
+        }
+        const isAdmin = params.get("app") === "admin" || path.startsWith("/admin");
         const isRider = !isAdmin && (path.startsWith("/rider") || params.get("app") === "rider");
         const manifest = document.createElement("link");
         manifest.rel = "manifest";

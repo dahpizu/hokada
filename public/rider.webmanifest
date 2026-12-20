@@ -4,7 +4,7 @@
   "short_name": "HOKADA Rider",
   "description": "Manage delivery jobs and track rider earnings with HOKADA.",
   "start_url": "/hokada/rider/",
-  "scope": "/hokada/",
+  "scope": "/hokada/rider/",
   "display": "standalone",
   "background_color": "#ea580c",
   "theme_color": "#14213d",

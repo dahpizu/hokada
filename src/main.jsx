@@ -30,9 +30,10 @@ const params = new URLSearchParams(window.location.search);
 
 const isRiderApp = path.startsWith("/rider") || params.get("app") === "rider";
 
-// The admin page lives at ?app=admin so it works on GitHub Pages without
+// The admin page lives at /admin/ (a copy of index.html made by the build);
+// old ?app=admin links still work. It works on GitHub Pages without
 // server-side routes. The server checks every admin request.
-const isAdminApp = params.get("app") === "admin";
+const isAdminApp = params.get("app") === "admin" || path.startsWith("/admin");
 
 const RootApp = isAdminApp ? AdminApp : isRiderApp ? RiderApp : App;
 

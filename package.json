@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && cp dist/index.html dist/404.html && mkdir -p dist/rider && cp dist/index.html dist/rider/index.html",
+    "build": "vite build && cp dist/index.html dist/404.html && mkdir -p dist/rider dist/admin && cp dist/index.html dist/rider/index.html && cp dist/index.html dist/admin/index.html",
     "lint": "eslint .",
     "test": "node --test",
     "preview": "vite preview",

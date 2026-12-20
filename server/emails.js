@@ -121,7 +121,7 @@ export function adminNewRiderEmail({ riderName, vehicle, phone, addedId }) {
         phone ? `Phone: ${escapeHtml(phone)}` : "",
         "Open Admin to check their photos and details, then approve them or send them back.",
       ].filter(Boolean),
-      button: { label: "Review in Admin", url: `${APP_URL}?app=admin#/riders` },
+      button: { label: "Review in Admin", url: `${APP_URL}admin/#/riders` },
       footer: "You’re getting this because you’re a HOKADA admin.",
     }),
   };

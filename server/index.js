@@ -1352,9 +1352,9 @@ function riderCanTake(riderProfile, delivery) {
  * =========================================================
  */
 const RIDER_APP_URL = "/hokada/rider/";
-const ADMIN_ORDERS_URL = "/hokada/?app=admin#/orders";
-const ADMIN_MONEY_URL = "/hokada/?app=admin#/money";
-const ADMIN_RIDERS_URL = "/hokada/?app=admin#/riders";
+const ADMIN_ORDERS_URL = "/hokada/admin/#/orders";
+const ADMIN_MONEY_URL = "/hokada/admin/#/money";
+const ADMIN_RIDERS_URL = "/hokada/admin/#/riders";
 
 function customerOrderUrl(deliveryId) {
   return `/hokada/#/orders/${deliveryId}`;
