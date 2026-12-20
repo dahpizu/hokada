@@ -23,6 +23,7 @@ import { CustomerBankAccount, HokadaChangeBadge, HokadaChangeCard } from "./comp
 import { supportWhatsAppLink } from "../shared/support.js";
 import { WhatsAppIcon } from "./components/WhatsAppButton";
 import { rememberAccount } from "./lib/recentAccounts";
+import { APP_VERSION } from "./lib/appVersion";
 import DeleteAccount from "./components/DeleteAccount";
 import CompleteProfile from "./components/CompleteProfile";
 import NotificationPrompt from "./components/NotificationPrompt";
@@ -3004,6 +3005,7 @@ function ProfilePage({ customerUser, onBack, onLogout }) {
       </button>
 
       <DeleteAccount apiRequest={paymentApiRequest} onDeleted={onLogout} />
+      <p className="app-build-label">App version {APP_VERSION}</p>
     </div>
   );
 }
