@@ -23,9 +23,9 @@ function Wheel({ x }) {
 export default function HokadaLoader({ message, full = false, compact = false }) {
   const [tip, setTip] = useState(0);
   useEffect(() => {
-    const timer = window.setInterval(() => setTip((index) => (index + 1) % TIPS.length), 2200);
+    const timer = window.setInterval(() => setTip((index) => (index + 1) % TIPS.length), full ? 1500 : 2200);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [full]);
 
   return (
     <div

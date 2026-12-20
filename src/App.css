@@ -13769,3 +13769,16 @@ html.rider-offline body {
     animation: none;
   }
 }
+
+/* Splash on open/reload: covers the app while it loads, then fades */
+.splash-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  opacity: 1;
+  transition: opacity 0.4s ease;
+}
+.splash-screen.fading {
+  opacity: 0;
+  pointer-events: none;
+}
