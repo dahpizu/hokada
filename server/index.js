@@ -36,6 +36,7 @@ import {
 } from "../shared/deliverySlots.js";
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
 import { registerPasskeyRoutes } from "./passkeys.js";
+import { createRewards, isTipReference, registerRewardRoutes } from "./rewards.js";
 import { adminNewRiderEmail, createEmailService } from "./emails.js";
 import { accountNameMatches } from "../shared/nameMatch.js";
 import {
@@ -139,6 +140,9 @@ const push = createPushService({
   privateKey: (process.env.VAPID_PRIVATE_KEY || "").trim(),
   subject: (process.env.VAPID_SUBJECT || "https://dahpizu.github.io/hokada/").trim(),
 });
+
+// Promo codes, refer-a-friend and tips (see rewards.js).
+const rewards = createRewards({ supabase, paystackRequest, push });
 
 // Welcome and status emails through Brevo (off until the key and sender are set).
 const emails = createEmailService({
@@ -251,12 +255,14 @@ function payableStatusesFor(delivery) {
 }
 
 // Delivery fee, plus the grocery budget and service fee on errands.
+// What the customer pays: fees (less any discount), plus the grocery money.
 function paymentAmountNaira(delivery) {
   const fee = Number(delivery.delivery_fee);
   const serviceFee = Number(delivery.service_fee || 0);
+  const discount = Number(delivery.discount_kobo || 0) / 100;
   return delivery.delivery_kind === "errand"
-    ? fee + Number(delivery.goods_budget) + serviceFee
-    : fee + serviceFee;
+    ? fee + Number(delivery.goods_budget) + serviceFee - discount
+    : fee + serviceFee - discount;
 }
 
 async function requireCustomer(req, res, next) {
@@ -468,7 +474,7 @@ async function getDelivery(deliveryId) {
   const { data, error } = await supabase
     .from("deliveries")
     .select(
-      "id, customer_id, rider_id, status, delivery_kind, delivery_fee, goods_budget, service_fee, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, updated_at, wallet_paid_kobo, refund_status, pickup_address, scheduled_start, scheduled_end, delivery_type"
+      "id, customer_id, rider_id, status, delivery_kind, delivery_fee, goods_budget, service_fee, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, updated_at, wallet_paid_kobo, refund_status, pickup_address, scheduled_start, scheduled_end, delivery_type, discount_kobo"
     )
     .eq("id", deliveryId)
     .maybeSingle();
@@ -819,6 +825,12 @@ app.post(
           event.event === "refund.processed" ? "processed" : "failed"
         );
         return res.sendStatus(200);
+      }
+
+      if (event.event === "charge.success" && isTipReference(event.data?.reference)) {
+        const tip = await rewards.recordTip(event.data.reference);
+        if (!tip.verified) console.error("Tip webhook not matched:", event.data.reference);
+        return res.sendStatus(tip.verified ? 200 : 400);
       }
 
       if (event.event === "charge.success" && event.data?.reference) {
@@ -1561,6 +1573,11 @@ async function sweepStaleOrders() {
   } catch (error) {
     console.error("Order sweep failed:", error.message);
   }
+  try {
+    await rewards.sweep();
+  } catch (error) {
+    console.error("Rewards sweep failed:", error.message);
+  }
 }
 setInterval(sweepStaleOrders, 5 * 60 * 1000).unref();
 
@@ -1646,7 +1663,7 @@ async function announceNewOrder(deliveryId) {
   try {
     const { data: delivery, error } = await supabase
       .from("deliveries")
-      .select(DELIVERY_SELECT)
+      .select(`${DELIVERY_SELECT}, discount_kobo`)
       .eq("id", deliveryId)
       .maybeSingle();
     if (error) throw error;
@@ -2864,13 +2881,23 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       paid_at: null,
     };
 
+    // A promo / friend's code, or the customer's reward credit.
+    const discount = await rewards.claimDiscount(req.customer.id, req.body?.discount_code, deliveryFee * 100);
+    if (discount.error) return res.status(400).json({ error: discount.error, field: "discount_code" });
+    payload.discount_kobo = discount.discountKobo;
+    payload.discount_label = discount.label;
+
     const { data: delivery, error } = await supabase
       .from("deliveries")
       .insert(payload)
       .select("*")
       .single();
 
-    if (error) throw error;
+    if (error) {
+      await discount.release();
+      throw error;
+    }
+    await discount.attach(delivery.id);
     // Riders and admins hear about it once it is paid (releasePaidOrder).
 
     return res.status(201).json({
@@ -2978,6 +3005,10 @@ app.post("/api/deliveries/:deliveryId/cancel", requireCustomer, async (req, res)
         tag: `order-${existing.id}`,
       });
     }
+    // The code / credit used on this order can be used again.
+    await rewards.releaseForDeliveries([req.params.deliveryId]).catch((releaseError) =>
+      console.error("Could not give back the discount:", releaseError.message)
+    );
     return res.json({ delivery: data });
   } catch (error) {
     console.error("Could not cancel delivery:", error.message);
@@ -3924,9 +3955,19 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
     const pricing = await quoteErrand(shops, body);
     const [branch] = shops;
 
+    // A promo / friend's code, or the customer's reward credit: off the fees only.
+    const discount = await rewards.claimDiscount(
+      req.customer.id,
+      body.discount_code,
+      Math.round((pricing.total + basket.serviceFee) * 100)
+    );
+    if (discount.error) return res.status(400).json({ error: discount.error, field: "discount_code" });
+
     const { data: delivery, error } = await supabase
       .from("deliveries")
       .insert({
+        discount_kobo: discount.discountKobo,
+        discount_label: discount.label,
         delivery_kind: "errand",
         supermarket_id: branch.supermarketId,
         supermarket_branch_id: branch.branchId,
@@ -3984,7 +4025,11 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
       .select("*")
       .single();
 
-    if (error) throw error;
+    if (error) {
+      await discount.release();
+      throw error;
+    }
+    await discount.attach(delivery.id);
     return res.status(201).json({ delivery, pricing, basket });
   } catch (error) {
     console.error("Errand creation failed:", error.message);
@@ -4636,6 +4681,28 @@ app.get(
     try {
       const reference = req.params.reference;
 
+      // A tip for the rider (paid after delivery).
+      if (typeof reference === "string" && /^hokada_tip_[0-9a-f-]{36}$/i.test(reference)) {
+        const { data: tipped, error: tipError } = await supabase
+          .from("deliveries")
+          .select("id")
+          .eq("tip_reference", reference)
+          .eq("customer_id", req.customer.id)
+          .maybeSingle();
+        if (tipError) throw tipError;
+        if (!tipped) return res.status(404).json({ error: "Payment not found for your account." });
+        const tip = await rewards.recordTip(reference);
+        if (!tip.verified) {
+          const pending = ["pending", "ongoing", "processing", "queued"].includes(tip.status);
+          return res.status(pending ? 202 : 400).json({
+            success: false,
+            status: pending ? "pending" : "unverified",
+            error: pending ? "Your tip is still being processed. Check again in a minute." : "Your tip wasn't paid. You haven't been charged.",
+          });
+        }
+        return res.json({ success: true, deliveryId: tipped.id, tip: true });
+      }
+
       if (
         typeof reference !== "string" ||
         !/^hokada_[0-9a-f-]{36}$/i.test(reference)
@@ -4748,7 +4815,7 @@ async function requireAdminTwoStep(req, res, next) {
 const adminSignedIn = [adminLimiter, requireCustomer, requireAdmin];
 const admin = [...adminSignedIn, requireAdminTwoStep];
 
-const ADMIN_DELIVERY_COLUMNS = `${DELIVERY_SELECT}, payment_reference, payment_amount_kobo, paid_at, refund_status, refund_amount_kobo`;
+const ADMIN_DELIVERY_COLUMNS = `${DELIVERY_SELECT}, payment_reference, payment_amount_kobo, paid_at, refund_status, refund_amount_kobo, discount_kobo, discount_label, tip_amount, tip_status`;
 const ACTIVE_DELIVERY_STATUSES = [
   "awaiting_payment", "searching", "pending", "accepted", "in_transit", "arrived",
   "collected", "going_to_dropoff", "arrived_at_dropoff",
@@ -5022,6 +5089,10 @@ app.get("/api/admin/overview", ...admin, async (_req, res) => {
       activeOrders: (active.data || []).length,
       feesToday: paidToday.reduce((sum, d) => sum + Number(d.delivery_fee || 0), 0),
       serviceFeesToday: paidToday.reduce((sum, d) => sum + Number(d.service_fee || 0), 0),
+      discountsToday: paidToday.reduce((sum, d) => sum + Number(d.discount_kobo || 0) / 100, 0),
+      tipsToday: (today.data || [])
+        .filter((d) => d.tip_status === "paid")
+        .reduce((sum, d) => sum + Number(d.tip_amount || 0), 0),
       groceriesToday: paidToday
         .filter((d) => d.delivery_kind === "errand")
         .reduce((sum, d) => sum + Number(d.goods_budget || 0), 0),
@@ -5544,7 +5615,7 @@ app.post("/api/push/unsubscribe", chatLimiter, requireCustomer, async (req, res)
  * what was spent, and anything left over is taken off their next payout.
  */
 const RIDER_MONEY_DELIVERY_COLUMNS =
-  "id, rider_id, status, delivery_kind, rider_earnings, float_sent, goods_spent, goods_budget, updated_at, pickup_address";
+  "id, rider_id, status, delivery_kind, rider_earnings, float_sent, goods_spent, goods_budget, updated_at, pickup_address, tip_amount, tip_status";
 
 async function loadRiderMoney(riderIds) {
   let deliveriesQuery = supabase
@@ -6679,6 +6750,24 @@ registerPasskeyRoutes(app, {
   limiter: rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 60,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { error: "Too many tries. Wait a few minutes and try again." },
+  }),
+});
+
+// Promo codes, refer-a-friend and tips (see rewards.js).
+registerRewardRoutes(app, {
+  supabase,
+  rewards,
+  requireCustomer,
+  admin,
+  isUuid,
+  paystackRequest,
+  callbackUrl: () => process.env.PAYSTACK_CALLBACK_URL || `${allowedOrigins[0]}/hokada/app/payment-callback`,
+  limiter: rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 40,
     standardHeaders: "draft-8",
     legacyHeaders: false,
     message: { error: "Too many tries. Wait a few minutes and try again." },

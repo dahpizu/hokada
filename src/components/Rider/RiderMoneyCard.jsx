@@ -97,6 +97,12 @@ export default function RiderMoneyCard({ refreshKey, onBankSaved }) {
                 <dt>From shopping jobs (your fee)</dt>
                 <dd>{formatNaira(balance.earnedShopping)}</dd>
               </div>
+              {balance.tips > 0 && (
+                <div>
+                  <dt>Tips from customers 🎉</dt>
+                  <dd>{formatNaira(balance.tips)}</dd>
+                </div>
+              )}
               <div className="money-line-total">
                 <dt>Total earned</dt>
                 <dd>{formatNaira(balance.earned)}</dd>

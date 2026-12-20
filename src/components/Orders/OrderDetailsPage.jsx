@@ -1,6 +1,7 @@
 import { ArrowLeft, CreditCard, MapPin, Package, RefreshCw, Repeat, ShoppingBasket } from "lucide-react";
 import WhatsAppButton from "../WhatsAppButton";
 import RateRider from "./RateRider";
+import TipRider from "./TipRider";
 import { canPayDeliveryFee, isErrand } from "../../../shared/deliveryState.js";
 import { canCustomerCancel } from "../../../shared/cancellation.js";
 import ErrandSummary from "../Errand/ErrandSummary";
@@ -76,6 +77,9 @@ export default function OrderDetailsPage({
       </section>
 
       {delivery.status === "delivered" && <RateRider deliveryId={delivery.id} />}
+      {delivery.status === "delivered" && (delivery.riderName || delivery.rider_name) && (
+        <TipRider delivery={delivery} walletBalanceKobo={wallet?.balanceKobo || 0} />
+      )}
 
       <section className="order-section">
         <div className="order-route large">
@@ -150,6 +154,12 @@ export default function OrderDetailsPage({
             <div>
               <dt>Service fee</dt>
               <dd>{formatNaira(serviceFee)}</dd>
+            </div>
+          )}
+          {Number(delivery.discount_kobo || 0) > 0 && (
+            <div className="order-discount">
+              <dt>{delivery.discount_label || "Discount"}</dt>
+              <dd>−{formatNaira(Number(delivery.discount_kobo) / 100)}</dd>
             </div>
           )}
           {cancelFeeKobo > 0 && (

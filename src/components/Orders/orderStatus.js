@@ -87,7 +87,8 @@ export function storeName(order) {
 export function orderTotal(order) {
   const fee = Number(order.deliveryFee ?? order.delivery_fee ?? order.pricing?.total ?? 0);
   const goods = isErrand(order) ? Number(order.goods_budget ?? 0) : 0;
-  return fee + goods + Number(order.service_fee ?? 0);
+  const discount = Number(order.discount_kobo ?? 0) / 100;
+  return fee + goods + Number(order.service_fee ?? 0) - discount;
 }
 
 export function orderDayLabel(value) {

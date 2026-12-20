@@ -1708,3 +1708,50 @@
   font-size: 12px;
   line-height: 1.4;
 }
+
+/* Promo codes (Prices tab) */
+.admin-promo-check {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+}
+.admin-promo-check input {
+  width: 20px;
+  height: 20px;
+}
+.admin-promo-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-promo-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e7e5e4;
+  border-radius: 14px;
+  background: #fff;
+}
+.admin-promo-list li.off {
+  opacity: 0.55;
+}
+.admin-promo-list span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.admin-promo-list strong {
+  letter-spacing: 0.06em;
+}
+.admin-promo-list small {
+  color: #78716c;
+}
+.admin-promo-list button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 12px;
+}

@@ -611,6 +611,12 @@ function Overview({ onOpen }) {
             <Stat icon={Banknote} tone="orange" label="Delivery fees" value={formatNaira(data.feesToday)} wide />
             <Stat icon={Receipt} tone="purple" label="Grocery service fees" value={formatNaira(data.serviceFeesToday || 0)} wide />
             <Stat icon={ShoppingBasket} tone="teal" label="Grocery money taken" value={formatNaira(data.groceriesToday)} wide />
+            {data.discountsToday > 0 && (
+              <Stat icon={Receipt} tone="blue" label="Discounts given (codes & rewards)" value={`−${formatNaira(data.discountsToday)}`} wide />
+            )}
+            {data.tipsToday > 0 && (
+              <Stat icon={Banknote} tone="green" label="Tips to riders" value={formatNaira(data.tipsToday)} wide />
+            )}
           </div>
           <p className="admin-footnote">
             Fees and grocery money count paid orders placed since midnight (Lagos time). Updates every
@@ -1892,6 +1898,126 @@ function DeliveryPrices() {
   );
 }
 
+// Promo codes: money off the delivery & service fees (never the groceries).
+// HOKADA pays for it; the rider's share doesn't change.
+function PromoCodes() {
+  const { data, error, loading, reload } = useAdminData("/api/admin/promo-codes");
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ code: "", amount: "500", maxUses: "", days: "", firstOrderOnly: false });
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState({ error: "", message: "" });
+
+  async function create(event) {
+    event.preventDefault();
+    setSaving(true);
+    setNotice({ error: "", message: "" });
+    try {
+      await customerApiRequest("/api/admin/promo-codes", {
+        method: "POST",
+        body: JSON.stringify({ ...form, amount: Number(form.amount) }),
+      });
+      setForm({ code: "", amount: form.amount, maxUses: "", days: "", firstOrderOnly: false });
+      setNotice({ error: "", message: "✓ Code created. Customers can use it now." });
+      reload();
+    } catch (createError) {
+      setNotice({ error: createError.message, message: "" });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggle(code) {
+    try {
+      await customerApiRequest(`/api/admin/promo-codes/${code.id}`, {
+        method: "POST",
+        body: JSON.stringify({ active: !code.active }),
+      });
+      reload();
+    } catch (toggleError) {
+      setNotice({ error: toggleError.message, message: "" });
+    }
+  }
+
+  const codes = data?.codes || [];
+  return (
+    <div className="admin-delivery-prices">
+      <button type="button" className="admin-delivery-prices-toggle" onClick={() => setOpen((value) => !value)}>
+        <span>
+          <strong>Promo codes</strong>
+          <small>
+            {codes.filter((code) => code.active).length
+              ? `${codes.filter((code) => code.active).length} active`
+              : "Money off for customers, e.g. FRIENDS500"}
+          </small>
+        </span>
+        <span>{open ? "Hide" : "Edit"}</span>
+      </button>
+      {open && (
+        <>
+          <form className="admin-price-grid" onSubmit={create}>
+            <label>
+              <span>Code</span>
+              <input
+                value={form.code}
+                onChange={(event) => setForm({ ...form, code: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20) })}
+                placeholder="FRIENDS500"
+                required
+              />
+            </label>
+            <label>
+              <span>Amount off (₦)</span>
+              <input type="number" inputMode="numeric" min="100" max="10000" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} required />
+            </label>
+            <label>
+              <span>Total uses (empty = no limit)</span>
+              <input type="number" inputMode="numeric" min="1" value={form.maxUses} onChange={(event) => setForm({ ...form, maxUses: event.target.value })} />
+            </label>
+            <label>
+              <span>Ends after (days, empty = never)</span>
+              <input type="number" inputMode="numeric" min="1" max="365" value={form.days} onChange={(event) => setForm({ ...form, days: event.target.value })} />
+            </label>
+            <label className="admin-promo-check">
+              <input type="checkbox" checked={form.firstOrderOnly} onChange={(event) => setForm({ ...form, firstOrderOnly: event.target.checked })} />
+              <span>New customers only (first order)</span>
+            </label>
+            <div className="admin-actions">
+              <button type="submit" className="primary-button" disabled={saving || form.code.length < 3}>
+                {saving ? "Creating…" : "Create code"}
+              </button>
+            </div>
+          </form>
+          <p className="admin-footnote">
+            Each customer can use a code once. It comes off the delivery & service fees only, never the grocery
+            money, and always leaves at least ₦100 to pay. HOKADA pays for it; the rider is paid as normal.
+          </p>
+          <Notice error={error || notice.error} message={notice.message} />
+          {loading && !data && <HokadaLoader compact message="Loading codes…" />}
+          {codes.length > 0 && (
+            <ul className="admin-promo-list">
+              {codes.map((code) => (
+                <li key={code.id} className={code.active ? "" : "off"}>
+                  <span>
+                    <strong>{code.code}</strong>
+                    <small>
+                      {formatNaira(code.amount)} off · used {code.used}
+                      {code.maxUses ? ` of ${code.maxUses}` : ""}
+                      {code.firstOrderOnly ? " · first order" : ""}
+                      {code.expiresAt ? ` · ends ${new Date(code.expiresAt).toLocaleDateString("en-GB")}` : ""}
+                    </small>
+                  </span>
+                  <button type="button" className="secondary-button" onClick={() => toggle(code)}>
+                    {code.active ? "Turn off" : "Turn on"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function Prices() {
   const { data, setData, error, loading, reload } = useAdminData("/api/admin/grocery-items");
   const [query, setQuery] = useState("");
@@ -1939,6 +2065,7 @@ function Prices() {
   return (
     <section>
       <DeliveryPrices />
+      <PromoCodes />
       <SectionHeader title="Grocery prices" loading={loading} onReload={reload}>
         <button type="button" className="admin-add-button" onClick={() => setAdding((open) => !open)}>
           {adding ? "Close" : <><Plus size={16} /> Add item</>}

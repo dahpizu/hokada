@@ -33,6 +33,8 @@ import { scrollToTop } from "./lib/scrollToTop";
 import OrdersPage from "./components/Orders/OrdersPage";
 import { describeOrder } from "./components/Orders/orderStatus";
 import OrderDetailsPage from "./components/Orders/OrderDetailsPage";
+import DiscountCode from "./components/DiscountCode";
+import InviteFriends from "./components/InviteFriends";
 import RateRider from "./components/Orders/RateRider";
 import ErrandSummary from "./components/Errand/ErrandSummary";
 import WalletPayToggle from "./components/WalletPayToggle";
@@ -81,7 +83,7 @@ const TrackingMap = lazy(() => import("./components/TrackingMap"));
 
 // Columns the customer may read (see the per-column grants in migrations).
 const CUSTOMER_DELIVERY_COLUMNS =
-  "id, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, delivery_type, package_type, recipient_name, recipient_phone, notes, status, delivery_fee, payment_status, created_at, rider_name, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, refund_status, refund_amount_kobo, wallet_paid_kobo, scheduled_start, scheduled_end, service_fee, cancellation_fee_kobo, errand_stops";
+  "id, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, delivery_type, package_type, recipient_name, recipient_phone, notes, status, delivery_fee, payment_status, created_at, rider_name, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, refund_status, refund_amount_kobo, wallet_paid_kobo, scheduled_start, scheduled_end, service_fee, cancellation_fee_kobo, errand_stops, discount_kobo, discount_label, tip_amount, tip_status";
 
 const ERRAND_FIELDS = [
   "delivery_kind",
@@ -186,6 +188,10 @@ function mapDeliveryHistory(delivery) {
     scheduledStart: delivery.scheduled_start || null,
     scheduledEnd: delivery.scheduled_end || null,
     walletPaidKobo: Number(delivery.wallet_paid_kobo || 0),
+    discount_kobo: Number(delivery.discount_kobo || 0),
+    discount_label: delivery.discount_label || null,
+    tip_amount: Number(delivery.tip_amount || 0),
+    tip_status: delivery.tip_status || "none",
     packageSize: delivery.package_type,
     recipientName: delivery.recipient_name,
     recipientPhone: delivery.recipient_phone,
@@ -256,6 +262,7 @@ function verifyPaystackReference(reference) {
     return {
       success: true,
       deliveryId: result.deliveryId,
+      tip: result.tip === true,
     };
   })();
 
@@ -278,7 +285,7 @@ function verifyPaystackReference(reference) {
  * =========================================================
  */
 
-function PaymentCallback({ onVerified, onReturnHome }) {
+function PaymentCallback({ onVerified, onTipVerified, onReturnHome }) {
   const [message, setMessage] = useState("Verifying your payment...");
   const [error, setError] = useState("");
   const [isPending, setIsPending] = useState(false);
@@ -313,9 +320,11 @@ function PaymentCallback({ onVerified, onReturnHome }) {
 
         if (!active) return;
 
-        setMessage("Payment confirmed! Opening your delivery...");
+        setMessage(
+          payment.tip ? "Payment confirmed! Thank you for tipping your rider." : "Payment confirmed! Opening your delivery..."
+        );
 
-        await onVerified(payment.deliveryId);
+        await (payment.tip ? onTipVerified(payment.deliveryId) : onVerified(payment.deliveryId));
 
         if (!active) return;
 
@@ -341,7 +350,7 @@ function PaymentCallback({ onVerified, onReturnHome }) {
     return () => {
       active = false;
     };
-  }, [onVerified, retryKey]);
+  }, [onVerified, onTipVerified, retryKey]);
 
   return (
     <main className="payment-callback">
@@ -428,6 +437,8 @@ function App() {
     notes: "",
   });
 
+  // Promo / friend's code or reward credit for the parcel being booked.
+  const [parcelDiscount, setParcelDiscount] = useState({ code: "", amount: 0, label: null });
   const [currentBooking, setCurrentBooking] = useState(null);
   const [selectedDelivery, setSelectedDelivery] = useState(null);
 
@@ -924,8 +935,10 @@ function App() {
           delivery_type: booking.deliveryType,
           pet_agreed: isPet(booking.packageSize) ? booking.petAgreed === true : undefined,
           notes: booking.notes.trim() || null,
+          discount_code: parcelDiscount.code || undefined,
         }),
       });
+      setParcelDiscount({ code: "", amount: 0, label: null });
 
       const newBooking = {
         id: delivery.id,
@@ -941,6 +954,8 @@ function App() {
           status: delivery.status,
           payment_status: "unpaid",
           delivery_fee: delivery.delivery_fee,
+          discount_kobo: delivery.discount_kobo ?? 0,
+          discount_label: delivery.discount_label ?? null,
           rider_name: delivery.rider_name ?? null,
           delivery_type: delivery.delivery_type,
           scheduled_start: delivery.scheduled_start,
@@ -1084,6 +1099,8 @@ function App() {
           status: delivery.status,
           payment_status: delivery.payment_status,
           delivery_fee: delivery.delivery_fee,
+          discount_kobo: delivery.discount_kobo ?? 0,
+          discount_label: delivery.discount_label ?? null,
           rider_name: delivery.rider_name,
           pickup_lat: delivery.pickup_lat,
           pickup_lng: delivery.pickup_lng,
@@ -1119,6 +1136,25 @@ function App() {
       ]);
 
       setPage("tracking");
+    },
+    [customerUser?.id]
+  );
+
+  // Back from paying a tip by card: show the order with its thank-you.
+  const handleTipVerified = useCallback(
+    async (deliveryId) => {
+      if (!supabase || !customerUser?.id) throw new Error("Please sign in to continue.");
+      const { data, error } = await supabase
+        .from("deliveries")
+        .select(CUSTOMER_DELIVERY_COLUMNS)
+        .eq("id", deliveryId)
+        .eq("customer_id", customerUser.id)
+        .single();
+      if (error || !data) throw new Error("Your tip was paid, but the order could not be loaded.");
+      const order = mapDeliveryHistory(data);
+      setDeliveries((previous) => [order, ...previous.filter((item) => item.id !== order.id)]);
+      setSelectedDelivery(order);
+      setPage("delivery-details");
     },
     [customerUser?.id]
   );
@@ -1413,6 +1449,7 @@ function App() {
       <div className="app-shell">
         <PaymentCallback
           onVerified={handlePaymentVerified}
+          onTipVerified={handleTipVerified}
           onReturnHome={returnHomeFromPayment}
         />
       </div>
@@ -1494,6 +1531,8 @@ function App() {
             pricing={pricing}
             isPaying={isPaying}
             wallet={walletPay}
+            discount={parcelDiscount}
+            onDiscount={setParcelDiscount}
             onBack={() => setPage("booking")}
             onConfirm={confirmBooking}
           />
@@ -1942,14 +1981,16 @@ function BookingPage({ booking, updateBooking, pricing, quoteLoading, quoteError
  * =========================================================
  */
 
-function ReviewPage({ booking, pricing, isPaying, wallet, onBack, onConfirm }) {
-  const split = walletSplit(wallet, pricing.total);
+function ReviewPage({ booking, pricing, isPaying, wallet, discount, onDiscount, onBack, onConfirm }) {
+  const discountOff = Math.min(Number(discount?.amount || 0), Math.max(0, pricing.total - 100));
+  const toPay = pricing.total - discountOff;
+  const split = walletSplit(wallet, toPay);
   const payLabel =
     split.usedNaira > 0
       ? split.cardNaira === 0
         ? "Pay with Hokada Change & book"
         : `Pay ${formatNaira(split.cardNaira)} by card & book`
-      : `Pay ${formatNaira(pricing.total)} & book`;
+      : `Pay ${formatNaira(toPay)} & book`;
   return (
     <div className="page">
       <PageHeader
@@ -2055,10 +2096,19 @@ function ReviewPage({ booking, pricing, isPaying, wallet, onBack, onConfirm }) {
           </div>
         )}
 
+        {discountOff > 0 && (
+          <div className="price-line saving">
+            <span>{discount.label || "Discount"}</span>
+            <strong>−{formatNaira(discountOff)}</strong>
+          </div>
+        )}
+
         <div className="price-total">
           <span>Total</span>
-          <strong>{formatNaira(pricing.total)}</strong>
+          <strong>{formatNaira(toPay)}</strong>
         </div>
+
+        <DiscountCode feeNaira={pricing.total} value={discount} onChange={onDiscount} />
 
         <p className="price-note">
           You pay now, and riders see your order once it’s paid. Cancel before
@@ -2067,7 +2117,7 @@ function ReviewPage({ booking, pricing, isPaying, wallet, onBack, onConfirm }) {
           If no rider is free, we refund you automatically.
         </p>
 
-        <WalletPayToggle wallet={wallet} amountNaira={pricing.total} />
+        <WalletPayToggle wallet={wallet} amountNaira={toPay} />
       </section>
 
       <button
@@ -2182,10 +2232,12 @@ function TrackingPage({
   const errand = isErrand(delivery) || isErrand(booking);
   const walletAlreadyKobo = Number(delivery?.wallet_paid_kobo ?? delivery?.walletPaidKobo ?? 0);
   const serviceFee = Number(delivery?.service_fee ?? 0);
+  const discountNaira = Number(delivery?.discount_kobo ?? delivery?.discountKobo ?? 0) / 100;
   const amountDue =
     Number(delivery?.delivery_fee ?? delivery?.deliveryFee ?? 0) +
     (errand ? Number(delivery?.goods_budget ?? 0) : 0) +
     serviceFee -
+    discountNaira -
     walletAlreadyKobo / 100;
   const walletToggle =
     walletAlreadyKobo > 0 ? (
@@ -2407,6 +2459,13 @@ function TrackingPage({
               <strong>{formatNaira(delivery?.delivery_fee)}</strong>
             </div>
 
+            {discountNaira > 0 && (
+              <div className="review-row">
+                <span>{delivery?.discount_label || "Discount"}</span>
+                <strong>−{formatNaira(discountNaira)}</strong>
+              </div>
+            )}
+
             {walletToggle}
             <button
               className="primary-button full-width"
@@ -2425,7 +2484,7 @@ function TrackingPage({
             <div className="tracking-status-text">
               <strong>Payment completed</strong>
               <span>
-                {formatNaira(delivery?.delivery_fee)} paid successfully.
+                {formatNaira(Number(delivery?.delivery_fee || 0) - discountNaira)} paid successfully.
               </span>
             </div>
           </div>
@@ -2544,6 +2603,13 @@ function TrackingPage({
               <span>{errand ? "Errand & delivery fee" : "Delivery fee"}</span>
               <strong>{formatNaira(delivery?.delivery_fee ?? delivery?.deliveryFee)}</strong>
             </div>
+
+            {discountNaira > 0 && (
+              <div className="review-row">
+                <span>{delivery?.discount_label || "Discount"}</span>
+                <strong>−{formatNaira(discountNaira)}</strong>
+              </div>
+            )}
 
             {errand && (
               <div className="review-row">
@@ -2966,6 +3032,8 @@ function ProfilePage({ customerUser, onBack, onLogout }) {
           <p>{customerUser?.email}</p>
         </div>
       </section>
+
+      <InviteFriends />
 
       <section className="profile-menu">
         <button

@@ -5,7 +5,7 @@ import { computeRiderBalance } from "../shared/riderMoney.js";
 test("a rider with no activity is owed nothing", () => {
   assert.deepEqual(computeRiderBalance({}), {
     earned: 0, paidOut: 0, owedEarnings: 0, groceryHeld: 0, floatInUse: 0, netToPay: 0,
-    earnedDeliveries: 0, earnedShopping: 0, grocerySent: 0, grocerySpent: 0, groceryReturned: 0, groceryReimbursed: 0,
+    earnedDeliveries: 0, earnedShopping: 0, tips: 0, grocerySent: 0, grocerySpent: 0, groceryReturned: 0, groceryReimbursed: 0,
   });
 });
 
@@ -108,4 +108,16 @@ test("earnings are split into delivery and shopping pay, apart from grocery mone
   assert.equal(balance.groceryHeld, 500);
   assert.equal(balance.floatInUse, 10000);
   assert.equal(balance.netToPay, 1600);
+});
+
+test("paid tips go fully to the rider; unpaid ones don't count", () => {
+  const balance = computeRiderBalance({
+    deliveries: [
+      { status: "delivered", delivery_kind: "parcel", rider_earnings: 1000, tip_status: "paid", tip_amount: "500" },
+      { status: "delivered", delivery_kind: "parcel", rider_earnings: 1000, tip_status: "pending", tip_amount: 0 },
+    ],
+  });
+  assert.equal(balance.tips, 500);
+  assert.equal(balance.earned, 2500);
+  assert.equal(balance.netToPay, 2500);
 });

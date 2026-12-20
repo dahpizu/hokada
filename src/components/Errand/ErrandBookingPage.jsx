@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import DiscountCode from "../DiscountCode";
 import HokadaLoader from "../HokadaLoader";
 import { scrollToTop } from "../../lib/scrollToTop";
 import {
@@ -103,6 +104,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
   const [formError, setFormError] = useState("");
   const [listOpen, setListOpen] = useState(false);
   const [activeShop, setActiveShop] = useState(0);
+  const [discount, setDiscount] = useState({ code: "", amount: 0, label: null });
 
   const update = (field, value) =>
     setErrand((previous) => ({
@@ -199,7 +201,12 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
     }));
   }
   const bags = bagMoney(packageSize, BAG_PRICE);
-  const totalDue = quote ? quote.total + basketTotals.goodsTotal + bags.amount + basketTotals.serviceFee : null;
+  // Promo / friend's code or reward credit: off the fees only.
+  const feesNaira = quote ? quote.total + basketTotals.serviceFee : 0;
+  const discountOff = Math.min(Number(discount.amount || 0), Math.max(0, feesNaira - 100));
+  const totalDue = quote
+    ? quote.total + basketTotals.goodsTotal + bags.amount + basketTotals.serviceFee - discountOff
+    : null;
   const split = walletSplit(wallet, totalDue);
   const payNow = totalDue ? split.cardNaira : null;
 
@@ -287,6 +294,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
           package_type: packageSize,
           delivery_type: "Standard",
           notes: errand.notes.trim() || null,
+          discount_code: discount.code || undefined,
         }),
       });
       onCreated(delivery);
@@ -585,6 +593,13 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
                 <strong>{formatNaira(basketTotals.serviceFee)}</strong>
               </div>
             )}
+            {discountOff > 0 && (
+              <div className="errand-price-row errand-price-change">
+                <span>{discount.label || "Discount"}</span>
+                <strong>−{formatNaira(discountOff)}</strong>
+              </div>
+            )}
+            {quote && <DiscountCode feeNaira={feesNaira} value={discount} onChange={setDiscount} />}
             {totalDue > 0 && <WalletPayToggle wallet={wallet} amountNaira={totalDue} />}
             {split.usedNaira > 0 && (
               <div className="errand-price-row errand-price-change">
