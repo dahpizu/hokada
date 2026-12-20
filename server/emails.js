@@ -74,6 +74,23 @@ export const TEMPLATES = {
       footer: "You’re getting this email because you signed up as a HOKADA rider. HOKADA · Lagos, Nigeria",
     }),
   }),
+  // Sent by an admin (Admin → Riders) to a rider who hasn't finished signing up.
+  rider_reminder: (name) => ({
+    subject: "Finish your HOKADA Rider sign-up 🛵",
+    html: layout({
+      logo: RIDER_LOGO_URL,
+      heading: "You’re almost ready to ride",
+      paragraphs: [
+        hello(name),
+        "Welcome to HOKADA Rider! Your account is created, but we can’t approve you until you finish your sign-up.",
+        "<strong>Open the rider app, sign in, then:</strong><br>1. Add your phone number in <strong>Profile</strong><br>2. Complete your ID check: your details, NIN, a selfie and a photo of your vehicle<br>3. Add your bank account in <strong>Earnings</strong> so we can pay you",
+        "It takes about 3 minutes. Once your details are in, we’ll review them, usually within 24 hours, and let you know when you’re approved.",
+        "Questions? Just reply to this email.",
+      ],
+      button: { label: "Finish my sign-up", url: `${APP_URL}rider/` },
+      footer: "You’re getting this email because you signed up as a HOKADA rider. HOKADA · Lagos, Nigeria",
+    }),
+  }),
   rider_received: (name) => ({
     subject: "We got your details ✓",
     html: layout({
@@ -195,5 +212,28 @@ export function createEmailService({ supabase, apiKey, senderEmail, senderName =
     }
   }
 
-  return { enabled, sendOnce, sendTo };
+  // An admin-sent email that can be sent again, but not more than once every
+  // `gapHours`. Returns { sent } or { error } (shown to the admin).
+  async function sendAgain(userId, kind, gapHours = 12) {
+    if (!enabled) return { error: "Emails are off on the server." };
+    if (!TEMPLATES[kind]) return { error: "Unknown email." };
+    const { data, error } = await supabase.auth.admin.getUserById(userId);
+    if (error || !data?.user?.email) return { error: "This person has no email address." };
+    const user = data.user;
+    const last = Date.parse(user.app_metadata?.emails?.[kind] || "");
+    if (Number.isFinite(last) && Date.now() - last < gapHours * 3600 * 1000) {
+      return { error: `Already sent ${new Date(last).toLocaleString("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })}. You can send again ${gapHours} hours after that.` };
+    }
+    const name = firstName(user);
+    try {
+      await send({ to: user.email, name, ...TEMPLATES[kind](name) });
+    } catch (sendError) {
+      console.error(`Could not send ${kind} email:`, sendError.message);
+      return { error: "Could not send the email. Try again later." };
+    }
+    await markSent(user, kind, new Date().toISOString()).catch(() => {});
+    return { sent: true };
+  }
+
+  return { enabled, sendOnce, sendTo, sendAgain };
 }

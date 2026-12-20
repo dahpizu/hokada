@@ -850,6 +850,40 @@ function ConfirmEmailButton({ userId, onConfirmed }) {
   );
 }
 
+// Email a rider who hasn't finished signing up (sent by HOKADA, like the
+// verification email). At most once every 12 hours per rider.
+function RemindRiderButton({ rider, onSent }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState(false);
+  const lastSent = rider.reminder_sent_at
+    ? new Date(rider.reminder_sent_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+    : null;
+  async function remind() {
+    if (!window.confirm(`Email ${rider.full_name || "this rider"} a reminder to finish their sign-up?`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await customerApiRequest(`/api/admin/riders/${rider.id}/remind`, { method: "POST" });
+      setSent(true);
+      onSent?.();
+    } catch (remindError) {
+      setError(remindError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" className="secondary-button" disabled={busy || sent} onClick={remind}>
+        {busy ? "Sending…" : sent ? "Reminder sent ✓" : "Send reminder email"}
+      </button>
+      {!sent && lastSent && <p className="admin-footnote">Last reminder: {lastSent}</p>}
+      <Notice error={error} />
+    </>
+  );
+}
+
 const CUSTOMER_FILTERS = [
   { id: "all", label: "All" },
   { id: "ordered", label: "Ordered" },
@@ -1800,6 +1834,11 @@ function Riders() {
                       {rider.email && !rider.email_confirmed && (
                         <ConfirmEmailButton userId={rider.id} onConfirmed={reload} />
                       )}
+                      {rider.email &&
+                        rider.approval_status !== "approved" &&
+                        (rider.kyc_status === "incomplete" || !rider.phone) && (
+                          <RemindRiderButton rider={rider} />
+                        )}
                       {rider.kyc_status !== "incomplete" && (
                         <button
                           type="button"

@@ -5253,6 +5253,7 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
         ...rider,
         email: usersById.get(rider.id)?.email || null,
         email_confirmed: Boolean(usersById.get(rider.id)?.email_confirmed_at),
+        reminder_sent_at: usersById.get(rider.id)?.app_metadata?.emails?.rider_reminder || null,
         kyc_status: kycById.get(rider.id)?.status || "incomplete",
         kyc_submitted_at: kycById.get(rider.id)?.submitted_at || null,
         // The name their bank account is checked against.
@@ -5298,6 +5299,27 @@ app.get("/api/admin/activity", ...admin, async (req, res) => {
 });
 
 // HOKADA sets a rider's level by hand ("auto" goes back to jobs + ratings).
+// Email a rider who hasn't finished signing up: what's left to do.
+app.post("/api/admin/riders/:riderId/remind", ...admin, async (req, res) => {
+  if (!isUuid(req.params.riderId)) return res.status(400).json({ error: "Invalid rider." });
+  try {
+    const { data: rider, error } = await supabase
+      .from("rider_profiles")
+      .select("id, approval_status")
+      .eq("id", req.params.riderId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!rider) return res.status(404).json({ error: "Rider not found." });
+    if (rider.approval_status === "approved") return res.status(409).json({ error: "This rider is already approved." });
+    const result = await emails.sendAgain(rider.id, "rider_reminder");
+    if (result.error) return res.status(409).json({ error: result.error });
+    return res.json({ sent: true });
+  } catch (error) {
+    console.error("Could not send rider reminder:", error.message);
+    return res.status(500).json({ error: "Could not send the reminder." });
+  }
+});
+
 app.post("/api/admin/riders/:riderId/level", ...admin, async (req, res) => {
   const level = String(req.body?.level || "");
   if (!isUuid(req.params.riderId)) return res.status(400).json({ error: "Rider not found." });
