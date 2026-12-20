@@ -55,3 +55,19 @@ DROP TRIGGER IF EXISTS guard_delivery_completion_and_earnings ON public.deliveri
 CREATE TRIGGER guard_delivery_completion_and_earnings
   BEFORE UPDATE OF status, rider_earnings, rider_share ON public.deliveries
   FOR EACH ROW EXECUTE FUNCTION public.guard_delivery_completion_and_earnings();
+
+-- A customer's own bank account for Hokada Change withdrawals. The bank
+-- confirms the name (through Paystack) and it must match their profile
+-- name. Server-only: the API reads and writes it with the service role.
+CREATE TABLE IF NOT EXISTS public.customer_bank_accounts (
+  customer_id uuid PRIMARY KEY REFERENCES auth.users (id) ON DELETE CASCADE,
+  bank_code text NOT NULL,
+  bank_name text NOT NULL,
+  account_number text NOT NULL CHECK (account_number ~ '^[0-9]{10}$'),
+  account_name text NOT NULL,
+  checked_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.customer_bank_accounts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.customer_bank_accounts FROM anon, authenticated;
