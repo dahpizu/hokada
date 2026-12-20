@@ -1117,3 +1117,19 @@
   font-size: 13px;
   font-weight: 700;
 }
+
+.admin-sent-back {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 13.5px;
+}
+
+.admin-sent-back ul {
+  margin: 2px 0 0;
+  padding-left: 18px;
+}

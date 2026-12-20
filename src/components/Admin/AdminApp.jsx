@@ -1148,13 +1148,24 @@ function KycReview({ rider, onDone }) {
         <KycRow label="Last note">{kyc.reviewNote}</KycRow>
       </dl>
       <Notice error={loadError} />
+      {kyc.status === "rejected" && (
+        <div className="admin-sent-back">
+          <strong>Sent back. Waiting for the rider to fix it</strong>
+          <span>You’ll get an email and a notification when they send it again. You asked them to fix:</span>
+          <ul>
+            {String(kyc.reviewNote || "").split(" • ").filter(Boolean).map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="admin-actions">
-        {kyc.status !== "verified" && (
+        {kyc.status === "submitted" && (
           <button type="button" className="primary-button" disabled={saving} onClick={() => decide("verified")}>
             {kyc.full ? "Verify & approve" : "Approve basic check"}
           </button>
         )}
-        {!sendingBack && (
+        {!sendingBack && kyc.status !== "rejected" && (
           <button type="button" className="secondary-button danger" disabled={saving} onClick={() => setSendingBack(true)}>
             Send back
           </button>

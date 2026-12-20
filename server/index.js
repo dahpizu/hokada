@@ -5805,6 +5805,9 @@ app.post("/api/admin/riders/:riderId/kyc", ...admin, async (req, res) => {
     if (!current || !["submitted", "verified", "rejected"].includes(current.status)) {
       return res.status(409).json({ error: "This rider hasn't sent their verification yet." });
     }
+    if (decision === "verified" && current.status === "rejected") {
+      return res.status(409).json({ error: "You sent this back. Wait for the rider to fix it and send it again." });
+    }
     const full = isFullKyc(current);
     if (decision === "verified" && riderFullCheckRequired && !full) {
       return res.status(409).json({
