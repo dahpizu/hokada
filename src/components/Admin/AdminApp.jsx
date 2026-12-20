@@ -6,6 +6,17 @@ import AdminTwoStep from "./AdminTwoStep";
 import {
   ShieldCheck,
   Activity as ActivityIcon,
+  BadgeCheck,
+  IdCard,
+  Landmark,
+  Mail,
+  Monitor,
+  PencilLine,
+  Settings2,
+  Smartphone,
+  Trash2,
+  UserPlus,
+  UserRound,
   AlertTriangle,
   Banknote,
   LogOut,
@@ -329,12 +340,7 @@ export default function AdminApp() {
         {tab === "overview" && <Overview onOpen={setTab} />}
         {tab === "orders" && <Orders />}
         {tab === "riders" && <Riders />}
-        {tab === "activity" && (
-          <>
-            <Visitors />
-            <Activity />
-          </>
-        )}
+        {tab === "activity" && <ActivityPage />}
         {tab === "customers" && <Customers />}
         {tab === "money" && (
           <>
@@ -458,22 +464,84 @@ const ACTIVITY_FILTERS = [
   { id: "customer", label: "Customers" },
 ];
 
-const ACTIVITY_ICONS = {
-  signed_up: "👋",
-  profile_changed: "✏️",
-  bank_changed: "🏦",
-  id_form_sent: "🪪",
-  id_form_reviewed: "✅",
-  approval_changed: "🛡️",
-  name_changed: "✏️",
-  withdrawal_requested: "💸",
-  withdrawal_settled: "💸",
-  rider_paid: "💰",
-  reminder_sent: "📧",
-  account_deleted: "🗑️",
+// One look per kind of change: an icon and a colour.
+const ACTIVITY_LOOKS = {
+  signed_up: { icon: UserPlus, tone: "green" },
+  profile_changed: { icon: PencilLine, tone: "blue" },
+  name_changed: { icon: PencilLine, tone: "blue" },
+  bank_changed: { icon: Landmark, tone: "blue" },
+  id_form_sent: { icon: IdCard, tone: "amber" },
+  id_form_reviewed: { icon: BadgeCheck, tone: "green" },
+  approval_changed: { icon: ShieldCheck, tone: "violet" },
+  level_changed: { icon: ShieldCheck, tone: "violet" },
+  withdrawal_requested: { icon: Banknote, tone: "amber" },
+  withdrawal_settled: { icon: Banknote, tone: "green" },
+  rider_paid: { icon: Wallet, tone: "green" },
+  reminder_sent: { icon: Mail, tone: "violet" },
+  prices_changed: { icon: Tag, tone: "violet" },
+  pets_setting: { icon: Settings2, tone: "violet" },
+  account_deleted: { icon: Trash2, tone: "red" },
 };
 
-// Everything customers, riders and admins change on accounts, newest first.
+function dayHeading(value) {
+  const date = new Date(value);
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return "Today";
+  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return date.toLocaleDateString("en-NG", { weekday: "short", day: "numeric", month: "short" });
+}
+
+// [{ day, items }] in the order given (newest first).
+function groupByDay(items, timeOf) {
+  const groups = [];
+  for (const item of items) {
+    const day = dayHeading(timeOf(item));
+    if (groups.at(-1)?.day !== day) groups.push({ day, items: [] });
+    groups.at(-1).items.push(item);
+  }
+  return groups;
+}
+
+function Segmented({ options, value, onChange, label }) {
+  return (
+    <div className="act-segmented" role="tablist" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          role="tab"
+          aria-selected={value === option.id}
+          className={value === option.id ? "active" : ""}
+          onClick={() => onChange(option.id)}
+        >
+          {option.label}
+          {option.count != null && <span>{option.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const ACTIVITY_VIEWS = [
+  { id: "visitors", label: "Visitors" },
+  { id: "changes", label: "Account changes" },
+];
+
+// The Activity tab: who's visiting the apps, and what changed on accounts.
+function ActivityPage() {
+  const [view, setView] = useState("visitors");
+  const [reloadKey, setReloadKey] = useState(0);
+  return (
+    <section className="act-page">
+      <SectionHeader title="Activity" onReload={() => setReloadKey((key) => key + 1)} />
+      <Segmented options={ACTIVITY_VIEWS} value={view} onChange={setView} label="Activity view" />
+      {view === "visitors" ? <Visitors reloadKey={reloadKey} /> : <AccountChanges reloadKey={reloadKey} />}
+    </section>
+  );
+}
+
 const VISITOR_PERIODS = [
   { id: 1, label: "Today" },
   { id: 7, label: "7 days" },
@@ -481,68 +549,103 @@ const VISITOR_PERIODS = [
 ];
 
 const VISITOR_FILTERS = [
-  { id: "all", label: "Everyone" },
-  { id: "customer", label: "Customer app" },
-  { id: "rider", label: "Rider app" },
-  { id: "anonymous", label: "Not signed in" },
+  { id: "all", label: "All" },
+  { id: "customer", label: "Customers" },
+  { id: "rider", label: "Riders" },
+  { id: "anonymous", label: "Guests" },
 ];
 
+function initials(name) {
+  return (name || "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+}
+
+function DeviceIcon({ device }) {
+  const Icon = /PC|Mac|Linux|Chromebook/.test(device || "") ? Monitor : Smartphone;
+  return <Icon size={13} aria-hidden="true" />;
+}
+
 // Who opened the customer and rider apps: signed-in people by name, everyone
-// else as "Visitor (not signed in)" with their device and where they came from.
-function Visitors() {
+// else as "Visitor" with their device and where they came from.
+function Visitors({ reloadKey }) {
   const [days, setDays] = useState(1);
   const [filter, setFilter] = useState("all");
   const { data, error, loading, reload } = useAdminData(`/api/admin/visits?days=${days}`);
-  const people = (data?.people || []).filter((person) =>
+  useEffect(() => {
+    if (reloadKey) reload();
+  }, [reloadKey, reload]);
+  const all = data?.people || [];
+  const counts = {
+    all: all.length,
+    customer: all.filter((person) => person.app === "customer").length,
+    rider: all.filter((person) => person.app === "rider").length,
+    anonymous: all.filter((person) => !person.signedIn).length,
+  };
+  const people = all.filter((person) =>
     filter === "all" ? true : filter === "anonymous" ? !person.signedIn : person.app === filter
   );
   const busiest = Math.max(1, ...(data?.daily || []).map((day) => day.customer + day.rider));
+  const groups = groupByDay(people, (person) => person.lastSeen);
 
   return (
-    <section>
-      <SectionHeader title="Visitors" loading={loading} onReload={reload} />
-      <p className="admin-activity-note">
-        Everyone who opened the customer or rider app. People who aren't signed in show as visitors, with their
-        device and where they came from.
-      </p>
+    <>
+      <p className="act-note">Everyone who opened the customer or rider app. People who aren't signed in show as visitors.</p>
       <Notice error={error} />
-      {data && (
-        <div className="admin-stats">
-          <Stat icon={Users} tone="blue" label="Customer app today" value={data.today.customer} />
-          <Stat icon={Bike} tone="green" label="Rider app today" value={data.today.rider} />
-          <Stat label="Signed in" value={data.today.signedIn} />
-          <Stat label="Not signed in" value={data.today.notSignedIn} />
+
+      <div className="act-summary" aria-label="Visitors today">
+        <div>
+          <strong>{data ? data.today.customer : "–"}</strong>
+          <span>Customer app</span>
         </div>
-      )}
-      <div className="admin-chips" role="tablist">
-        {VISITOR_PERIODS.map((period) => (
-          <button
-            key={period.id}
-            type="button"
-            role="tab"
-            aria-selected={days === period.id}
-            className={days === period.id ? "active" : ""}
-            onClick={() => setDays(period.id)}
-          >
-            {period.label}
-          </button>
-        ))}
+        <div>
+          <strong>{data ? data.today.rider : "–"}</strong>
+          <span>Rider app</span>
+        </div>
+        <div>
+          <strong>{data ? data.today.signedIn : "–"}</strong>
+          <span>Signed in</span>
+        </div>
+        <div>
+          <strong>{data ? data.today.notSignedIn : "–"}</strong>
+          <span>Not signed in</span>
+        </div>
+        <small>Today</small>
       </div>
+
+      <Segmented options={VISITOR_PERIODS} value={days} onChange={setDays} label="Period" />
+
       {data && days > 1 && (
-        <div className="admin-visit-days" aria-label="Visitors per day">
-          {data.daily.map((day) => (
-            <div key={day.day} title={`${day.day}: ${day.customer} customer app, ${day.rider} rider app`}>
-              <span className="admin-visit-bar">
-                <span className="customer" style={{ height: `${(day.customer / busiest) * 100}%` }} />
-                <span className="rider" style={{ height: `${(day.rider / busiest) * 100}%` }} />
-              </span>
-              <small>{day.customer + day.rider}</small>
-              {days === 7 && <small>{new Date(`${day.day}T12:00:00Z`).toLocaleDateString("en-NG", { weekday: "short" })}</small>}
-            </div>
-          ))}
+        <div className="act-chart">
+          <div className="act-chart-head">
+            <strong>Visitors per day</strong>
+            <span>
+              <i className="customer" /> Customer app <i className="rider" /> Rider app
+            </span>
+          </div>
+          <div className="act-chart-bars">
+            {data.daily.map((day) => (
+              <div key={day.day} title={`${day.day}: ${day.customer} customer app, ${day.rider} rider app`}>
+                <em>{day.customer + day.rider || ""}</em>
+                <span className="act-bar">
+                  <span className="rider" style={{ height: `${(day.rider / busiest) * 100}%` }} />
+                  <span className="customer" style={{ height: `${(day.customer / busiest) * 100}%` }} />
+                </span>
+                <small>
+                  {days === 7
+                    ? new Date(`${day.day}T12:00:00Z`).toLocaleDateString("en-NG", { weekday: "narrow" })
+                    : ""}
+                </small>
+              </div>
+            ))}
+          </div>
         </div>
       )}
-      <div className="admin-chips" role="tablist">
+
+      <div className="admin-chips act-filters" role="tablist">
         {VISITOR_FILTERS.map((item) => (
           <button
             key={item.id}
@@ -552,50 +655,68 @@ function Visitors() {
             className={filter === item.id ? "active" : ""}
             onClick={() => setFilter(item.id)}
           >
-            {item.label}
+            {item.label} <span>{counts[item.id]}</span>
           </button>
         ))}
       </div>
+
       {loading && !data && <HokadaLoader compact message="Loading visitors…" />}
       {data && people.length === 0 && <p className="admin-empty">No visitors here yet.</p>}
-      <ul className="admin-visitors">
-        {people.map((person) => (
-          <li key={person.key}>
-            <div className="admin-visitor-top">
-              <strong>{person.name || "Visitor (not signed in)"}</strong>
-              <span className={`admin-pill ${person.app === "rider" ? "tone-green" : "tone-blue"}`}>
-                {person.app === "rider" ? "Rider app" : "Customer app"}
-              </span>
-            </div>
-            <span>
-              {person.visits} {person.visits === 1 ? "visit" : "visits"} · last {whenLabel(person.lastSeen)}
-              {person.riderStatus && person.riderStatus !== "approved" ? " · not approved yet" : ""}
-            </span>
-            <span className="admin-visitor-meta">
-              {person.device} · {person.browser}
-              {person.installed ? " · home-screen app" : ""} · came from {person.source || "a direct link"}
-              {person.phone && (
-                <>
-                  {" · "}
-                  <a href={`tel:${person.phone}`} className="admin-call">
-                    <Phone size={12} /> {person.phone}
-                  </a>
-                </>
-              )}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
+
+      {groups.map((group) => (
+        <div key={group.day} className="act-group">
+          <h3>{group.day}</h3>
+          <ul className="act-list">
+            {group.items.map((person) => (
+              <li key={person.key}>
+                <span className={`act-avatar ${person.signedIn ? person.app : "guest"}`} aria-hidden="true">
+                  {person.signedIn ? initials(person.name) || <UserRound size={18} /> : <UserRound size={18} />}
+                </span>
+                <div className="act-body">
+                  <div className="act-line">
+                    <strong>{person.name || "Visitor"}</strong>
+                    <span className={`act-tag ${person.app}`}>{person.app === "rider" ? "Rider app" : "Customer app"}</span>
+                  </div>
+                  <span className="act-meta">
+                    <DeviceIcon device={person.device} /> {person.device} · {person.browser}
+                    {person.installed ? " · Home screen" : ""}
+                  </span>
+                  <span className="act-meta">
+                    From {person.source || "a direct link"}
+                    {person.riderStatus && person.riderStatus !== "approved" ? " · Not approved yet" : ""}
+                    {person.phone && (
+                      <>
+                        {" · "}
+                        <a href={`tel:${person.phone}`}>{person.phone}</a>
+                      </>
+                    )}
+                  </span>
+                </div>
+                <div className="act-side">
+                  <time>{orderTime(person.lastSeen)}</time>
+                  <span>
+                    {person.visits} {person.visits === 1 ? "visit" : "visits"}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </>
   );
 }
 
-function Activity() {
+// Everything customers, riders and admins change on accounts, newest first.
+function AccountChanges({ reloadKey }) {
   const [role, setRole] = useState("");
   const { data, setData, error, loading, reload } = useAdminData(`/api/admin/activity${role ? `?role=${role}` : ""}`);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState("");
   const items = data?.activity || [];
+  useEffect(() => {
+    if (reloadKey) reload();
+  }, [reloadKey, reload]);
 
   async function loadMore() {
     const last = items[items.length - 1];
@@ -613,14 +734,15 @@ function Activity() {
   }
 
   return (
-    <section>
-      <SectionHeader title="Activity" loading={loading} onReload={reload} />
-      <p className="admin-activity-note">Every change customers and riders make to their accounts, and what HOKADA admins do.</p>
-      <div className="admin-chips" role="tablist">
+    <>
+      <p className="act-note">Every change customers and riders make to their accounts, and what HOKADA does.</p>
+      <div className="admin-chips act-filters" role="tablist">
         {ACTIVITY_FILTERS.map((filter) => (
           <button
             key={filter.id || "all"}
             type="button"
+            role="tab"
+            aria-selected={role === filter.id}
             className={role === filter.id ? "active" : ""}
             onClick={() => setRole(filter.id)}
           >
@@ -631,30 +753,42 @@ function Activity() {
       <Notice error={error || moreError} />
       {loading && items.length === 0 && <HokadaLoader compact message="Loading activity…" />}
       {!loading && items.length === 0 && <p className="admin-empty">Nothing yet.</p>}
-      <ul className="admin-activity">
-        {items.map((item) => (
-          <li key={item.id}>
-            <span className="admin-activity-icon" aria-hidden="true">
-              {ACTIVITY_ICONS[item.kind] || "•"}
-            </span>
-            <div>
-              <strong>
-                {item.user_name || "Unknown"}{" "}
-                <span className={`admin-activity-role ${item.user_role}`}>{item.user_role}</span>
-                {item.by_admin && <span className="admin-activity-role admin">by HOKADA</span>}
-              </strong>
-              <p>{item.summary}</p>
-              <time>{whenLabel(item.created_at)}</time>
-            </div>
-          </li>
-        ))}
-      </ul>
+
+      {groupByDay(items, (item) => item.created_at).map((group) => (
+        <div key={group.day} className="act-group">
+          <h3>{group.day}</h3>
+          <ul className="act-list">
+            {group.items.map((item) => {
+              const look = ACTIVITY_LOOKS[item.kind] || { icon: ActivityIcon, tone: "grey" };
+              return (
+                <li key={item.id}>
+                  <span className={`act-icon tone-${look.tone}`} aria-hidden="true">
+                    {createElement(look.icon, { size: 17 })}
+                  </span>
+                  <div className="act-body">
+                    <div className="act-line">
+                      <strong>{item.user_name || "Unknown"}</strong>
+                      <span className={`act-tag ${item.user_role}`}>{item.user_role === "rider" ? "Rider" : item.user_role === "customer" ? "Customer" : item.user_role}</span>
+                      {item.by_admin && <span className="act-tag hokada">by HOKADA</span>}
+                    </div>
+                    <p>{item.summary}</p>
+                  </div>
+                  <div className="act-side">
+                    <time>{orderTime(item.created_at)}</time>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+
       {items.length >= 100 && !data?.done && (
         <button type="button" className="secondary-button admin-activity-more" disabled={loadingMore} onClick={loadMore}>
           {loadingMore ? "Loading…" : "Show older"}
         </button>
       )}
-    </section>
+    </>
   );
 }
 
