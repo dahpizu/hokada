@@ -1490,6 +1490,7 @@ setInterval(releaseScheduledDeliveries, 2 * 60 * 1000).unref();
 // after 2 hours.
 const NO_RIDER_REFUND_MS = 60 * 60 * 1000;
 const UNPAID_EXPIRY_MS = 2 * 60 * 60 * 1000;
+const ABANDONED_CHECKOUT_MS = 60 * 60 * 1000;
 const SWEEP_COLUMNS =
   "id, customer_id, rider_id, status, delivery_kind, delivery_fee, goods_budget, service_fee, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, wallet_paid_kobo, refund_status, pickup_address, scheduled_start, scheduled_end";
 
@@ -1523,6 +1524,36 @@ async function sweepStaleOrders() {
       .eq("payment_status", "unpaid")
       .lt("created_at", new Date(now - UNPAID_EXPIRY_MS).toISOString());
     if (expiryError) throw expiryError;
+
+    // Checkouts the customer opened on Paystack and then walked away from.
+    // After an hour ask Paystack; if no money came in, close the order so it
+    // stops showing as "payment pending" (a very late payment is refunded by
+    // the webhook, as with any cancelled order).
+    const { data: abandoned, error: abandonedError } = await supabase
+      .from("deliveries")
+      .select("id")
+      .eq("status", "awaiting_payment")
+      .eq("payment_status", "pending")
+      .is("rider_id", null)
+      .lt("created_at", new Date(now - ABANDONED_CHECKOUT_MS).toISOString())
+      .limit(20);
+    if (abandonedError) throw abandonedError;
+    for (const { id } of abandoned || []) {
+      try {
+        const order = await getDelivery(id);
+        if (!order) continue;
+        const released = await releaseUnfinishedCheckout(order);
+        if (!released.ok) continue;
+        await supabase
+          .from("deliveries")
+          .update({ status: "cancelled", updated_at: new Date().toISOString() })
+          .eq("id", id)
+          .eq("status", "awaiting_payment")
+          .eq("payment_status", "unpaid");
+      } catch (abandonError) {
+        console.error(`Could not close abandoned checkout ${id}:`, abandonError.message);
+      }
+    }
   } catch (error) {
     console.error("Order sweep failed:", error.message);
   }

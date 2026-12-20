@@ -1362,3 +1362,91 @@
   height: 30px;
   border-radius: 8px;
 }
+
+/* ---- Layout fixes: nothing overlaps, nothing runs off the screen ---- */
+.admin-header-brand {
+  flex: 0 0 auto;
+}
+.admin-badge {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.admin-header-right {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+.admin-email {
+  min-width: 0;
+}
+/* Small phones: the email has no room next to the badge, so hide it there. */
+@media (max-width: 480px) {
+  .admin-header {
+    padding: 12px 14px;
+    gap: 8px;
+  }
+  .admin-email {
+    display: none;
+  }
+}
+
+/* Cards and their rows shrink to the screen instead of pushing past it. */
+.admin-list > *,
+.admin-group,
+.admin-card {
+  min-width: 0;
+}
+.admin-card-top {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.admin-card-top > * {
+  min-width: 0;
+}
+.admin-facts div {
+  grid-template-columns: 78px minmax(0, 1fr);
+}
+.admin-facts dd {
+  min-width: 0;
+}
+.admin-level-select {
+  width: 100%;
+  white-space: normal;
+  text-overflow: ellipsis;
+}
+.admin-actions > * {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+/* Order and customer filters wrap onto a new line instead of being cut off. */
+.admin-chips {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
+/* Bottom tabs: seven equal columns, every label shown in full. */
+.admin-tabs {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-flow: row;
+  gap: 2px;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+.admin-tabs button {
+  min-width: 0;
+  padding: 7px 0;
+  font-size: clamp(9px, 2.65vw, 12px);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.admin-tab-short {
+  display: none;
+}
+@media (max-width: 400px) {
+  .admin-tab-long {
+    display: none;
+  }
+  .admin-tab-short {
+    display: inline;
+  }
+}

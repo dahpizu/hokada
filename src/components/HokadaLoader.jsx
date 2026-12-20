@@ -18,6 +18,15 @@ function Wheel({ x }) {
   );
 }
 
+// Each app has its own colours: customer navy, rider orange, admin night blue.
+function appTheme() {
+  if (typeof window === "undefined") return "customer";
+  const { pathname, search } = window.location;
+  if (/\/rider(\/|$)/.test(pathname)) return "rider";
+  if (/\/admin(\/|$)/.test(pathname) || new URLSearchParams(search).get("app") === "admin") return "admin";
+  return "customer";
+}
+
 // HOKADA's waiting animation: a rider on the road while things load.
 // full: fills the screen (app start). Otherwise it sits inside a page.
 export default function HokadaLoader({ message, full = false, compact = false }) {
@@ -29,7 +38,7 @@ export default function HokadaLoader({ message, full = false, compact = false })
 
   return (
     <div
-      className={`hokada-loader${full ? " full" : ""}${compact ? " compact" : ""}`}
+      className={`hokada-loader hl-${appTheme()}${full ? " full" : ""}${compact ? " compact" : ""}`}
       role="status"
       aria-live="polite"
     >

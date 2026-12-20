@@ -13587,18 +13587,99 @@ html.rider-offline body {
 
 /* HOKADA loading animation */
 .hokada-loader {
+  /* Customer app colours (navy + orange, like its icon) */
+  --hl-ink: #1d3564;
+  --hl-accent: #f97316;
+  --hl-limb: #2c4a86;
+  --hl-box: #f59e0b;
+  --hl-box-edge: #b45309;
+  --hl-spoke: #94a3b8;
+  --hl-road: #e5e7eb;
+  --hl-dash: #9ca3af;
+  --hl-speed: #fdba74;
+  --hl-word: #1d3564;
+  --hl-message: #374151;
+  --hl-tip: #9ca3af;
+  --hl-bg: radial-gradient(circle at 50% 35%, #2a4a85 0%, #1d3564 55%, #132651 100%);
+  --hl-full-ink: #ffffff;
+  --hl-full-limb: #cbd5e1;
+  --hl-full-word: #fb923c;
+  --hl-full-message: #e2e8f0;
+  --hl-full-tip: #94a3b8;
+  --hl-full-road: rgba(255, 255, 255, 0.18);
+  --hl-full-dash: rgba(255, 255, 255, 0.55);
   display: grid;
   justify-items: center;
   gap: 6px;
   padding: 28px 16px;
   text-align: center;
-  color: #14213d;
+  color: var(--hl-ink);
+}
+/* Rider app: orange, with the navy rider from its icon */
+.hokada-loader.hl-rider {
+  --hl-ink: #1d3564;
+  --hl-accent: #ea580c;
+  --hl-limb: #1d3564;
+  --hl-box: #1d3564;
+  --hl-box-edge: #0f1f3d;
+  --hl-spoke: #fdba74;
+  --hl-road: #fed7aa;
+  --hl-dash: #fb923c;
+  --hl-speed: #fb923c;
+  --hl-word: #ea580c;
+  --hl-message: #7c2d12;
+  --hl-tip: #c2410c;
+  --hl-bg: radial-gradient(circle at 50% 35%, #fb8a3c 0%, #f97316 50%, #ea580c 100%);
+  --hl-full-ink: #1d3564;
+  --hl-full-limb: #1d3564;
+  --hl-full-word: #ffffff;
+  --hl-full-message: #fff7ed;
+  --hl-full-tip: #ffedd5;
+  --hl-full-road: rgba(255, 255, 255, 0.3);
+  --hl-full-dash: rgba(255, 255, 255, 0.8);
+}
+.hokada-loader.hl-rider.full {
+  --hl-accent: #ffffff;
+  --hl-speed: #ffffff;
+  --hl-spoke: #fed7aa;
+}
+/* Admin app: dark night blue with an orange spark, like its icon */
+.hokada-loader.hl-admin {
+  --hl-ink: #1a2440;
+  --hl-accent: #f97316;
+  --hl-limb: #475569;
+  --hl-box: #334155;
+  --hl-box-edge: #0a1022;
+  --hl-spoke: #94a3b8;
+  --hl-road: #e2e8f0;
+  --hl-dash: #64748b;
+  --hl-speed: #94a3b8;
+  --hl-word: #1a2440;
+  --hl-message: #334155;
+  --hl-tip: #64748b;
+  --hl-bg: radial-gradient(circle at 50% 35%, #1a2440 0%, #111830 55%, #0a1022 100%);
+  --hl-full-ink: #e2e8f0;
+  --hl-full-limb: #94a3b8;
+  --hl-full-word: #f97316;
+  --hl-full-message: #e2e8f0;
+  --hl-full-tip: #64748b;
+  --hl-full-road: rgba(255, 255, 255, 0.12);
+  --hl-full-dash: rgba(255, 255, 255, 0.4);
+}
+.hokada-loader.full {
+  --hl-ink: var(--hl-full-ink);
+  --hl-limb: var(--hl-full-limb);
+  --hl-word: var(--hl-full-word);
+  --hl-message: var(--hl-full-message);
+  --hl-tip: var(--hl-full-tip);
+  --hl-road: var(--hl-full-road);
+  --hl-dash: var(--hl-full-dash);
 }
 .hokada-loader.full {
   min-height: 100vh;
   min-height: 100dvh;
   align-content: center;
-  background: radial-gradient(circle at 50% 35%, #fff7ed 0%, #fdf6ee 45%, #f7f3ee 100%);
+  background: var(--hl-bg);
 }
 .hokada-loader.compact {
   padding: 16px 8px;
@@ -13626,14 +13707,14 @@ html.rider-offline body {
 }
 .hl-tyre {
   fill: none;
-  stroke: #14213d;
+  stroke: var(--hl-ink);
   stroke-width: 4;
 }
 .hl-hub {
-  fill: #f97316;
+  fill: var(--hl-accent);
 }
 .hl-spoke {
-  stroke: #94a3b8;
+  stroke: var(--hl-spoke);
   stroke-width: 1.5;
 }
 .hl-frame,
@@ -13646,33 +13727,33 @@ html.rider-offline body {
   stroke-linejoin: round;
 }
 .hl-frame {
-  stroke: #14213d;
+  stroke: var(--hl-ink);
   stroke-width: 4;
 }
 .hl-body {
-  stroke: #f97316;
+  stroke: var(--hl-accent);
   stroke-width: 7;
 }
 .hl-bar {
-  stroke: #14213d;
+  stroke: var(--hl-ink);
   stroke-width: 3;
 }
 .hl-rider-arm,
 .hl-rider-leg {
-  stroke: #1e3a8a;
+  stroke: var(--hl-limb);
   stroke-width: 5;
 }
 .hl-helmet {
-  fill: #f97316;
+  fill: var(--hl-accent);
 }
 .hl-visor {
-  stroke: #14213d;
+  stroke: var(--hl-ink);
   stroke-width: 3;
   stroke-linecap: round;
 }
 .hl-box {
-  fill: #f59e0b;
-  stroke: #b45309;
+  fill: var(--hl-box);
+  stroke: var(--hl-box-edge);
   stroke-width: 1.5;
 }
 .hl-box-text {
@@ -13686,13 +13767,13 @@ html.rider-offline body {
   bottom: 4px;
   height: 4px;
   border-radius: 2px;
-  background: #e5e7eb;
+  background: var(--hl-road);
   overflow: hidden;
 }
 .hl-road span {
   position: absolute;
   inset: 0 -40px 0 0;
-  background: repeating-linear-gradient(90deg, #9ca3af 0 16px, transparent 16px 32px);
+  background: repeating-linear-gradient(90deg, var(--hl-dash) 0 16px, transparent 16px 32px);
   animation: hl-road 0.45s linear infinite;
 }
 .hl-speed {
@@ -13700,7 +13781,7 @@ html.rider-offline body {
   left: 6px;
   height: 3px;
   border-radius: 2px;
-  background: linear-gradient(90deg, transparent, #fdba74);
+  background: linear-gradient(90deg, transparent, var(--hl-speed));
   animation: hl-speed 0.7s linear infinite;
 }
 .hl-speed-1 {
@@ -13724,7 +13805,7 @@ html.rider-offline body {
   font-size: 24px;
   font-weight: 900;
   letter-spacing: 0.08em;
-  color: #f97316;
+  color: var(--hl-word);
 }
 .hl-word span {
   display: inline-block;
@@ -13734,12 +13815,12 @@ html.rider-offline body {
   margin: 4px 0 0;
   font-size: 15px;
   font-weight: 700;
-  color: #374151;
+  color: var(--hl-message);
 }
 .hl-tip {
   margin: 0;
   font-size: 13px;
-  color: #9ca3af;
+  color: var(--hl-tip);
 }
 @keyframes hl-bounce {
   from { transform: translateY(0); }

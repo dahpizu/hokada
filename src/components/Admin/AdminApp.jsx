@@ -40,7 +40,7 @@ const TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "orders", label: "Orders", icon: ClipboardList },
   { id: "riders", label: "Riders", icon: Bike },
-  { id: "customers", label: "Customers", icon: Users },
+  { id: "customers", label: "Customers", short: "Clients", icon: Users },
   { id: "money", label: "Money", icon: Wallet },
   { id: "prices", label: "Prices", icon: Tag },
   { id: "activity", label: "Activity", icon: ActivityIcon },
@@ -326,7 +326,7 @@ export default function AdminApp() {
       </main>
 
       <nav className="admin-tabs" aria-label="Admin sections">
-        {TABS.map(({ id, label, icon }) => (
+        {TABS.map(({ id, label, short, icon }) => (
           <button
             key={id}
             type="button"
@@ -342,7 +342,14 @@ export default function AdminApp() {
                 </span>
               )}
             </span>
-            {label}
+            {short ? (
+              <>
+                <span className="admin-tab-long">{label}</span>
+                <span className="admin-tab-short">{short}</span>
+              </>
+            ) : (
+              label
+            )}
           </button>
         ))}
       </nav>
