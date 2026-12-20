@@ -70,7 +70,7 @@ const TrackingMap = lazy(() => import("./components/TrackingMap"));
 
 // Columns the customer may read (see the per-column grants in migrations).
 const CUSTOMER_DELIVERY_COLUMNS =
-  "id, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, delivery_type, package_type, recipient_name, recipient_phone, notes, status, delivery_fee, payment_status, created_at, rider_name, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, refund_status, refund_amount_kobo, wallet_paid_kobo, scheduled_start, scheduled_end, service_fee, cancellation_fee_kobo";
+  "id, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, delivery_type, package_type, recipient_name, recipient_phone, notes, status, delivery_fee, payment_status, created_at, rider_name, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, refund_status, refund_amount_kobo, wallet_paid_kobo, scheduled_start, scheduled_end, service_fee, cancellation_fee_kobo, errand_stops";
 
 const ERRAND_FIELDS = [
   "delivery_kind",
@@ -79,6 +79,7 @@ const ERRAND_FIELDS = [
   "goods_spent",
   "goods_estimate",
   "errand_items",
+  "errand_stops",
   "refund_status",
   "refund_amount_kobo",
   "service_fee",

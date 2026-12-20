@@ -3,6 +3,7 @@ import { Receipt, ShoppingBasket, Wallet } from "lucide-react";
 import ErrandItemList from "./ErrandItemList";
 import { customerApiRequest } from "../../lib/customerApi";
 import { canCustomerCancel } from "../../../shared/cancellation.js";
+import { currentStopIndex, errandStops } from "../../../shared/errandStops.js";
 
 function formatNaira(amount) {
   return `₦${Number(amount || 0).toLocaleString("en-NG")}`;
@@ -63,6 +64,8 @@ export default function ErrandSummary({ delivery, onCancel }) {
   const [choosing, setChoosing] = useState(null);
   const [choiceError, setChoiceError] = useState("");
   const shopping = delivery.status === "arrived" && spentValue == null;
+  const stops = errandStops(delivery);
+  const atShop = stops ? currentStopIndex(delivery) : 0;
 
   async function chooseForItem(index, choice) {
     setChoosing(index);
@@ -80,14 +83,14 @@ export default function ErrandSummary({ delivery, onCancel }) {
     }
   }
 
-  async function openReceipt() {
+  async function openReceipt(stopIndex) {
     // Open the tab synchronously so pop-up blockers allow it.
     const receiptWindow = window.open("", "_blank");
     try {
       setOpeningReceipt(true);
       setReceiptError("");
       const { url } = await customerApiRequest(
-        `/api/deliveries/${encodeURIComponent(delivery.id)}/receipt`
+        `/api/deliveries/${encodeURIComponent(delivery.id)}/receipt${Number.isInteger(stopIndex) ? `?stop=${stopIndex}` : ""}`
       );
       if (receiptWindow) receiptWindow.location.href = url;
       else window.location.assign(url);
@@ -108,7 +111,18 @@ export default function ErrandSummary({ delivery, onCancel }) {
 
       {Array.isArray(items) && items.length ? (
         <>
-          <ErrandItemList items={items} canChoose={shopping} onChoose={chooseForItem} choosing={choosing} />
+          {stops && shopping && atShop < stops.length && (
+            <p className="errand-shop-progress">
+              🛒 Shopping at shop {atShop + 1} of {stops.length}: <strong>{stops[atShop].name}</strong>
+            </p>
+          )}
+          <ErrandItemList
+            items={items}
+            canChoose={shopping}
+            onChoose={chooseForItem}
+            choosing={choosing}
+            shopNames={stops ? stops.map((stop) => stop.name) : null}
+          />
           {choiceError && <p className="errand-choice-error">{choiceError}</p>}
         </>
       ) : (
@@ -123,7 +137,7 @@ export default function ErrandSummary({ delivery, onCancel }) {
       {spent != null && (
         <>
           <div className="review-row">
-            <span>Spent at store</span>
+            <span>{stops ? "Spent at the shops" : "Spent at store"}</span>
             <strong>{formatNaira(spent)}</strong>
           </div>
           <div className="review-row errand-change-row">
@@ -132,15 +146,36 @@ export default function ErrandSummary({ delivery, onCancel }) {
             </span>
             <strong>{formatNaira(Math.max(0, budget - spent))}</strong>
           </div>
-          <button
-            type="button"
-            className="secondary-button full-width"
-            onClick={openReceipt}
-            disabled={openingReceipt}
-          >
-            <Receipt size={18} />
-            {openingReceipt ? "Opening receipt…" : "View store receipt"}
-          </button>
+          {stops ? (
+            stops.map((stop, index) =>
+              stop.receiptPath ? (
+                <button
+                  key={stop.name}
+                  type="button"
+                  className="secondary-button full-width"
+                  onClick={() => openReceipt(index)}
+                  disabled={openingReceipt}
+                >
+                  <Receipt size={18} />
+                  {openingReceipt ? "Opening receipt…" : `${stop.name} receipt (${formatNaira(stop.spent)})`}
+                </button>
+              ) : (
+                <p key={stop.name} className="errand-shop-skipped">
+                  Nothing on your {stop.name} list was available there.
+                </p>
+              )
+            )
+          ) : (
+            <button
+              type="button"
+              className="secondary-button full-width"
+              onClick={() => openReceipt()}
+              disabled={openingReceipt}
+            >
+              <Receipt size={18} />
+              {openingReceipt ? "Opening receipt…" : "View store receipt"}
+            </button>
+          )}
         </>
       )}
 
