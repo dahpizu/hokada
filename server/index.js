@@ -4468,6 +4468,42 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
   }
 });
 
+// HOKADA support changes a rider's name (riders can't once it's been checked).
+// Changes both the profile name and the name on their ID form, which is what
+// their bank account is checked against.
+app.post("/api/admin/riders/:riderId/name", ...admin, async (req, res) => {
+  const fullName = cleanText(req.body?.fullName, 150).replace(/\s+/g, " ");
+  if (!isUuid(req.params.riderId)) return res.status(400).json({ error: "Rider not found." });
+  if (fullName.split(" ").filter(Boolean).length < 2) {
+    return res.status(400).json({ error: "Enter the rider's surname and first name." });
+  }
+  try {
+    const { data: rider, error: riderError } = await supabase
+      .from("rider_profiles")
+      .select("id, account_name, bank_checked_at")
+      .eq("id", req.params.riderId)
+      .maybeSingle();
+    if (riderError) throw riderError;
+    if (!rider) return res.status(404).json({ error: "Rider not found." });
+
+    const now = new Date().toISOString();
+    const update = { full_name: fullName, updated_at: now };
+    // A confirmed bank account in the old name no longer counts.
+    if (rider.bank_checked_at && !accountNameMatches(rider.account_name, [fullName])) update.bank_checked_at = null;
+    const { error } = await supabase.from("rider_profiles").update(update).eq("id", rider.id);
+    if (error) throw error;
+    const { error: kycError } = await supabase
+      .from("rider_kyc")
+      .update({ legal_name: fullName, updated_at: now })
+      .eq("rider_id", rider.id);
+    if (kycError) throw kycError;
+    res.json({ rider: { id: rider.id, full_name: fullName, bank_checked_at: update.bank_checked_at ?? rider.bank_checked_at } });
+  } catch (error) {
+    console.error("Could not change rider name:", error.message);
+    res.status(500).json({ error: "Could not change the rider's name." });
+  }
+});
+
 app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
   const status = req.body?.status;
   if (!isUuid(req.params.riderId) || !["approved", "rejected", "pending"].includes(status)) {

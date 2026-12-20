@@ -1360,6 +1360,29 @@ function Riders() {
     }
   }
 
+  async function changeName(rider) {
+    const fullName = window.prompt(
+      "New name, exactly as on the rider's ID (surname and first name). Their bank account must be in this name.",
+      rider.full_name || ""
+    );
+    if (!fullName || fullName.trim() === (rider.full_name || "").trim()) return;
+    setBusy(rider.id);
+    setActionError("");
+    try {
+      const result = await customerApiRequest(`/api/admin/riders/${rider.id}/name`, {
+        method: "POST",
+        body: JSON.stringify({ fullName }),
+      });
+      setData((previous) => ({
+        riders: previous.riders.map((item) => (item.id === rider.id ? { ...item, ...result.rider } : item)),
+      }));
+    } catch (nameError) {
+      setActionError(nameError.message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const riders = data?.riders || [];
 
   return (
@@ -1483,6 +1506,14 @@ function Riders() {
                           Approve
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={busy === rider.id}
+                        onClick={() => changeName(rider)}
+                      >
+                        Change name
+                      </button>
                       {rider.approval_status !== "rejected" && (
                         <button
                           type="button"
