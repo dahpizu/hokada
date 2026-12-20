@@ -72,6 +72,8 @@ export function priceForDistance(distanceKm, packageType, deliveryType) {
 export let ERRAND_SHOPPING_FEE = 1000;
 // Smallest grocery order (items only), changeable in Admin → Prices.
 export let MIN_GOODS_TOTAL = 3000;
+// Supermarkets charge for shopping bags; this goes into the grocery money (Admin → Prices).
+export let BAG_PRICE = 500;
 export const MAX_GOODS_TOTAL = 300000;
 // Shelf prices move; the buffer lets the rider buy the full list anyway.
 export const PRICE_BUFFER_RATE = 0.1;
@@ -173,6 +175,7 @@ export const RATE_FIELDS = Object.freeze([
   { key: "shoppingFee", label: "Shopping fee (groceries)", min: 0, max: 20000 },
   { key: "extraStopFee", label: "Second supermarket extra", min: 0, max: 20000 },
   { key: "minGroceries", label: "Smallest shopping order (groceries)", min: 0, max: 100000 },
+  { key: "bagPrice", label: "Shopping bag price (per bag)", min: 0, max: 5000 },
   { key: "riderPercent", label: "Rider's share, normal jobs (%)", min: 30, max: 95 },
   { key: "petRiderPercent", label: "Rider's share, pet jobs (%)", min: 30, max: 95 },
 ]);
@@ -189,6 +192,7 @@ export function currentRates() {
     shoppingFee: ERRAND_SHOPPING_FEE,
     extraStopFee: EXTRA_STOP_FEE,
     minGroceries: MIN_GOODS_TOTAL,
+    bagPrice: BAG_PRICE,
     riderPercent: Math.round(RIDER_SHARE * 100),
     petRiderPercent: Math.round(PET_RIDER_SHARE * 100),
   };
@@ -225,6 +229,7 @@ export function setRates(input) {
   ERRAND_SHOPPING_FEE = use.shoppingFee;
   EXTRA_STOP_FEE = use.extraStopFee;
   MIN_GOODS_TOTAL = use.minGroceries;
+  BAG_PRICE = use.bagPrice;
   RIDER_SHARE = use.riderPercent / 100;
   PET_RIDER_SHARE = use.petRiderPercent / 100;
   return use;

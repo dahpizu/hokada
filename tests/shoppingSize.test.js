@@ -25,3 +25,11 @@ test("customers can pick bigger, never smaller", () => {
   assert.equal(biggerSize("Large", "Small"), "Large");
   assert.equal(biggerSize(undefined, "Small"), "Small");
 });
+
+test("bag money follows the shopping size", async () => {
+  const { bagMoney } = await import("../shared/shoppingSize.js");
+  assert.deepEqual(bagMoney("Small", 500), { bags: 2, amount: 1000 });
+  assert.deepEqual(bagMoney("Medium", 500), { bags: 4, amount: 2000 });
+  assert.deepEqual(bagMoney("Large", 600), { bags: 7, amount: 4200 });
+  assert.deepEqual(bagMoney("Small", 0), { bags: 2, amount: 0 });
+});

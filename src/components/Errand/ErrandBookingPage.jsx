@@ -20,11 +20,12 @@ import WalletPayToggle from "../WalletPayToggle";
 import { walletSplit } from "../../lib/walletSplit";
 import { customerApiRequest } from "../../lib/customerApi";
 import { addressProblem } from "../../../shared/addressCheck.js";
-import { biggerSize, SHOPPING_SIZE_TEXT, SHOPPING_SIZES, suggestedShoppingSize } from "../../../shared/shoppingSize.js";
+import { bagMoney, biggerSize, SHOPPING_SIZE_TEXT, SHOPPING_SIZES, suggestedShoppingSize } from "../../../shared/shoppingSize.js";
 import {
   EXTRA_STOP_FEE,
   MAX_GOODS_TOTAL,
   MIN_GOODS_TOTAL,
+  BAG_PRICE,
   PACKAGE_FEES,
   priceBasket,
 } from "../../../shared/pricing.js";
@@ -176,7 +177,8 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
       ],
     }));
   }
-  const totalDue = quote ? quote.total + basketTotals.goodsTotal + basketTotals.serviceFee : null;
+  const bags = bagMoney(packageSize, BAG_PRICE);
+  const totalDue = quote ? quote.total + basketTotals.goodsTotal + bags.amount + basketTotals.serviceFee : null;
   const split = walletSplit(wallet, totalDue);
   const payNow = totalDue ? split.cardNaira : null;
 
@@ -530,6 +532,15 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
               <span>Price-change cover (10%)</span>
               <strong>{formatNaira(basketTotals.buffer)}</strong>
             </div>
+            {bags.amount > 0 && (
+              <div className="errand-price-row">
+                <span>
+                  Shopping bags (up to {bags.bags})
+                  <small className="errand-price-note">Unused bag money comes back as Hokada Change</small>
+                </span>
+                <strong>{formatNaira(bags.amount)}</strong>
+              </div>
+            )}
             <div className="errand-price-row">
               <span>Errand &amp; delivery fee</span>
               <strong>{quoteLoading ? "Calculating…" : quote ? formatNaira(quote.total) : "—"}</strong>

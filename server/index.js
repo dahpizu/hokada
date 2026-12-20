@@ -51,7 +51,7 @@ import {
 import { inServiceArea, SERVICE_AREA_MESSAGE } from "../shared/serviceArea.js";
 import { RIDER_LEVELS, riderLevel } from "../shared/riderTrust.js";
 import { distanceToTrip, MAX_TRIP_JOBS, tripBlockReason } from "../shared/trips.js";
-import { biggerSize, suggestedShoppingSize } from "../shared/shoppingSize.js";
+import { bagMoney, biggerSize, suggestedShoppingSize } from "../shared/shoppingSize.js";
 import {
   CUSTOMER_CANCELLABLE_STATUSES,
   canCancelWithFee,
@@ -75,6 +75,7 @@ import {
   MAX_GOODS_TOTAL,
   MIN_CUSTOM_ITEM_PRICE,
   MIN_GOODS_TOTAL,
+  BAG_PRICE,
   describeBasketLine,
   haversineKm,
   isValidQuantity,
@@ -3899,6 +3900,9 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
     }
     // Big or heavy lists need a bigger shopping size (and a rider who can carry it).
     body.package_type = biggerSize(body.package_type, suggestedShoppingSize(basket.lines));
+    // Money for shopping bags at the till goes into the grocery money (unspent comes back as Hokada Change).
+    const bags = bagMoney(body.package_type, BAG_PRICE);
+    basket.goodsTotal += bags.amount;
     if (shops.length > 1) {
       const empty = shops.find((_shop, index) => !basket.lines.some((line) => line.stop === index));
       if (empty) return res.status(400).json({ error: `Add at least one item for ${empty.supermarketName}, or remove it.` });
@@ -3912,7 +3916,8 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
             )
             .join("\n\n")
         : basket.lines.map(describeBasketLine).join("\n")
-    ).slice(0, 2000);
+    ).slice(0, 1900) +
+      (bags.amount > 0 ? `\n\nShopping bags: up to ${bags.bags} (₦${bags.amount.toLocaleString("en-NG")} included in the grocery money)` : "");
 
     const pricing = await quoteErrand(shops, body);
     const [branch] = shops;

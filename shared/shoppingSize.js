@@ -29,6 +29,16 @@ export function unitKg(line) {
   return amount / 1000; // g, grams, ml
 }
 
+// Bags the rider may need to buy at the till, by shopping size.
+export const BAGS_FOR_SIZE = { Small: 2, Medium: 4, Large: 7 };
+
+// { bags, amount } of bag money for a size at a price per bag.
+export function bagMoney(size, pricePerBag) {
+  const bags = BAGS_FOR_SIZE[size] ?? BAGS_FOR_SIZE.Small;
+  const price = Math.max(0, Math.round(Number(pricePerBag) || 0));
+  return { bags, amount: bags * price };
+}
+
 export function suggestedShoppingSize(lines) {
   let items = 0;
   let kg = 0;
