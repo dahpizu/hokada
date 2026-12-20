@@ -1421,6 +1421,9 @@ function Riders() {
   const { data, setData, error, loading, reload } = useAdminData("/api/admin/riders");
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState("");
+  // { riderId, text }: shown on that rider's card after a change.
+  const [cardMessage, setCardMessage] = useState(null);
+  const setActionMessage = (text, riderId) => setCardMessage(text ? { riderId, text } : null);
   const [reviewing, setReviewing] = useState(null);
   const [checkLevel, setCheckLevel] = useState(null);
 
@@ -1456,9 +1459,10 @@ function Riders() {
       "New name, exactly as on the rider's ID (surname and first name). Their bank account must be in this name.",
       rider.full_name || ""
     );
-    if (!fullName || fullName.trim() === (rider.full_name || "").trim()) return;
+    if (!fullName?.trim()) return;
     setBusy(rider.id);
     setActionError("");
+    setActionMessage("");
     try {
       const result = await customerApiRequest(`/api/admin/riders/${rider.id}/name`, {
         method: "POST",
@@ -1467,6 +1471,12 @@ function Riders() {
       setData((previous) => ({
         riders: previous.riders.map((item) => (item.id === rider.id ? { ...item, ...result.rider } : item)),
       }));
+      setActionMessage(
+        `✓ Name changed to “${result.rider.full_name}”. Their bank account must now be in this name.${
+          result.rider.bank_checked_at ? "" : " If they had a confirmed bank account in another name, they need to add it again."
+        }`,
+        rider.id
+      );
     } catch (nameError) {
       setActionError(nameError.message);
     } finally {
@@ -1564,7 +1574,16 @@ function Riders() {
                         <dt>Joined</dt>
                         <dd>{whenLabel(rider.created_at)}</dd>
                       </div>
+                      {rider.id_name && rider.id_name.trim() !== (rider.full_name || "").trim() && (
+                        <div>
+                          <dt>Name on ID</dt>
+                          <dd className="admin-warn-text">
+                            {rider.id_name} (bank accounts are checked against this. Tap Change name to fix it)
+                          </dd>
+                        </div>
+                      )}
                     </dl>
+                    {cardMessage?.riderId === rider.id && <p className="admin-notice">{cardMessage.text}</p>}
                     {reviewing === rider.id && (
                       <KycReview
                         rider={rider}

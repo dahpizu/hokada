@@ -2,6 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, RefreshCw, Sparkles } from "lucide-react";
 
 const CHECK_EVERY_MS = 30 * 60 * 1000;
+// A tap never spins longer than this, even on a slow or dropped connection.
+const CHECK_LIMIT_MS = 6000;
+
+function withinLimit(promise) {
+  return Promise.race([
+    Promise.resolve(promise).catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, CHECK_LIMIT_MS)),
+  ]);
+}
 
 async function getRegistration() {
   if (typeof navigator === "undefined" || !navigator.serviceWorker) return null;
@@ -52,12 +61,13 @@ export default function AppUpdateButton({ onRefresh, className = "" }) {
       return;
     }
     setState("checking");
-    const registration = await getRegistration();
-    await Promise.allSettled([onRefresh?.(), registration?.update()]);
+    const registration = await withinLimit(getRegistration());
+    await withinLimit(Promise.allSettled([onRefresh?.(), registration?.update()]));
     // Give a just-found version a moment to install and take over.
     await new Promise((resolve) => setTimeout(resolve, 1200));
-    if (newVersion.current) {
-      window.location.reload();
+    if (newVersion.current || registration?.waiting || registration?.installing) {
+      newVersion.current = true;
+      setState("available");
       return;
     }
     setState("done");

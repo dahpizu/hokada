@@ -4518,7 +4518,7 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
     if (error) throw error;
     const { data: kycRows, error: kycError } = await supabase
       .from("rider_kyc")
-      .select("rider_id, status, submitted_at");
+      .select("rider_id, status, submitted_at, legal_name");
     if (kycError) throw kycError;
     const kycById = new Map((kycRows || []).map((row) => [row.rider_id, row]));
     const usersById = new Map(authUsers.map((user) => [user.id, user]));
@@ -4529,6 +4529,8 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
         email_confirmed: Boolean(usersById.get(rider.id)?.email_confirmed_at),
         kyc_status: kycById.get(rider.id)?.status || "incomplete",
         kyc_submitted_at: kycById.get(rider.id)?.submitted_at || null,
+        // The name their bank account is checked against.
+        id_name: kycById.get(rider.id)?.legal_name || null,
       })),
     });
   } catch (error) {
@@ -4595,7 +4597,9 @@ app.post("/api/admin/riders/:riderId/name", ...admin, async (req, res) => {
       kind: "name_changed",
       summary: `HOKADA changed the rider's name to "${fullName}"${update.bank_checked_at === null ? " (bank account needs confirming again)" : ""}`,
     });
-    res.json({ rider: { id: rider.id, full_name: fullName, bank_checked_at: update.bank_checked_at ?? rider.bank_checked_at } });
+    res.json({
+      rider: { id: rider.id, full_name: fullName, id_name: fullName, bank_checked_at: update.bank_checked_at ?? rider.bank_checked_at },
+    });
   } catch (error) {
     console.error("Could not change rider name:", error.message);
     res.status(500).json({ error: "Could not change the rider's name." });
