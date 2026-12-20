@@ -12,7 +12,8 @@ const IN_PAGE_CAMERA = typeof navigator !== "undefined" && Boolean(navigator.med
 const BUCKET = "rider-documents";
 
 const EMPTY = {
-  legalName: "",
+  legalSurname: "",
+  legalFirstName: "",
   dateOfBirth: "",
   phone: "",
   homeAddress: "",
@@ -35,6 +36,19 @@ const PHOTOS = {
 };
 
 const FULL_FIELDS = ["idType", "guarantorRelationship", "guarantorAddress", "emergencyName", "emergencyPhone"];
+
+// The server takes one legal name: first (and middle) names, then surname.
+function withLegalName(form) {
+  const legalName = [form.legalFirstName, form.legalSurname].map((part) => String(part || "").trim()).filter(Boolean).join(" ");
+  return { ...form, legalName };
+}
+
+// Splits a saved legal name back into the two boxes (last word = surname).
+function splitLegalName(legalName) {
+  const words = String(legalName || "").trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return { legalFirstName: words[0] || "", legalSurname: "" };
+  return { legalFirstName: words.slice(0, -1).join(" "), legalSurname: words.at(-1) };
+}
 
 // "I'll add later": send the basic details, and keep whatever was saved before for the rest.
 function basicOnly(form, saved) {
@@ -136,6 +150,14 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         const details = result.details
           ? Object.fromEntries(Object.entries(result.details).filter(([key, value]) => key in EMPTY && value != null))
           : {};
+        // Names: from the saved form, or else from what the rider typed at sign-up.
+        const meta = data?.session?.user?.user_metadata || {};
+        Object.assign(
+          details,
+          result.details?.legalName
+            ? splitLegalName(result.details.legalName)
+            : { legalFirstName: meta.first_name || "", legalSurname: meta.last_name || "" }
+        );
         const userId = data?.session?.user?.id;
         const key = userId ? `hokada-rider-kyc-draft:${userId}` : null;
         const textDraft = key ? loadTextDraft(key) : null;
@@ -254,7 +276,8 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
     const photo = (kind) => root?.querySelector(`[data-photo="${kind}"]`);
     const hasPhoto = (kind) => Boolean(files[kind] || status?.documents?.[kind]);
     const checks = [
-      ["legalName", "Enter your full name."],
+      ["legalSurname", "Enter your surname."],
+      ["legalFirstName", "Enter your first name."],
       ["dateOfBirth", "Enter your date of birth."],
       ["phone", "Enter your phone number."],
       ["homeAddress", "Enter your home address."],
@@ -282,7 +305,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         return [message, field(key)];
       }
     }
-    const parsed = parseKyc(wantId ? form : basicOnly(form, status?.details), {
+    const parsed = parseKyc(withLegalName(wantId ? form : basicOnly(form, status?.details)), {
       full: fullRequired,
       vehicleType,
     });
@@ -320,7 +343,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
 
       await riderApiRequest("/api/rider/kyc", {
         method: "POST",
-        body: JSON.stringify({ ...(wantId ? form : basicOnly(form, status?.details)), photos }),
+        body: JSON.stringify({ ...withLegalName(wantId ? form : basicOnly(form, status?.details)), photos }),
       });
       setStatus((previous) => ({ ...previous, status: "submitted", reviewNote: null }));
       setJustSent(true);
@@ -386,10 +409,17 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         <h2>
           <UserRound size={18} /> About you
         </h2>
-        <label>
-          Full name (as on your ID)
-          <input value={form.legalName} name="legalName" onChange={update("legalName")} autoComplete="name" required />
-        </label>
+        <div className="name-pair">
+          <label>
+            Surname
+            <input value={form.legalSurname} name="legalSurname" onChange={update("legalSurname")} autoComplete="family-name" required />
+          </label>
+          <label>
+            First name
+            <input value={form.legalFirstName} name="legalFirstName" onChange={update("legalFirstName")} autoComplete="given-name" required />
+          </label>
+        </div>
+        <p className="kyc-hint">As on your ID. Add a middle name after your first name if you have one.</p>
         <label>
           Date of birth <span>(you must be 18 or older)</span>
           <input type="date" value={form.dateOfBirth || ""} name="dateOfBirth" onChange={update("dateOfBirth")} max={new Date().toISOString().slice(0, 10)} required />

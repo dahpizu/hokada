@@ -35,7 +35,9 @@ export default function RiderAuth({ onLogin }) {
   const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
   const turnstileRef = useRef(null);
   const [captchaToken, setCaptchaToken] = useState("");
-  const [name, setName] = useState("");
+  const [surname, setSurname] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const name = [firstName.trim(), surname.trim()].filter(Boolean).join(" ");
   const [vehicleType, setVehicleType] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -90,8 +92,13 @@ export default function RiderAuth({ onLogin }) {
     }
 
     if (mode === "signup") {
-      if (!name.trim()) {
-        setError("Please enter your full name.");
+      if (!surname.trim()) {
+        setError("Please enter your surname.");
+        return;
+      }
+
+      if (!firstName.trim()) {
+        setError("Please enter your first name.");
         return;
       }
 
@@ -126,8 +133,9 @@ export default function RiderAuth({ onLogin }) {
           options: {
             emailRedirectTo: confirmRedirect,
             data: {
-              full_name: name.trim(),
-              first_name: name.trim().split(/\s+/)[0],
+              full_name: name,
+              first_name: firstName.trim(),
+              last_name: surname.trim(),
               role: "rider",
               vehicle_type: vehicleType,
             },
@@ -284,19 +292,39 @@ export default function RiderAuth({ onLogin }) {
 
         <form onSubmit={handleSubmit}>
           {mode === "signup" && (
-            <div className="rider-auth-field">
-              <label>Full name</label>
+            <div className="name-pair">
+              <div className="rider-auth-field">
+                <label>Surname</label>
 
-              <div className="rider-auth-input">
-                <User size={18} />
+                <div className="rider-auth-input">
+                  <User size={18} />
 
-                <input
-                  type="text"
-                  placeholder="Enter your full name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  required
-                />
+                  <input
+                    type="text"
+                    placeholder="e.g. Bello"
+                    value={surname}
+                    onChange={(event) => setSurname(event.target.value)}
+                    autoComplete="family-name"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="rider-auth-field">
+                <label>First name</label>
+
+                <div className="rider-auth-input">
+                  <User size={18} />
+
+                  <input
+                    type="text"
+                    placeholder="e.g. Ade"
+                    value={firstName}
+                    onChange={(event) => setFirstName(event.target.value)}
+                    autoComplete="given-name"
+                    required
+                  />
+                </div>
               </div>
             </div>
           )}

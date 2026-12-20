@@ -12528,3 +12528,26 @@ body:has(.customer-tabs) .app-footer {
     display: none;
   }
 }
+
+/* Surname and first name side by side (stacked on very small screens). */
+.name-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.name-pair > * {
+  min-width: 0;
+}
+
+.name-pair input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+@media (max-width: 340px) {
+  .name-pair {
+    grid-template-columns: 1fr;
+  }
+}

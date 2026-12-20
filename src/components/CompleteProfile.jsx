@@ -10,7 +10,13 @@ function normalizePhone(value) {
 // One-time step for Google/Apple sign-ups, which don't share a phone number.
 export default function CompleteProfile({ user, onDone }) {
   const metadata = user?.user_metadata || {};
-  const [fullName, setFullName] = useState(metadata.full_name || metadata.name || "");
+  // Google gives a full name; start with its last word as the surname.
+  const startName = String(metadata.full_name || metadata.name || "").trim().split(/\s+/).filter(Boolean);
+  const [surname, setSurname] = useState(metadata.family_name || metadata.last_name || (startName.length > 1 ? startName.at(-1) : ""));
+  const [firstName, setFirstName] = useState(
+    metadata.given_name || metadata.first_name || (startName.length > 1 ? startName.slice(0, -1).join(" ") : startName[0] || "")
+  );
+  const fullName = [firstName.trim(), surname.trim()].filter(Boolean).join(" ");
   const [phone, setPhone] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -18,7 +24,8 @@ export default function CompleteProfile({ user, onDone }) {
   async function save(event) {
     event.preventDefault();
     const localPhone = normalizePhone(phone);
-    if (!fullName.trim()) return setError("Enter your name.");
+    if (!surname.trim()) return setError("Enter your surname.");
+    if (!firstName.trim()) return setError("Enter your first name.");
     if (!/^0[789]\d{9}$/.test(localPhone)) {
       return setError("Enter a valid Nigerian mobile number, e.g. 08012345678.");
     }
@@ -33,6 +40,10 @@ export default function CompleteProfile({ user, onDone }) {
         updated_at: new Date().toISOString(),
       });
       if (saveError) throw saveError;
+      // Keep the names on the account too (emails greet people by first name).
+      await supabase.auth
+        .updateUser({ data: { full_name: fullName, first_name: firstName.trim(), last_name: surname.trim() } })
+        .catch(() => {});
       onDone();
     } catch (saveError) {
       setError(saveError.message || "Could not save your details. Please try again.");
@@ -64,16 +75,30 @@ export default function CompleteProfile({ user, onDone }) {
           {error && <div className="auth-message error">{error}</div>}
 
           <form onSubmit={save} className="auth-form">
-            <div className="form-section">
-              <label>Full name</label>
-              <div className="input-with-icon">
-                <User size={19} />
-                <input
-                  value={fullName}
-                  onChange={(event) => setFullName(event.target.value)}
-                  placeholder="Your name"
-                  autoComplete="name"
-                />
+            <div className="name-pair">
+              <div className="form-section">
+                <label>Surname</label>
+                <div className="input-with-icon">
+                  <User size={19} />
+                  <input
+                    value={surname}
+                    onChange={(event) => setSurname(event.target.value)}
+                    placeholder="e.g. Bello"
+                    autoComplete="family-name"
+                  />
+                </div>
+              </div>
+              <div className="form-section">
+                <label>First name</label>
+                <div className="input-with-icon">
+                  <User size={19} />
+                  <input
+                    value={firstName}
+                    onChange={(event) => setFirstName(event.target.value)}
+                    placeholder="e.g. Ade"
+                    autoComplete="given-name"
+                  />
+                </div>
               </div>
             </div>
 

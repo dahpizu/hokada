@@ -40,7 +40,9 @@ export default function CustomerAuth({ onAuthenticated }) {
   const turnstileRef = useRef(null);
   const [captchaToken, setCaptchaToken] = useState("");
 
-  const [fullName, setFullName] = useState("");
+  const [surname, setSurname] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const fullName = [firstName.trim(), surname.trim()].filter(Boolean).join(" ");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -151,8 +153,13 @@ export default function CustomerAuth({ onAuthenticated }) {
       return;
     }
 
-    if (mode === "signup" && !fullName.trim()) {
-      setErrorMessage("Please enter your full name.");
+    if (mode === "signup" && !surname.trim()) {
+      setErrorMessage("Please enter your surname.");
+      return;
+    }
+
+    if (mode === "signup" && !firstName.trim()) {
+      setErrorMessage("Please enter your first name.");
       return;
     }
 
@@ -188,7 +195,7 @@ export default function CustomerAuth({ onAuthenticated }) {
           password,
           options: {
             emailRedirectTo: confirmRedirect,
-            data: { full_name: fullName.trim(), first_name: fullName.trim().split(/\s+/)[0], phone: phone.trim() },
+            data: { full_name: fullName, first_name: firstName.trim(), last_name: surname.trim(), phone: phone.trim() },
             captchaToken,
           },
         });
@@ -346,19 +353,37 @@ export default function CustomerAuth({ onAuthenticated }) {
           <form onSubmit={handleSubmit} className="auth-form">
             {mode === "signup" && (
               <>
-                <div className="form-section">
-                  <label>Full name</label>
+                <div className="name-pair">
+                  <div className="form-section">
+                    <label>Surname</label>
 
-                  <div className="input-with-icon">
-                    <User size={19} />
+                    <div className="input-with-icon">
+                      <User size={19} />
 
-                    <input
-                      type="text"
-                      value={fullName}
-                      onChange={(event) => setFullName(event.target.value)}
-                      placeholder="Your full name"
-                      autoComplete="name"
-                    />
+                      <input
+                        type="text"
+                        value={surname}
+                        onChange={(event) => setSurname(event.target.value)}
+                        placeholder="e.g. Bello"
+                        autoComplete="family-name"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-section">
+                    <label>First name</label>
+
+                    <div className="input-with-icon">
+                      <User size={19} />
+
+                      <input
+                        type="text"
+                        value={firstName}
+                        onChange={(event) => setFirstName(event.target.value)}
+                        placeholder="e.g. Ade"
+                        autoComplete="given-name"
+                      />
+                    </div>
                   </div>
                 </div>
 
