@@ -147,6 +147,26 @@ export default function RiderApp() {
   const activeDeliveryRef = useRef(null);
   const riderProfileRef = useRef(null);
   const loadDeliveryRef = useRef(null);
+  // Where the rider is, so jobs near them come first. Only while online.
+  const positionRef = useRef(null);
+  useEffect(() => {
+    if (!isOnline || !navigator.geolocation) return undefined;
+    let active = true;
+    const locate = () =>
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => {
+          if (active) positionRef.current = { lat: coords.latitude, lng: coords.longitude };
+        },
+        () => {},
+        { maximumAge: 60000, timeout: 15000 }
+      );
+    locate();
+    const timer = window.setInterval(locate, 30000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isOnline]);
 
   useEffect(() => {
     activeDeliveryRef.current = activeDelivery;
@@ -354,7 +374,11 @@ export default function RiderApp() {
         activeDeliveries = [],
         availableDelivery: available,
         tripSuggestions: suggestions = [],
-      } = await riderApiRequest("/api/rider/deliveries");
+      } = await riderApiRequest(
+        positionRef.current
+          ? `/api/rider/deliveries?lat=${positionRef.current.lat.toFixed(5)}&lng=${positionRef.current.lng.toFixed(5)}`
+          : "/api/rider/deliveries"
+      );
 
       const allActive = activeDeliveries.length ? activeDeliveries : serverActive ? [serverActive] : [];
       setTrip(allActive);
@@ -1338,6 +1362,12 @@ export default function RiderApp() {
                 {Number(availableDelivery.distance_km) > 0 && (
                   <small className="rider-job-distance">
                     {Number(availableDelivery.distance_km).toFixed(1)} km trip · {availableDelivery.package_type}
+                  </small>
+                )}
+                {availableDelivery.km_from_rider !== null && availableDelivery.km_from_rider !== undefined && (
+                  <small className="rider-job-distance">
+                    📍 {availableDelivery.km_from_rider < 1 ? "Under 1 km" : `${availableDelivery.km_from_rider} km`} from you
+                    {availableDelivery.delivery_kind === "errand" ? " to the shop" : " to pickup"}
                   </small>
                 )}
                 {availableDelivery.scheduled_start && (

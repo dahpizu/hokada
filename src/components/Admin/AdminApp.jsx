@@ -967,7 +967,10 @@ function Orders() {
       action === "cancel" &&
       !window.confirm(
         `Cancel order ${shortId(delivery.id)}?` +
-          (delivery.payment_status === "paid" ? " The customer will be refunded in full." : "")
+          (delivery.payment_status === "paid" ? " The customer will be refunded in full." : "") +
+          (delivery.payment_status === "pending"
+            ? " The customer never finished paying. HOKADA checks with Paystack first and won't cancel if the money came in."
+            : "")
       )
     ) {
       return;
@@ -1037,6 +1040,8 @@ function OrderRow({ delivery, busy, onAct, onFloat }) {
     delivery.status !== "cancelled" &&
     delivery.status !== "delivered" &&
     (delivery.payment_status === "unpaid" ||
+      // Checkout started but never finished: the server asks Paystack first.
+      (delivery.payment_status === "pending" && ["awaiting_payment", "searching", "pending"].includes(delivery.status) && !delivery.rider_id) ||
       (errand && delivery.payment_status === "paid" && delivery.status === "searching" && !delivery.rider_id));
 
   return (

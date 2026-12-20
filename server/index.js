@@ -1184,6 +1184,59 @@ function needsCheckedBank(riderProfile, delivery) {
   return delivery.delivery_kind === "errand" && !riderProfile.bank_checked_at;
 }
 
+/*
+ * Nearby riders first. Online riders send where they are each time the
+ * app checks for jobs (every 10 seconds). When a job opens, riders within
+ * NEARBY_KM of where it starts (the shop, for shopping) see it and get the
+ * alert first. If none of them takes it within the head start, every
+ * rider can. Positions live only in memory: after a restart everyone
+ * sees new jobs as before.
+ */
+const NEARBY_KM = 5;
+const NEARBY_HEAD_START_MS = 2 * 60 * 1000;
+const POSITION_FRESH_MS = 3 * 60 * 1000;
+const riderPositions = new Map();
+const nearbyHeadStarts = new Map();
+
+function rememberRiderPosition(riderId, query) {
+  const lat = Number(query?.lat);
+  const lng = Number(query?.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || !inServiceArea(lat, lng)) return null;
+  const position = { lat, lng, at: Date.now() };
+  riderPositions.set(riderId, position);
+  return position;
+}
+
+function knownRiderPosition(riderId) {
+  const position = riderPositions.get(riderId);
+  return position && Date.now() - position.at < POSITION_FRESH_MS ? position : null;
+}
+
+function kmToJobStart(position, delivery) {
+  const lat = Number(delivery.pickup_lat);
+  const lng = Number(delivery.pickup_lng);
+  if (!position || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return haversineKm(position.lat, position.lng, lat, lng);
+}
+
+function ridersNearJob(riderIds, delivery) {
+  return riderIds.filter((id) => {
+    const km = kmToJobStart(knownRiderPosition(id), delivery);
+    return km !== null && km <= NEARBY_KM;
+  });
+}
+
+// False while nearby riders have the job to themselves and this rider isn't one.
+function riderInLineFor(riderId, delivery) {
+  const headStart = nearbyHeadStarts.get(delivery.id);
+  if (!headStart) return true;
+  if (Date.now() >= headStart.until) {
+    nearbyHeadStarts.delete(delivery.id);
+    return true;
+  }
+  return headStart.riderIds.has(riderId);
+}
+
 function riderCanTake(riderProfile, delivery) {
   // Scheduled jobs wait until shortly before their window.
   if (!isReleasedToRiders(delivery)) return false;
@@ -1485,14 +1538,43 @@ async function announceNewOrder(deliveryId) {
     if (ridersError) throw ridersError;
 
     const riderIds = (await withJobsTaken(riders)).filter((rider) => riderCanTake(rider, delivery)).map((rider) => rider.id);
-    push.toRiders(riderIds, {
+    const alert = {
       title: errand ? "New shopping job 🛒" : "New delivery job 📦",
       body: `${route} · you earn about ${nairaText(Number(delivery.delivery_fee) * 0.8)}`,
       url: RIDER_APP_URL,
       tag: `job-${delivery.id}`,
-    });
+    };
+    const nearby = ridersNearJob(riderIds, delivery);
+    if (nearby.length === 0) {
+      push.toRiders(riderIds, alert);
+      return;
+    }
+    nearbyHeadStarts.set(delivery.id, { riderIds: new Set(nearby), until: Date.now() + NEARBY_HEAD_START_MS });
+    push.toRiders(nearby, { ...alert, title: errand ? "Shopping job near you 🛒" : "Delivery job near you 📦" });
+    setTimeout(() => {
+      void alertRestIfStillOpen(delivery.id, riderIds.filter((id) => !nearby.includes(id)), alert);
+    }, NEARBY_HEAD_START_MS).unref();
   } catch (error) {
     console.error("Could not announce new order:", error.message);
+  }
+}
+
+// Nobody nearby took it in time: now every rider who can take it hears.
+async function alertRestIfStillOpen(deliveryId, riderIds, alert) {
+  nearbyHeadStarts.delete(deliveryId);
+  if (riderIds.length === 0) return;
+  try {
+    const { data, error } = await supabase
+      .from("deliveries")
+      .select("id")
+      .eq("id", deliveryId)
+      .is("rider_id", null)
+      .in("status", RIDER_AVAILABLE_STATUSES)
+      .maybeSingle();
+    if (error) throw error;
+    if (data) push.toRiders(riderIds, alert);
+  } catch (error) {
+    console.error("Could not alert more riders:", error.message);
   }
 }
 
@@ -1559,6 +1641,7 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
     }
     await refreshSettings();
     [req.riderProfile] = await withJobsTaken([req.riderProfile]);
+    const riderPosition = rememberRiderPosition(req.rider.id, req.query) || knownRiderPosition(req.rider.id);
 
     const { data: assignedRows, error: assignedError } = await supabase
       .from("deliveries")
@@ -1636,13 +1719,20 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
     if (availableError) throw availableError;
     await refreshSettings();
     const oldestParcel = Date.now() - PARCEL_REQUEST_MAX_AGE_MS;
-    const availableDelivery = (availableRows || []).find(
+    const open = (availableRows || []).filter(
       (delivery) =>
         !declinedIds.has(delivery.id) &&
         riderCanTake(req.riderProfile, delivery) &&
+        riderInLineFor(req.rider.id, delivery) &&
         (delivery.delivery_kind === "errand" ||
           new Date(delivery.scheduled_start || delivery.created_at).getTime() >= oldestParcel)
-    ) || null;
+    );
+    // The job that starts nearest the rider comes first; newest when we don't know where they are.
+    const withKm = open.map((delivery) => ({ delivery, km: kmToJobStart(riderPosition, delivery) }));
+    withKm.sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity));
+    const availableDelivery = withKm[0]
+      ? { ...withKm[0].delivery, km_from_rider: withKm[0].km === null ? null : Number(withKm[0].km.toFixed(1)) }
+      : null;
 
     return res.json({
       activeDelivery: null,
@@ -2116,6 +2206,9 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
     }
     if (!isReleasedToRiders(offered)) {
       return res.status(409).json({ error: "This is a scheduled delivery. It opens 30 minutes before its time window." });
+    }
+    if (!riderInLineFor(req.rider.id, offered)) {
+      return res.status(409).json({ error: "A rider closer to this job gets the first chance. If they don't take it, it opens to you in about 2 minutes." });
     }
     if (!riderCanTake(req.riderProfile, offered)) {
       const vehicle = VEHICLE_TYPES[req.riderProfile.vehicle_type] || VEHICLE_TYPES[DEFAULT_VEHICLE_TYPE];
