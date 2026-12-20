@@ -54,7 +54,7 @@ export const TEMPLATES = {
         "<strong>To send your first parcel:</strong> open the app, enter the pickup and drop-off addresses, choose your delivery, and pay. A nearby rider will pick it up.",
         "If you need help at any time, reply to this email or message us on WhatsApp from the app.",
       ],
-      button: { label: "Open HOKADA", url: APP_URL },
+      button: { label: "Open HOKADA", url: `${APP_URL}app/` },
       footer: "You’re getting this email because you created a HOKADA account. HOKADA · Lagos, Nigeria",
     }),
   }),

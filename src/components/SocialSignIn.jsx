@@ -88,7 +88,7 @@ export default function SocialSignIn({ mode, onUseEmail, onError }) {
       const { error } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
-          redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}`,
+          redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}app/`,
           queryParams:
             provider === "google"
               ? loginHint

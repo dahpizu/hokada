@@ -54,7 +54,7 @@ const ORDER_FILTERS = [
 ];
 
 const PAYMENT_LABELS = { paid: "Paid", pending: "Payment pending", unpaid: "Unpaid" };
-const appHome = import.meta.env.BASE_URL;
+const appHome = `${import.meta.env.BASE_URL}app/`;
 
 function shortId(id) {
   return String(id || "").slice(0, 8).toUpperCase();

@@ -31,6 +31,10 @@
         // app; old ?app=admin links move there.
         if (params.get("app") === "admin" && !path.startsWith("/admin")) {
           window.location.replace("/hokada/admin/" + window.location.hash);
+        } else if (path === "/" || path === "/index.html") {
+          // The customer app lives at /hokada/app/ so each app installs on its
+          // own. Old links (and sign-in links) move there, keeping their details.
+          window.location.replace("/hokada/app/" + window.location.search + window.location.hash);
         }
         const isAdmin = params.get("app") === "admin" || path.startsWith("/admin");
         const isRider = !isAdmin && (path.startsWith("/rider") || params.get("app") === "rider");

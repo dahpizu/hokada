@@ -108,8 +108,11 @@ function pickErrandFields(delivery) {
 }
 
 const APP_BASE_PATH = import.meta.env.BASE_URL.replace(/\/+$/, "");
-const APP_HOME_PATH = `${APP_BASE_PATH}/`;
-const PAYMENT_CALLBACK_PATH = `${APP_BASE_PATH}/payment-callback`;
+// The customer app lives at /hokada/app/ (its own address, so it installs
+// separately from the rider and admin apps).
+const APP_HOME_PATH = `${APP_BASE_PATH}/app/`;
+// Paystack sends people back here; older payments use the address without /app.
+const isPaymentCallback = () => /\/payment-callback\/?$/.test(window.location.pathname);
 
 /*
  * =========================================================
@@ -399,7 +402,7 @@ function PaymentCallback({ onVerified, onReturnHome }) {
 function App() {
   usePricesVersion();
   const [page, setPage] = useState(() =>
-    window.location.pathname === PAYMENT_CALLBACK_PATH
+    isPaymentCallback()
       ? "payment-callback"
       : "home"
   );
@@ -1097,7 +1100,7 @@ function App() {
   /*
    * =========================================================
    * URL ROUTES
-   * Keep the current page in the address (…/hokada/#/orders) so a reload
+   * Keep the current page in the address (…/hokada/app/#/orders) so a reload
    * reopens it and the phone's back button moves between pages.
    * =========================================================
    */
@@ -1179,7 +1182,7 @@ function App() {
   useEffect(() => {
     if (!routeReady) return undefined;
     const onPopState = () => {
-      if (window.location.pathname !== PAYMENT_CALLBACK_PATH) openRoute(window.location.hash);
+      if (!isPaymentCallback()) openRoute(window.location.hash);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -1343,7 +1346,7 @@ function App() {
           setCustomerUser(user);
 
           setPage(
-            window.location.pathname === PAYMENT_CALLBACK_PATH
+            isPaymentCallback()
               ? "payment-callback"
               : "home"
           );
@@ -1358,7 +1361,7 @@ function App() {
         client={supabase}
         onDone={() => {
           setResettingPassword(false);
-          window.history.replaceState(null, "", import.meta.env.BASE_URL);
+          window.history.replaceState(null, "", APP_HOME_PATH);
         }}
       />
     );

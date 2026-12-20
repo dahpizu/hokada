@@ -1357,7 +1357,7 @@ const ADMIN_MONEY_URL = "/hokada/admin/#/money";
 const ADMIN_RIDERS_URL = "/hokada/admin/#/riders";
 
 function customerOrderUrl(deliveryId) {
-  return `/hokada/#/orders/${deliveryId}`;
+  return `/hokada/app/#/orders/${deliveryId}`;
 }
 
 function shortPlace(address) {
@@ -4479,7 +4479,7 @@ app.post(
         },
         callback_url:
           process.env.PAYSTACK_CALLBACK_URL ||
-          `${callbackOrigin}/hokada/payment-callback`,
+          `${callbackOrigin}/hokada/app/payment-callback`,
       });
 
       return res.json({
@@ -5791,7 +5791,7 @@ app.post("/api/admin/withdrawals/:id/:action", ...admin, async (req, res) => {
         action === "paid"
           ? `${amount} has been sent to your ${row.bank_name} account.`
           : `We couldn't send ${amount} to your bank${row.admin_note ? `: ${row.admin_note}` : ""}. It's back in your Hokada Change.`,
-      url: "/hokada/#/wallet",
+      url: "/hokada/app/#/wallet",
       tag: `withdrawal-${row.id}`,
     });
     logActivity({
@@ -6703,7 +6703,7 @@ app.post("/api/admin/announcements", ...admin, async (req, res) => {
       const payload = { title, body, tag: `announcement-${saved.id}` };
       const apps = audience === "everyone" ? ["customer", "rider"] : [audience === "riders" ? "rider" : "customer"];
       for (const app of apps) {
-        pushed += await push.broadcast(app, { ...payload, url: app === "rider" ? RIDER_APP_URL : "/hokada/" });
+        pushed += await push.broadcast(app, { ...payload, url: app === "rider" ? RIDER_APP_URL : "/hokada/app/" });
       }
       await supabase.from("announcements").update({ pushed_count: pushed }).eq("id", saved.id);
     }

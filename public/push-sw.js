@@ -2,7 +2,7 @@
 
 function appOf(url) {
   const parsed = new URL(url, self.location.origin);
-  if (parsed.searchParams.get("app") === "admin") return "admin";
+  if (parsed.searchParams.get("app") === "admin" || /\/admin(\/|$)/.test(parsed.pathname)) return "admin";
   if (/\/rider(\/|$)/.test(parsed.pathname) || parsed.searchParams.get("app") === "rider") return "rider";
   return "customer";
 }
@@ -23,14 +23,14 @@ self.addEventListener("push", (event) => {
       badge: "/hokada/hokada-icon-192.png",
       tag: data.tag,
       renotify: Boolean(data.tag),
-      data: { url: data.url || "/hokada/" },
+      data: { url: data.url || "/hokada/app/" },
     })
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || "/hokada/", self.location.origin).href;
+  const target = new URL(event.notification.data?.url || "/hokada/app/", self.location.origin).href;
   const targetApp = appOf(target);
 
   event.waitUntil(

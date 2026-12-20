@@ -60,7 +60,7 @@ export default function CustomerAuth({ onAuthenticated }) {
   const [maybeNew, setMaybeNew] = useState(false);
   const emailError = emailTouched ? emailProblem(email) : null;
   const submittingRef = useRef(false);
-  const confirmRedirect = `${window.location.origin}${import.meta.env.BASE_URL}`;
+  const confirmRedirect = `${window.location.origin}${import.meta.env.BASE_URL}app/`;
 
   useEffect(() => {
     let mounted = true;
@@ -115,7 +115,7 @@ export default function CustomerAuth({ onAuthenticated }) {
     try {
       setLoading(true);
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-        redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}`,
+        redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}app/`,
         captchaToken,
       });
       if (error) throw error;
