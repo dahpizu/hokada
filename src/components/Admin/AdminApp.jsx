@@ -1750,14 +1750,20 @@ function Riders() {
                               aria-label="Rider level"
                             >
                               <option value="auto">
-                                Automatic: {RIDER_LEVEL_TEXT[rider.rider_level.auto]}
+                                Let the app decide (now {RIDER_LEVELS[rider.rider_level.auto].label})
                               </option>
                               {Object.entries(RIDER_LEVEL_TEXT).map(([key, text]) => (
                                 <option key={key} value={key}>
-                                  Set by HOKADA: {text}
+                                  {text}
                                 </option>
                               ))}
                             </select>
+                            <small className="admin-level-help">
+                              {rider.rider_level.setByHokada
+                                ? "You set this. The app won't change it."
+                                : "Rises by itself with finished jobs and good ratings."}{" "}
+                              Bigger shopping orders reach higher levels first.
+                            </small>
                           </dd>
                         </div>
                       )}

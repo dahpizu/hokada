@@ -1760,3 +1760,11 @@
 .admin-notice-toast {
   bottom: calc(96px + env(safe-area-inset-bottom));
 }
+
+.admin-level-help {
+  display: block;
+  margin-top: 5px;
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.4;
+}
