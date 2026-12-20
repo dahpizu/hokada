@@ -195,6 +195,8 @@ export default function AdminApp() {
     scrollToTop();
   }, [tab]);
 
+  const badges = useAdminBadges(Boolean(session && isAdmin && twoStepDone), tab);
+
   if (session === undefined || (session && isAdmin === null)) {
     return (
       <main className="admin-gate">
@@ -330,7 +332,14 @@ export default function AdminApp() {
             aria-current={tab === id ? "page" : undefined}
             onClick={() => setTab(id)}
           >
-            {createElement(icon, { size: 20 })}
+            <span className="admin-tab-icon">
+              {createElement(icon, { size: 20 })}
+              {badges[id] > 0 && (
+                <span className="admin-tab-badge" aria-label={`${badges[id]} new`}>
+                  {badges[id] > 9 ? "9+" : badges[id]}
+                </span>
+              )}
+            </span>
             {label}
           </button>
         ))}
@@ -340,6 +349,49 @@ export default function AdminApp() {
 }
 
 /* ---------------------------------------------------------------- */
+
+// Change name shows until HOKADA has set the name, then again only when the
+// rider changes something (sends their details again) or the names differ.
+function nameChangeAllowed(rider) {
+  if (rider.id_name && rider.id_name.trim() !== (rider.full_name || "").trim()) return true;
+  if (!rider.name_set_at) return true;
+  return Boolean(rider.kyc_submitted_at && Date.parse(rider.kyc_submitted_at) > Date.parse(rider.name_set_at));
+}
+
+const ACTIVITY_SEEN_KEY = "hokada-admin-activity-seen";
+
+// Red counts on the bottom tabs: orders needing attention, riders to review,
+// withdrawals to pay, and Activity entries not seen yet. Checked every minute
+// and whenever the tab changes.
+function useAdminBadges(enabled, tab) {
+  const [badges, setBadges] = useState({});
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let active = true;
+    async function load() {
+      try {
+        const seen = Number(localStorage.getItem(ACTIVITY_SEEN_KEY)) || 0;
+        const result = await customerApiRequest(`/api/admin/badges?activitySince=${seen}`);
+        if (!active) return;
+        // First visit, or looking at Activity now: everything so far counts as seen.
+        if (!seen || tab === "activity") {
+          localStorage.setItem(ACTIVITY_SEEN_KEY, String(result.latestActivityId || 0));
+          result.activity = 0;
+        }
+        setBadges(result);
+      } catch {
+        // Counts are a nice-to-have; keep the last ones.
+      }
+    }
+    load();
+    const timer = setInterval(load, 60000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [enabled, tab]);
+  return badges;
+}
 
 function useAdminData(path) {
   const [data, setData] = useState(null);
@@ -1636,14 +1688,16 @@ function Riders() {
                           Approve
                         </button>
                       )}
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        disabled={busy === rider.id}
-                        onClick={() => changeName(rider)}
-                      >
-                        Change name
-                      </button>
+                      {nameChangeAllowed(rider) && (
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          disabled={busy === rider.id}
+                          onClick={() => changeName(rider)}
+                        >
+                          Change name
+                        </button>
+                      )}
                       {rider.approval_status !== "rejected" && (
                         <button
                           type="button"

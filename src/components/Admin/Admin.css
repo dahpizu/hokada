@@ -1253,3 +1253,27 @@
 .admin-notice-toast span {
   flex: 1;
 }
+
+/* Red count on a bottom tab: something new to look at there. */
+.admin-tab-icon {
+  position: relative;
+  display: inline-flex;
+}
+
+.admin-tab-badge {
+  position: absolute;
+  top: -6px;
+  right: -11px;
+  display: grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}

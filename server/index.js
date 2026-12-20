@@ -4491,6 +4491,39 @@ app.get("/api/admin/me", ...adminSignedIn, async (req, res) => {
   }
 });
 
+// Little red counts on the Admin tabs: things waiting for an admin.
+// activitySince = the newest Activity entry the admin has already seen.
+app.get("/api/admin/badges", ...admin, async (req, res) => {
+  try {
+    const { riderVerificationRequired } = await refreshSettings();
+    const activitySince = Number(req.query.activitySince);
+    const [active, refunds, toReview, waiting, withdrawals, latest, newer] = await Promise.all([
+      supabase.from("deliveries").select(ADMIN_DELIVERY_COLUMNS).in("status", ACTIVE_DELIVERY_STATUSES),
+      supabase.from("deliveries").select("id", { count: "exact", head: true }).in("refund_status", ["failed", "pending"]),
+      supabase.from("rider_kyc").select("rider_id", { count: "exact", head: true }).eq("status", "submitted"),
+      riderVerificationRequired
+        ? Promise.resolve({ count: 0 })
+        : supabase.from("rider_profiles").select("id", { count: "exact", head: true }).eq("approval_status", "pending"),
+      supabase.from("wallet_withdrawals").select("id", { count: "exact", head: true }).eq("status", "requested"),
+      supabase.from("activity_log").select("id").order("id", { ascending: false }).limit(1).maybeSingle(),
+      Number.isInteger(activitySince) && activitySince > 0
+        ? supabase.from("activity_log").select("id", { count: "exact", head: true }).gt("id", activitySince).eq("by_admin", false)
+        : Promise.resolve({ count: 0 }),
+    ]);
+    for (const result of [active, refunds, toReview, waiting, withdrawals, latest, newer]) if (result.error) throw result.error;
+    res.json({
+      orders: (active.data || []).filter((d) => adminAttentionReason(d)).length + (refunds.count || 0),
+      riders: (toReview.count || 0) + (waiting.count || 0),
+      money: withdrawals.count || 0,
+      activity: newer.count || 0,
+      latestActivityId: latest.data?.id || 0,
+    });
+  } catch (error) {
+    console.error("Could not load admin badges:", error.message);
+    res.status(500).json({ error: "Could not load counts." });
+  }
+});
+
 app.get("/api/admin/overview", ...admin, async (_req, res) => {
   try {
     const since = startOfLagosDay().toISOString();
@@ -4662,6 +4695,16 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
     if (kycError) throw kycError;
     const kycById = new Map((kycRows || []).map((row) => [row.rider_id, row]));
     const usersById = new Map(authUsers.map((user) => [user.id, user]));
+    // When HOKADA last set each rider's name (Activity log, newest first).
+    const { data: nameChanges, error: nameError } = await supabase
+      .from("activity_log")
+      .select("user_id, created_at")
+      .eq("kind", "name_changed")
+      .order("id", { ascending: false })
+      .limit(500);
+    if (nameError) throw nameError;
+    const nameSetAt = new Map();
+    for (const row of nameChanges || []) if (!nameSetAt.has(row.user_id)) nameSetAt.set(row.user_id, row.created_at);
     res.json({
       riders: (data || []).map((rider) => ({
         ...rider,
@@ -4671,6 +4714,7 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
         kyc_submitted_at: kycById.get(rider.id)?.submitted_at || null,
         // The name their bank account is checked against.
         id_name: kycById.get(rider.id)?.legal_name || null,
+        name_set_at: nameSetAt.get(rider.id) || null,
       })),
     });
   } catch (error) {
@@ -4738,7 +4782,13 @@ app.post("/api/admin/riders/:riderId/name", ...admin, async (req, res) => {
       summary: `HOKADA changed the rider's name to "${fullName}"${update.bank_checked_at === null ? " (bank account needs confirming again)" : ""}`,
     });
     res.json({
-      rider: { id: rider.id, full_name: fullName, id_name: fullName, bank_checked_at: update.bank_checked_at ?? rider.bank_checked_at },
+      rider: {
+        id: rider.id,
+        full_name: fullName,
+        id_name: fullName,
+        name_set_at: now,
+        bank_checked_at: update.bank_checked_at ?? rider.bank_checked_at,
+      },
     });
   } catch (error) {
     console.error("Could not change rider name:", error.message);

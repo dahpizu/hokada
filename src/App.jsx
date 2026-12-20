@@ -43,6 +43,7 @@ import {
   PACKAGE_FEES,
   PRICE_PER_KM,
 } from "../shared/pricing.js";
+import AppUpdateButton from "./components/AppUpdateButton";
 
 import {
   ArrowLeft,
@@ -1396,6 +1397,7 @@ function App() {
           </div>
         </button>
 
+        <AppUpdateButton className="topbar-update" />
       </header>
 
       {customerUser?.id && (
