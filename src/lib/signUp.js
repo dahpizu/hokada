@@ -59,12 +59,14 @@ export async function emailHasAccount(email) {
 }
 
 // Message for a failed sign-in once we know whether the email has an account.
+// Email found but password wrong: "Invalid login". Email not found: offer to
+// create the account. Couldn't check: "Invalid login", and still offer it.
 export function wrongPasswordOrNew(exists) {
   if (exists === true) {
-    return { message: "Wrong password. Try again, or tap “Forgot password?” to reset it.", maybeNew: false };
+    return { message: "Invalid login. Try again, or tap “Forgot password?”.", maybeNew: false };
   }
   if (exists === false) {
-    return { message: "No HOKADA account uses this email yet. Check the email, or create your account below.", maybeNew: true };
+    return { message: "There’s no HOKADA account with this email. Create one below.", maybeNew: true };
   }
-  return { message: "Wrong email or password. Check them and try again.", maybeNew: false };
+  return { message: "Invalid login. Try again, or tap “Forgot password?”.", maybeNew: true };
 }
