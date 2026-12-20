@@ -12884,3 +12884,39 @@ html.rider-offline body {
 .bank-lookup .spin {
   animation: app-update-spin 0.9s linear infinite;
 }
+
+/* Bank picker: same look as the account number box, with our own arrow. */
+.bank-select {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 40px 0 12px;
+  border: 1px solid rgba(10, 15, 26, 0.14);
+  border-radius: 12px;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center;
+  color: #141210;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.bank-select:focus {
+  outline: none;
+  border-color: #f97316;
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.18);
+}
+
+.bank-select:invalid {
+  color: #6b7280;
+  font-weight: 500;
+}
+
+.hokada-withdraw-form .bank-select {
+  min-height: 44px;
+  border-color: #dedad5;
+  border-radius: 10px;
+  font-size: 15px;
+}

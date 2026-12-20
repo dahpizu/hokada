@@ -70,7 +70,7 @@ export default function BankAccountFields({ value, onChange, apiRequest }) {
     <>
       <label>
         Bank
-        <select value={bankCode} onChange={(event) => set({ bankCode: event.target.value })} required>
+        <select className="bank-select" value={bankCode} onChange={(event) => set({ bankCode: event.target.value })} required>
           <option value="">{banks.list.length ? "Choose your bank" : "Loading banks…"}</option>
           {popular.length > 0 && (
             <optgroup label="Popular">
