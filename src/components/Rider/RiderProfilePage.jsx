@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { LegalLink } from "../LegalSheet";
 import { Bike, FileText, LogOut, Pencil, Phone, ShieldCheck, Star, User } from "lucide-react";
 import { riderApiRequest } from "../../lib/riderApi";
 import { supportWhatsAppLink } from "../../../shared/support.js";
@@ -12,7 +13,6 @@ const APPROVAL_LABELS = {
   rejected: { label: "Not approved", tone: "rejected" },
 };
 
-const legalBase = import.meta.env.BASE_URL;
 
 function emptyForm(profile) {
   return {
@@ -192,20 +192,20 @@ export default function RiderProfilePage({ profile, vehicle, email, onSaved, onL
             Chat with HOKADA on WhatsApp
           </span>
         </a>
-        <a href={`${legalBase}terms.html`} target="_blank" rel="noopener noreferrer">
+        <LegalLink page="terms" className="rider-link-row">
           <FileText size={18} />
           <span>
             <strong>Terms of service</strong>
             How HOKADA works for riders
           </span>
-        </a>
-        <a href={`${legalBase}privacy.html`} target="_blank" rel="noopener noreferrer">
+        </LegalLink>
+        <LegalLink page="privacy" className="rider-link-row">
           <ShieldCheck size={18} />
           <span>
             <strong>Privacy policy</strong>
             How we handle your data
           </span>
-        </a>
+        </LegalLink>
       </section>
 
       <button type="button" className="rider-logout-full" onClick={onLogout}>

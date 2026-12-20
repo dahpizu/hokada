@@ -60,12 +60,6 @@ const ACTIVE_STATUSES = [
 ];
 
 
-// What the "add your NIN and ID" banner says for an approved rider without the full check.
-function riderIdBanner(profile) {
-  return profile.full_check_required
-    ? "HOKADA now needs your NIN and ID. Add them to keep getting jobs →"
-    : "Add your NIN and ID to get shopping jobs too →";
-}
 
 export default function RiderApp() {
   const [session, setSession] = useState(null);
@@ -526,6 +520,8 @@ export default function RiderApp() {
 
       setActiveDelivery(delivery);
       if (delivery?.status === "delivered" && trip.length > 1) void loadDelivery(false);
+      // A finished delivery can mean HOKADA now needs this rider's NIN and ID.
+      if (delivery?.status === "delivered" && session?.user?.id) void loadRiderProfile(session.user.id);
     } catch (error) {
       console.error("Status update error:", error);
       setMessage(error.message || "Could not update delivery status.");
@@ -667,6 +663,17 @@ export default function RiderApp() {
    * =========================================
    */
 
+  // The verify step replaces Jobs while waiting for approval, when the rider opens it,
+  // and (compulsory) once HOKADA needs their NIN and ID, but never mid-delivery.
+  const idNowRequired =
+    riderProfile?.approval_status === "approved" &&
+    riderProfile.full_check_required &&
+    !riderProfile.identity_verified &&
+    !activeDelivery;
+  const showIdStep = Boolean(
+    (riderProfile?.verification_required && riderProfile.approval_status !== "approved") || showVerification || idNowRequired
+  );
+
   return (
     <div className={`rider-app ${isOnline ? "is-online" : "is-offline"}`}>
       <header className="rider-header">
@@ -704,7 +711,7 @@ export default function RiderApp() {
       </button>
 
       <main className="rider-content rider-tabbed">
-        {tab === "jobs" && riderProfile && ((riderProfile.verification_required && riderProfile.approval_status !== "approved") || showVerification) && (
+        {tab === "jobs" && riderProfile && showIdStep && (
           <>
             {showVerification && (
               <button type="button" className="rider-secondary-button kyc-back" onClick={() => setShowVerification(false)}>
@@ -726,13 +733,8 @@ export default function RiderApp() {
           </>
         )}
 
-        {tab === "jobs" && !(riderProfile && ((riderProfile.verification_required && riderProfile.approval_status !== "approved") || showVerification)) && (
+        {tab === "jobs" && !(riderProfile && showIdStep) && (
           <>
-        {riderProfile?.verification_required && riderProfile.approval_status === "approved" && !riderProfile.identity_verified && (
-          <button type="button" className="rider-profile-alert kyc-banner" onClick={() => setShowVerification(true)}>
-            {riderIdBanner(riderProfile)}
-          </button>
-        )}
         {riderProfile && !riderProfile.phone && (
           <button type="button" className="rider-profile-alert" onClick={() => setTab("profile")}>
             Add your phone number in Profile so customers and HOKADA can reach you →

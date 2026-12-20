@@ -224,7 +224,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
     );
   }
 
-  if (status?.status === "verified" && !editing) {
+  if (status?.status === "verified" && !editing && !fullRequired) {
     return (
       <section className="kyc-card kyc-state verified">
         <CheckCircle2 size={30} />
@@ -367,6 +367,15 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
               </span>
             </>
           ) : (
+            fullRequired && status?.status === "verified" ? (
+            <>
+              <strong>Add your NIN and ID to keep getting jobs</strong>
+              <span>
+                HOKADA now needs your NIN and a photo of your ID. Add them below; you’ll get jobs again once
+                HOKADA checks them. Only HOKADA sees these details; customers never do.
+              </span>
+            </>
+            ) : (
             <>
               <strong>Verify your identity</strong>
               <span>
@@ -374,6 +383,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
                 Only HOKADA sees these details; customers never do.
               </span>
             </>
+            )
           )}
         </div>
       </section>

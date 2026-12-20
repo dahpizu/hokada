@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { LegalLink } from "./LegalSheet";
 import { Turnstile } from "@marsidev/react-turnstile";
 import { ArrowRight, Bike, Eye, EyeOff, Lock, Mail, Phone, User } from "lucide-react";
 import { supabase } from "../lib/supabase";
@@ -507,9 +508,7 @@ export default function CustomerAuth({ onAuthenticated }) {
 
           <p className="auth-legal">
             By continuing you agree to HOKADA’s{" "}
-            <a href={`${import.meta.env.BASE_URL}terms.html`} target="_blank" rel="noreferrer">Terms</a>{" "}
-            and{" "}
-            <a href={`${import.meta.env.BASE_URL}privacy.html`} target="_blank" rel="noreferrer">Privacy Policy</a>.
+            <LegalLink page="terms">Terms</LegalLink> and <LegalLink page="privacy">Privacy Policy</LegalLink>.
           </p>
 
           <div className="auth-switch">
