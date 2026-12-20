@@ -10,7 +10,6 @@ import {
   MapPin,
   ShoppingBasket,
   Store,
-  Wallet,
 } from "lucide-react";
 import GoogleAddressInput from "../GoogleAddressInput";
 import { getDeliverTo } from "../../lib/savedAddresses";
@@ -472,11 +471,16 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
                     onClick={() => update("deliveryType", speed)}
                     aria-pressed={deliveryType === speed}
                   >
-                    {speed}
+                    {speed === "Express" ? "⚡ Express" : speed}
                     <small>{speed === "Standard" ? "Included" : `+${formatNaira(EXPRESS_FEE)}`}</small>
                   </button>
                 ))}
               </div>
+              <small className="simple-booking-speed-hint">
+                {deliveryType === "Express"
+                  ? "Jumps the queue: riders see your order first and every nearby rider is alerted at once."
+                  : "A rider shops and delivers as soon as one is free."}
+              </small>
             </div>
           </div>
 
@@ -575,12 +579,6 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
             )}
             {quoteError && <p className="live-price-hint live-price-error">{quoteError}</p>}
 
-            <p className="errand-change-note">
-              <Wallet size={13} />
-              <span>
-                Unspent grocery money goes to your <strong>Hokada Change</strong>
-              </span>
-            </p>
           </section>
         </>
       )}
@@ -652,7 +650,13 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
               {itemCount > 0 && <span className="wizard-basket-badge">{itemCount}</span>}
             </span>
             <span className="wizard-basket-text">
-              <small>{errand.basket.length ? "Your list" : "List is empty"}</small>
+              <small className={errand.basket.length && basketTotals.itemsTotal < MIN_GOODS_TOTAL ? "wizard-basket-min" : ""}>
+                {!errand.basket.length
+                  ? `List is empty · min ${formatNaira(MIN_GOODS_TOTAL)}`
+                  : basketTotals.itemsTotal < MIN_GOODS_TOTAL
+                    ? `Add ${formatNaira(MIN_GOODS_TOTAL - basketTotals.itemsTotal)} more (min ${formatNaira(MIN_GOODS_TOTAL)})`
+                    : "Your list"}
+              </small>
               <strong>~{formatNaira(basketTotals.itemsTotal)}</strong>
             </span>
             {errand.basket.length > 0 && <ChevronUp size={18} className="wizard-basket-chevron" />}

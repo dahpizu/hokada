@@ -70,7 +70,8 @@ export function priceForDistance(distanceKm, packageType, deliveryType) {
 // the estimated basket total and a small price buffer. Anything the rider
 // does not spend is credited to the customer's Hokada Change wallet.
 export let ERRAND_SHOPPING_FEE = 1000;
-export const MIN_GOODS_TOTAL = 500;
+// Smallest grocery order (items only), changeable in Admin → Prices.
+export let MIN_GOODS_TOTAL = 3000;
 export const MAX_GOODS_TOTAL = 300000;
 // Shelf prices move; the buffer lets the rider buy the full list anyway.
 export const PRICE_BUFFER_RATE = 0.1;
@@ -172,6 +173,7 @@ export const RATE_FIELDS = Object.freeze([
   { key: "shoppingFee", label: "Shopping fee (groceries)", min: 0, max: 20000 },
   { key: "extraStopFee", label: "Second supermarket extra", min: 0, max: 20000 },
   { key: "expressFee", label: "Express shopping extra", min: 0, max: 20000 },
+  { key: "minGroceries", label: "Smallest shopping order (groceries)", min: 0, max: 100000 },
   { key: "riderPercent", label: "Rider's share, normal jobs (%)", min: 30, max: 95 },
   { key: "petRiderPercent", label: "Rider's share, pet jobs (%)", min: 30, max: 95 },
 ]);
@@ -188,6 +190,7 @@ export function currentRates() {
     shoppingFee: ERRAND_SHOPPING_FEE,
     extraStopFee: EXTRA_STOP_FEE,
     expressFee: EXPRESS_FEE,
+    minGroceries: MIN_GOODS_TOTAL,
     riderPercent: Math.round(RIDER_SHARE * 100),
     petRiderPercent: Math.round(PET_RIDER_SHARE * 100),
   };
@@ -224,6 +227,7 @@ export function setRates(input) {
   ERRAND_SHOPPING_FEE = use.shoppingFee;
   EXTRA_STOP_FEE = use.extraStopFee;
   EXPRESS_FEE = use.expressFee;
+  MIN_GOODS_TOTAL = use.minGroceries;
   RIDER_SHARE = use.riderPercent / 100;
   PET_RIDER_SHARE = use.petRiderPercent / 100;
   return use;

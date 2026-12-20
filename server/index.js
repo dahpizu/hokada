@@ -1675,8 +1675,15 @@ async function announceNewOrder(deliveryId) {
     const later = able.filter((rider) => aboveRiderLevel(rider, delivery)).map((rider) => rider.id);
     const levelGated = fitting.length > 0 && later.length > 0;
     const riderIds = levelGated ? fitting : able.map((rider) => rider.id);
+    const express = isExpressShopping(delivery);
     const alert = {
-      title: errand ? "New shopping job 🛒" : isPet(delivery.package_type) ? "New pet delivery 🐾" : "New delivery job 📦",
+      title: express
+        ? "⚡ Express shopping job 🛒"
+        : errand
+          ? "New shopping job 🛒"
+          : isPet(delivery.package_type)
+            ? "New pet delivery 🐾"
+            : "New delivery job 📦",
       body: `${route} · you earn about ${nairaText(Number(delivery.delivery_fee) * riderShareOf(delivery))}`,
       url: RIDER_APP_URL,
       tag: `job-${delivery.id}`,
@@ -1688,7 +1695,8 @@ async function announceNewOrder(deliveryId) {
         void alertRestIfStillOpen(delivery.id, later, alert, false);
       }, LEVEL_HEAD_START_MS).unref();
     }
-    const nearby = ridersNearJob(riderIds, delivery);
+    const nearby = express ? [] : ridersNearJob(riderIds, delivery);
+    // Express: every rider who can take it hears at once (no nearby head start).
     if (nearby.length === 0) {
       push.toRiders(riderIds, alert);
       return;
@@ -1701,6 +1709,11 @@ async function announceNewOrder(deliveryId) {
   } catch (error) {
     console.error("Could not announce new order:", error.message);
   }
+}
+
+// Shopping the customer paid extra for: shown first and announced to everyone at once.
+function isExpressShopping(delivery) {
+  return delivery?.delivery_kind === "errand" && delivery?.delivery_type === "Express";
 }
 
 // Nobody nearby took it in time: now every rider who can take it hears.
@@ -1871,9 +1884,14 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
         (delivery.delivery_kind === "errand" ||
           new Date(delivery.scheduled_start || delivery.created_at).getTime() >= oldestParcel)
     );
-    // The job that starts nearest the rider comes first; newest when we don't know where they are.
+    // Express shopping comes first (the customer paid to jump the queue), then
+    // the job that starts nearest the rider; newest when we don't know where they are.
     const withKm = open.map((delivery) => ({ delivery, km: kmToJobStart(riderPosition, delivery) }));
-    withKm.sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity));
+    withKm.sort(
+      (a, b) =>
+        Number(isExpressShopping(b.delivery)) - Number(isExpressShopping(a.delivery)) ||
+        (a.km ?? Infinity) - (b.km ?? Infinity)
+    );
     const availableDelivery = withKm[0]
       ? { ...withKm[0].delivery, km_from_rider: withKm[0].km === null ? null : Number(withKm[0].km.toFixed(1)) }
       : null;
