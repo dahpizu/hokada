@@ -56,19 +56,6 @@ export default function VerificationLevel({ profile, onOpenEarnings, onOpenVerif
       )}
       {next?.id === "id" && verifySent && <p className="verify-level-note">HOKADA is checking your NIN and ID.</p>}
       {!next && <p className="verify-level-note">Customers see a “Verified rider ✓” badge on your deliveries.</p>}
-
-      {profile?.rider_level && (
-        <div className={`rider-level-box level-${profile.rider_level.level}`}>
-          <div>
-            <span>Rider level</span>
-            <strong>{profile.rider_level.label}</strong>
-          </div>
-          <p>
-            You get first pick of shopping jobs up to <b>₦{Number(profile.rider_level.limit).toLocaleString("en-NG")}</b>. Bigger ones go to higher levels first.
-            {profile.rider_level.next ? ` ${profile.rider_level.next}` : ""}
-          </p>
-        </div>
-      )}
     </section>
   );
 }

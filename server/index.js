@@ -1242,9 +1242,9 @@ function aboveRiderLevel(riderProfile, delivery) {
   return goodsAtRisk(delivery) > level.limit;
 }
 
-function riderLevelMessage(riderProfile, delivery) {
-  const level = riderProfile.rider_level;
-  return `Higher-level riders get the first chance at this ₦${goodsAtRisk(delivery).toLocaleString("en-NG")} shopping. If none of them takes it, it opens to you in a few minutes. ${level.next}`.trim();
+// Riders aren't told about levels or money limits; just that it's not theirs yet.
+function riderLevelMessage() {
+  return "This job isn't available to you yet. Check again in a few minutes.";
 }
 
 // Big shopping: riders whose level fits get a head start. If none of them
@@ -1947,9 +1947,11 @@ app.get("/api/rider/profile", requireRider, async (req, res) => {
     const { riderVerificationRequired } = await refreshSettings();
     const [profile] = await withJobsTaken([req.riderProfile]);
     const kyc = await loadKyc(profile.id);
+    // Riders aren't shown their level or shopping limit (Admin only).
+    const { rider_level: _level, ...shown } = profile;
     res.json({
       profile: {
-        ...profile,
+        ...shown,
         verification_required: riderVerificationRequired,
         full_check_required: fullCheckRequiredFor(profile),
         name_locked: await riderNameLocked(profile, kyc),
