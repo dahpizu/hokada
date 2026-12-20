@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { PET_RIDER_SHARE } from "../../../shared/pricing.js";
 import { LegalLink } from "../LegalSheet";
 import { Bike, FileText, LogOut, Pencil, Phone, ShieldCheck, Star, User } from "lucide-react";
 import { riderApiRequest } from "../../lib/riderApi";
@@ -37,7 +36,7 @@ function PetSwitch({ profile, onSaved }) {
         <div>
           <strong>🐾 I carry pets</strong>
           <p>
-            Get pet deliveries (cats, puppies, small dogs) in a closed carrier. They pay much more than parcels, and you get {Math.round(PET_RIDER_SHARE * 100)}% of the fee.
+            Get pet deliveries (cats, puppies, small dogs) in a closed carrier. They pay more than normal parcels.
           </p>
         </div>
         <button
