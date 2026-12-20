@@ -4638,16 +4638,15 @@ function sessionAssuranceLevel(req) {
   }
 }
 
-// Two-step login is optional: it's only asked for once the admin has finished setting it up.
 async function adminTwoStepOn(userId) {
   const { data, error } = await supabase.auth.admin.mfa.listFactors({ userId });
   if (error) throw error;
   return (data?.factors || []).some((factor) => factor.status === "verified");
 }
 
+// Two-step login is required for every admin: a password alone never opens Admin.
 async function adminTwoStepPassed(req) {
-  if (sessionAssuranceLevel(req) === "aal2") return true;
-  return !(await adminTwoStepOn(req.customer.id));
+  return sessionAssuranceLevel(req) === "aal2";
 }
 
 async function requireAdminTwoStep(req, res, next) {
@@ -4868,7 +4867,7 @@ app.get("/api/admin/me", ...adminSignedIn, async (req, res) => {
       admin: true,
       email: req.customer.email,
       twoStepOn,
-      twoStepDone: !twoStepOn || sessionAssuranceLevel(req) === "aal2",
+      twoStepDone: sessionAssuranceLevel(req) === "aal2",
     });
   } catch (error) {
     console.error("Could not check admin two-step login:", error.message);

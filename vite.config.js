@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
@@ -11,10 +11,53 @@ const BUILD_LABEL = new Date().toLocaleString("en-GB", {
   minute: "2-digit",
 });
 
-export default defineConfig({
+
+// Security policy for the app pages: only our own code, our database, our API
+// and the few services the app really uses (map search, map tiles, fonts,
+// Cloudflare's robot check) may load. Blocks injected scripts.
+function securityPolicy(mode) {
+  const env = { ...loadEnv(mode, process.cwd(), "VITE_"), ...process.env };
+  const origin = (value) => {
+    try {
+      return new URL(value).origin;
+    } catch {
+      return "";
+    }
+  };
+  const supabase = origin(env.VITE_SUPABASE_URL);
+  const api = origin(env.VITE_PAYMENT_API_URL);
+  const cloudflare = "https://challenges.cloudflare.com";
+  const connect = ["'self'", supabase, supabase.replace(/^https:/, "wss:"), api, "https://photon.komoot.io", cloudflare]
+    .filter(Boolean)
+    .join(" ");
+  const policy = [
+    "default-src 'self'",
+    `script-src 'self' ${cloudflare}`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob: https:",
+    `connect-src ${connect}`,
+    `frame-src 'self' ${cloudflare}`,
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join("; ");
+  return {
+    name: "hokada-security-policy",
+    apply: "build",
+    transformIndexHtml: () => [
+      { tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: policy }, injectTo: "head-prepend" },
+    ],
+  };
+}
+
+export default defineConfig(({ mode }) => ({
   base: "/hokada/",
   define: { __APP_BUILD__: JSON.stringify(BUILD_LABEL) },
   plugins: [
+    securityPolicy(mode),
     react(),
     VitePWA({
       manifest: false,
@@ -38,4 +81,4 @@ export default defineConfig({
       ]
     })
   ]
-});
+}));

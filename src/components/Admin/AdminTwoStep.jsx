@@ -6,7 +6,7 @@ import { supabase } from "../../lib/supabase";
  * Two-step login for the admin: the first time, scan a QR code with an
  * authenticator app; after that, enter the 6-digit code at each sign-in.
  */
-export default function AdminTwoStep({ email, onDone, onSignOut, leaveLabel = "Sign out" }) {
+export default function AdminTwoStep({ email, onDone, onSignOut }) {
   const [factorId, setFactorId] = useState(null);
   const [setup, setSetup] = useState(null); // { qr, secret } while setting up
   const [code, setCode] = useState("");
@@ -120,7 +120,7 @@ export default function AdminTwoStep({ email, onDone, onSignOut, leaveLabel = "S
         {saving ? "Checking…" : setup ? "Turn on two-step login" : "Continue"}
       </button>
       <button type="button" className="admin-gate-link admin-two-step-out" onClick={onSignOut}>
-        {leaveLabel}
+        Sign out
       </button>
     </form>
   );

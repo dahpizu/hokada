@@ -308,7 +308,7 @@ export default function CustomerAuth({ onAuthenticated }) {
         <section className="auth-card">
           <div className="auth-card-header">
             <span className="eyebrow">
-              {mode === "login" ? "WELCOME BACK" : "JOIN HOKADA"}
+              {mode === "login" ? "CUSTOMER SIGN IN" : "JOIN HOKADA"}
             </span>
 
             <h1>

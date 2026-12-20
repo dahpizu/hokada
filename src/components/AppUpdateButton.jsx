@@ -113,7 +113,7 @@ export default function AppUpdateButton({ onRefresh, className = "" }) {
       <Icon size={15} className={state === "checking" ? "spin" : ""} />
       <span className="app-update-full">{label}</span>
       <span className="app-update-mid">{state === "idle" ? "Check updates" : state === "done" ? "Up to date ✓" : label}</span>
-      <span className="app-update-short">{state === "idle" ? "Update?" : state === "done" ? "Up to date ✓" : label}</span>
+      <span className="app-update-short">{state === "idle" ? "Refresh" : state === "done" ? "Up to date ✓" : label}</span>
     </button>
   );
 }

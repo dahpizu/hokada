@@ -1864,7 +1864,7 @@ function BookingPage({ booking, updateBooking, pricing, quoteLoading, quoteError
               ? "Calculating..."
               : pricing
                 ? formatNaira(pricing.total)
-                : "Select both locations"}
+                : "—"}
           </strong>
         </div>
 
@@ -1877,7 +1877,7 @@ function BookingPage({ booking, updateBooking, pricing, quoteLoading, quoteError
 
         {!pricing && !quoteLoading && !quoteError && (
           <p className="live-price-hint">
-            Select both locations to see your delivery fee.
+            Add the pickup and drop-off to see your price.
           </p>
         )}
 

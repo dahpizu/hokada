@@ -19,7 +19,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  ShieldCheck,
   ShoppingBasket,
   Tag,
   Users,
@@ -166,8 +165,6 @@ export default function AdminApp() {
   const [session, setSession] = useState(undefined);
   const [isAdmin, setIsAdmin] = useState(null);
   const [twoStepDone, setTwoStepDone] = useState(false);
-  const [twoStepOn, setTwoStepOn] = useState(false);
-  const [settingUpTwoStep, setSettingUpTwoStep] = useState(false);
   const [adminCheck, setAdminCheck] = useState(0);
   const [tab, setTab] = useState(() => {
     const saved = window.location.hash.replace("#/", "");
@@ -190,7 +187,6 @@ export default function AdminApp() {
     customerApiRequest("/api/admin/me")
       .then((result) => {
         setTwoStepDone(Boolean(result.twoStepDone));
-        setTwoStepOn(Boolean(result.twoStepOn));
         setIsAdmin(true);
       })
       .catch(() => setIsAdmin(false));
@@ -293,37 +289,6 @@ export default function AdminApp() {
           </button>
         </span>
       </header>
-
-      {!twoStepOn && (
-        <div className="admin-two-step-banner">
-          <ShieldCheck size={22} />
-          <span>
-            <strong>Protect HOKADA Admin</strong>
-            Turn on two-step login: a 6-digit code from your phone.
-          </span>
-          <button type="button" onClick={() => setSettingUpTwoStep(true)}>
-            Turn on
-          </button>
-        </div>
-      )}
-
-      {/* Optional: two-step login is only asked for once it's set up here. */}
-      {settingUpTwoStep && (
-        <div className="admin-two-step-overlay" role="dialog" aria-modal="true">
-          <div className="admin-gate-card">
-            <AdminTwoStep
-              email={session.user.email}
-              leaveLabel="Not now"
-              onDone={async () => {
-                await supabase.auth.refreshSession();
-                setSettingUpTwoStep(false);
-                setAdminCheck((count) => count + 1);
-              }}
-              onSignOut={() => setSettingUpTwoStep(false)}
-            />
-          </div>
-        </div>
-      )}
 
       <main className="admin-main">
         {tab === "overview" && <Overview onOpen={setTab} />}

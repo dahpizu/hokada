@@ -14238,3 +14238,21 @@ html.rider-offline body {
   font-size: 11.5px;
   font-weight: 500;
 }
+
+/* One reminder card at a time: "Turn on notifications" waits until the
+   "Add to your phone" card is installed or closed. */
+.install-card ~ .notify-card:not(.install-card) {
+  display: none;
+}
+
+/* Home: the page already spaces its cards; no extra margin on reminders. */
+.home-choice-page > .notify-card {
+  margin: 0;
+}
+
+/* Dark cards share one HOKADA navy (the wallet card's colour) instead of a
+   mix of black and navy. */
+.live-price-card,
+.profile-hero {
+  background: #14213d;
+}
