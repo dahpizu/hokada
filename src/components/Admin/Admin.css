@@ -1133,3 +1133,105 @@
   margin: 2px 0 0;
   padding-left: 18px;
 }
+
+/* Activity */
+.admin-activity-note {
+  margin: -4px 0 12px;
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.admin-activity {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-activity li {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(10, 15, 26, 0.06);
+}
+
+.admin-activity-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: #f3f4f6;
+  font-size: 16px;
+}
+
+.admin-activity strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.admin-activity p {
+  margin: 3px 0 2px;
+  color: #374151;
+  font-size: 13.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.admin-activity time {
+  color: #9ca3af;
+  font-size: 12px;
+}
+
+.admin-activity-role {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #075985;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.admin-activity-role.rider {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.admin-activity-role.admin {
+  background: #ede9fe;
+  color: #5b21b6;
+  text-transform: none;
+}
+
+.admin-activity-more {
+  width: 100%;
+  margin-top: 12px;
+}
+
+/* Seven tabs: keep labels from running into each other on small phones. */
+.admin-tabs {
+  gap: 0;
+}
+
+.admin-tabs button {
+  min-width: 0;
+  padding-right: 1px;
+  padding-left: 1px;
+  font-size: 11px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+@media (max-width: 400px) {
+  .admin-tabs button {
+    font-size: 10px;
+  }
+}

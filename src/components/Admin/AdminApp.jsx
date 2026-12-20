@@ -2,6 +2,7 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState } from
 import { Turnstile } from "@marsidev/react-turnstile";
 import AdminTwoStep from "./AdminTwoStep";
 import {
+  Activity as ActivityIcon,
   AlertTriangle,
   Megaphone,
   Bike,
@@ -38,6 +39,7 @@ const TABS = [
   { id: "customers", label: "Customers", icon: Users },
   { id: "money", label: "Money", icon: Wallet },
   { id: "prices", label: "Prices", icon: Tag },
+  { id: "activity", label: "Activity", icon: ActivityIcon },
 ];
 
 const ORDER_FILTERS = [
@@ -307,6 +309,7 @@ export default function AdminApp() {
         {tab === "overview" && <Overview onOpen={setTab} />}
         {tab === "orders" && <Orders />}
         {tab === "riders" && <Riders />}
+        {tab === "activity" && <Activity />}
         {tab === "customers" && <Customers />}
         {tab === "money" && (
           <>
@@ -359,6 +362,94 @@ function useAdminData(path) {
   }, [reload]);
 
   return { data, setData, error, loading, reload };
+}
+
+const ACTIVITY_FILTERS = [
+  { id: "", label: "Everyone" },
+  { id: "rider", label: "Riders" },
+  { id: "customer", label: "Customers" },
+];
+
+const ACTIVITY_ICONS = {
+  signed_up: "👋",
+  profile_changed: "✏️",
+  bank_changed: "🏦",
+  id_form_sent: "🪪",
+  id_form_reviewed: "✅",
+  approval_changed: "🛡️",
+  name_changed: "✏️",
+  withdrawal_requested: "💸",
+  withdrawal_settled: "💸",
+  rider_paid: "💰",
+  account_deleted: "🗑️",
+};
+
+// Everything customers, riders and admins change on accounts, newest first.
+function Activity() {
+  const [role, setRole] = useState("");
+  const { data, setData, error, loading, reload } = useAdminData(`/api/admin/activity${role ? `?role=${role}` : ""}`);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState("");
+  const items = data?.activity || [];
+
+  async function loadMore() {
+    const last = items[items.length - 1];
+    if (!last) return;
+    setLoadingMore(true);
+    setMoreError("");
+    try {
+      const result = await customerApiRequest(`/api/admin/activity?before=${last.id}${role ? `&role=${role}` : ""}`);
+      setData({ activity: [...items, ...result.activity], done: result.activity.length < 100 });
+    } catch (loadError) {
+      setMoreError(loadError.message);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  return (
+    <section>
+      <SectionHeader title="Activity" loading={loading} onReload={reload} />
+      <p className="admin-activity-note">Every change customers and riders make to their accounts, and what HOKADA admins do.</p>
+      <div className="admin-chips" role="tablist">
+        {ACTIVITY_FILTERS.map((filter) => (
+          <button
+            key={filter.id || "all"}
+            type="button"
+            className={role === filter.id ? "active" : ""}
+            onClick={() => setRole(filter.id)}
+          >
+            {filter.label}
+          </button>
+        ))}
+      </div>
+      <Notice error={error || moreError} />
+      {!loading && items.length === 0 && <p className="admin-empty">Nothing yet.</p>}
+      <ul className="admin-activity">
+        {items.map((item) => (
+          <li key={item.id}>
+            <span className="admin-activity-icon" aria-hidden="true">
+              {ACTIVITY_ICONS[item.kind] || "•"}
+            </span>
+            <div>
+              <strong>
+                {item.user_name || "Unknown"}{" "}
+                <span className={`admin-activity-role ${item.user_role}`}>{item.user_role}</span>
+                {item.by_admin && <span className="admin-activity-role admin">by HOKADA</span>}
+              </strong>
+              <p>{item.summary}</p>
+              <time>{whenLabel(item.created_at)}</time>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {items.length >= 100 && !data?.done && (
+        <button type="button" className="secondary-button admin-activity-more" disabled={loadingMore} onClick={loadMore}>
+          {loadingMore ? "Loading…" : "Show older"}
+        </button>
+      )}
+    </section>
+  );
 }
 
 function SectionHeader({ title, loading, onReload, children }) {

@@ -861,6 +861,49 @@ app.post("/api/auth/email-status", emailStatusLimiter, async (req, res) => {
   }
 });
 
+/*
+ * Activity log for the Admin "Activity" page: what customers, riders and
+ * admins change on accounts. Never NIN, photos or full account numbers.
+ * Never blocks or fails the action it records.
+ */
+function lastFour(accountNumber) {
+  return `••••${String(accountNumber || "").slice(-4)}`;
+}
+
+async function personName(userId, role) {
+  if (!userId) return null;
+  const table = role === "rider" ? "rider_profiles" : "customer_profiles";
+  const { data } = await supabase.from(table).select("full_name").eq("id", userId).maybeSingle();
+  return data?.full_name || null;
+}
+
+function logActivity({ userId, role, name, byAdmin = false, kind, summary }) {
+  if (!supabase) return;
+  (async () => {
+    const userName = name ?? (await personName(userId, role));
+    const { error } = await supabase.from("activity_log").insert({
+      user_id: userId || null,
+      user_role: role,
+      user_name: userName ? String(userName).slice(0, 150) : null,
+      by_admin: byAdmin,
+      kind,
+      summary: String(summary).slice(0, 400),
+    });
+    if (error) throw error;
+  })().catch((error) => console.error("Could not log activity:", error.message));
+}
+
+// Keep a year of activity.
+async function purgeOldActivity() {
+  if (!supabase) return;
+  const { error } = await supabase
+    .from("activity_log")
+    .delete()
+    .lt("created_at", new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString());
+  if (error) console.error("Could not purge old activity:", error.message);
+}
+setInterval(purgeOldActivity, 24 * 60 * 60 * 1000).unref();
+
 app.post("/api/rider/profile", requireCustomer, async (req, res) => {
   if (!supabase) {
     return res.status(500).json({ error: "Rider service configuration is incomplete." });
@@ -910,6 +953,13 @@ app.post("/api/rider/profile", requireCustomer, async (req, res) => {
     }
     if (insertError) throw insertError;
     const vehicle = VEHICLE_TYPES[profile.vehicle_type];
+    logActivity({
+      userId: profile.id,
+      role: "rider",
+      name: profile.full_name,
+      kind: "signed_up",
+      summary: `Signed up as a rider (${vehicle?.label || profile.vehicle_type})`,
+    });
     push.toAdmins({
       title: "New rider signed up 🏍️",
       body: `${profile.full_name} (${vehicle?.label || profile.vehicle_type}) is waiting for approval.`,
@@ -1654,6 +1704,18 @@ app.post("/api/rider/profile/details", requireRider, async (req, res) => {
       .select(RIDER_PROFILE_COLUMNS)
       .single();
     if (error) throw error;
+    const before = req.riderProfile || {};
+    const changes = [
+      ["name", before.full_name, data.full_name],
+      ["phone", before.phone, data.phone],
+      ["bike model", before.bike_model, data.bike_model],
+      ["plate number", before.plate_number, data.plate_number],
+    ]
+      .filter(([, from, to]) => (from || "") !== (to || ""))
+      .map(([field, from, to]) => `${field} from "${from || "none"}" to "${to || "none"}"`);
+    if (changes.length) {
+      logActivity({ userId: data.id, role: "rider", name: data.full_name, kind: "profile_changed", summary: `Changed ${changes.join(", ")}` });
+    }
     res.json({ profile: data });
   } catch (error) {
     console.error("Could not save rider details:", error.message);
@@ -3179,6 +3241,13 @@ app.post("/api/wallet/withdrawals", chatLimiter, bankLookupLimiter, requireCusto
       }
       throw error;
     }
+    logActivity({
+      userId: req.customer.id,
+      role: "customer",
+      name: profile.full_name,
+      kind: "withdrawal_requested",
+      summary: `Asked to withdraw ${nairaText(amount)} of Hokada Change to ${bankName} ${lastFour(accountNumber)} (${accountName})`,
+    });
     // The name has now been checked against a bank account: lock it.
     if (!profile.name_locked_at) {
       const { error: lockError } = await supabase
@@ -4471,6 +4540,27 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
 // HOKADA support changes a rider's name (riders can't once it's been checked).
 // Changes both the profile name and the name on their ID form, which is what
 // their bank account is checked against.
+// Admin "Activity" page: newest first, 100 at a time.
+app.get("/api/admin/activity", ...admin, async (req, res) => {
+  try {
+    let query = supabase
+      .from("activity_log")
+      .select("id, created_at, user_id, user_role, user_name, by_admin, kind, summary")
+      .order("id", { ascending: false })
+      .limit(100);
+    const before = Number(req.query.before);
+    if (Number.isInteger(before) && before > 0) query = query.lt("id", before);
+    if (["customer", "rider"].includes(req.query.role)) query = query.eq("user_role", req.query.role);
+    if (isUuid(req.query.userId)) query = query.eq("user_id", req.query.userId);
+    const { data, error } = await query;
+    if (error) throw error;
+    res.json({ activity: data || [] });
+  } catch (error) {
+    console.error("Could not load activity:", error.message);
+    res.status(500).json({ error: "Could not load activity." });
+  }
+});
+
 app.post("/api/admin/riders/:riderId/name", ...admin, async (req, res) => {
   const fullName = cleanText(req.body?.fullName, 150).replace(/\s+/g, " ");
   if (!isUuid(req.params.riderId)) return res.status(400).json({ error: "Rider not found." });
@@ -4497,6 +4587,14 @@ app.post("/api/admin/riders/:riderId/name", ...admin, async (req, res) => {
       .update({ legal_name: fullName, updated_at: now })
       .eq("rider_id", rider.id);
     if (kycError) throw kycError;
+    logActivity({
+      userId: rider.id,
+      role: "rider",
+      name: fullName,
+      byAdmin: true,
+      kind: "name_changed",
+      summary: `HOKADA changed the rider's name to "${fullName}"${update.bank_checked_at === null ? " (bank account needs confirming again)" : ""}`,
+    });
     res.json({ rider: { id: rider.id, full_name: fullName, bank_checked_at: update.bank_checked_at ?? rider.bank_checked_at } });
   } catch (error) {
     console.error("Could not change rider name:", error.message);
@@ -4543,6 +4641,13 @@ app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
       });
       emails.sendOnce(data.id, "rider_approved");
     }
+    logActivity({
+      userId: data.id,
+      role: "rider",
+      byAdmin: true,
+      kind: "approval_changed",
+      summary: { approved: "HOKADA approved the rider", rejected: "HOKADA rejected or suspended the rider", pending: "HOKADA moved the rider back to waiting" }[status],
+    });
     res.json({ rider: data });
   } catch (error) {
     console.error("Admin rider approval failed:", error.message);
@@ -4866,10 +4971,19 @@ app.post("/api/account/delete", chatLimiter, requireCustomer, async (req, res) =
     if (asCustomer.error) throw asCustomer.error;
     if (asRider.error) throw asRider.error;
 
+    const [riderName, customerName] = await Promise.all([personName(userId, "rider"), personName(userId, "customer")]);
+
     // Removes the login and everything linked to it (profiles, Hokada Change,
     // ratings, notifications); orders lose their link to the person.
     const { error: deleteError } = await supabase.auth.admin.deleteUser(userId);
     if (deleteError) throw deleteError;
+    logActivity({
+      userId,
+      role: riderName ? "rider" : "customer",
+      name: riderName || customerName || req.customer.email || null,
+      kind: "account_deleted",
+      summary: "Deleted their account",
+    });
     res.json({ deleted: true });
   } catch (error) {
     console.error("Account deletion failed:", error.message);
@@ -4931,6 +5045,12 @@ app.post("/api/rider/bank-details", bankLookupLimiter, requireRider, async (req,
       })
       .eq("id", req.rider.id);
     if (error) throw error;
+    logActivity({
+      userId: req.rider.id,
+      role: "rider",
+      kind: "bank_changed",
+      summary: `${req.riderProfile?.account_number ? "Changed" : "Added"} payout bank account: ${bankName} ${lastFour(accountNumber)} (${accountName}), confirmed by the bank`,
+    });
     res.json({ bank: { bankName, accountNumber, accountName, checked: true } });
   } catch (error) {
     console.error("Could not save bank details:", error.message);
@@ -5076,6 +5196,13 @@ app.post("/api/admin/withdrawals/:id/:action", ...admin, async (req, res) => {
       url: "/hokada/#/wallet",
       tag: `withdrawal-${row.id}`,
     });
+    logActivity({
+      userId: row.customer_id,
+      role: "customer",
+      byAdmin: true,
+      kind: "withdrawal_settled",
+      summary: action === "paid" ? `HOKADA paid the ${amount} withdrawal to ${row.bank_name}` : `HOKADA refused the ${amount} withdrawal${row.admin_note ? `: ${row.admin_note}` : ""}`,
+    });
     res.json({ status: row.status });
   } catch (error) {
     console.error("Could not settle withdrawal:", error.message);
@@ -5190,6 +5317,16 @@ app.post("/api/admin/riders/:riderId/payments", ...admin, async (req, res) => {
         tag: `payout-${data.id}`,
       });
     }
+    logActivity({
+      userId: req.params.riderId,
+      role: "rider",
+      byAdmin: true,
+      kind: "rider_paid",
+      summary:
+        kind === "payout"
+          ? `HOKADA recorded a ${nairaText(amount)} payout to the rider${note ? ` (${note})` : ""}`
+          : `HOKADA recorded ${nairaText(amount)} of shopping money returned by the rider${note ? ` (${note})` : ""}`,
+    });
     res.status(201).json({ payment: data });
   } catch (error) {
     console.error("Could not record rider payment:", error.message);
@@ -5758,6 +5895,17 @@ app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
         addedId: existing?.status === "verified",
       })
     );
+    logActivity({
+      userId: req.rider.id,
+      role: "rider",
+      kind: "id_form_sent",
+      summary:
+        existing?.status === "verified"
+          ? `Added NIN and ID (name on form: ${details.legalName})`
+          : existing?.status === "rejected"
+            ? `Fixed and re-sent their details after a send-back (name on form: ${details.legalName})`
+            : `Sent their details for approval (name on form: ${details.legalName})`,
+    });
     res.json({ status: "submitted" });
   } catch (error) {
     console.error("Could not save rider verification:", error.message);
@@ -6014,6 +6162,13 @@ app.post("/api/admin/riders/:riderId/kyc", ...admin, async (req, res) => {
     push.toRiders([req.params.riderId], decision === "verified"
       ? { ...verifiedMessage, url: RIDER_APP_URL, tag: "approval" }
       : { title: "Please update your verification", body: note, url: RIDER_APP_URL, tag: "approval" });
+    logActivity({
+      userId: req.params.riderId,
+      role: "rider",
+      byAdmin: true,
+      kind: "id_form_reviewed",
+      summary: decision === "verified" ? `HOKADA approved the rider's details${full ? " (full check: NIN and ID)" : ""}` : `HOKADA sent the details back: ${note || "no reason given"}`,
+    });
     res.json({ status: decision });
   } catch (error) {
     console.error("Could not review rider verification:", error.message);
