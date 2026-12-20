@@ -230,11 +230,9 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         <CheckCircle2 size={30} />
         <strong>Basic check done ✓</strong>
         <span>
-          {status.trialUsedUp
-            ? `You've done your ${status.trialDeliveries || 3} trial deliveries. Add your NIN and ID to keep getting jobs.`
-            : fullRequired
-              ? "HOKADA now needs your NIN and ID from every rider. Add them to keep getting jobs."
-              : `You can take ${status.trialDeliveries || 3} trial deliveries. Then add your NIN and ID to keep working and to get shopping jobs.`}
+          {fullRequired
+            ? "HOKADA now needs your NIN and ID. Add them to keep getting jobs."
+            : "You can take delivery jobs. Add your NIN and ID to get shopping jobs too."}
         </span>
         <button type="button" className="rider-primary-button" onClick={() => { setAddIdNow(true); setEditing(true); }}>
           Add my NIN and ID

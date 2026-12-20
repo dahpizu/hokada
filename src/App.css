@@ -3687,6 +3687,12 @@ textarea::placeholder {
   margin-bottom: 4px;
 }
 
+/* Icons inside buttons take the button's text colour (white on the blue button). */
+.rider-empty-card button svg {
+  color: currentColor;
+  margin-bottom: 0;
+}
+
 .rider-empty-card strong {
   color: #211e1a;
   font-size: 15px;

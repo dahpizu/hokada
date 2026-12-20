@@ -81,7 +81,7 @@ export const TEMPLATES = {
       paragraphs: [
         hello(name),
         "Your rider profile is with HOKADA now. We’ll review it, usually within 24 hours.",
-        "You’ll get a notification and an email as soon as you’re approved. Your first 3 deliveries are a trial; after that, you’ll add your NIN and ID in the app.",
+        "You’ll get a notification and an email as soon as you’re approved.",
       ],
       button: { label: "Open the rider app", url: `${APP_URL}rider/` },
       footer: "You’re getting this email because you registered as a HOKADA rider. HOKADA · Lagos, Nigeria",

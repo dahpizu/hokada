@@ -62,15 +62,9 @@ const ACTIVE_STATUSES = [
 
 // What the "add your NIN and ID" banner says for an approved rider without the full check.
 function riderIdBanner(profile) {
-  const trial = profile.trial_deliveries || 3;
-  const used = Math.min(profile.jobs_taken || 0, trial);
-  if (profile.full_check_required) {
-    return used >= trial
-      ? `You've done your ${trial} trial deliveries. Add your NIN and ID to keep getting jobs →`
-      : "HOKADA now needs your NIN and ID. Add them to keep getting jobs →";
-  }
-  const left = trial - used;
-  return `${left} trial ${left === 1 ? "delivery" : "deliveries"} left. Then add your NIN and ID to keep working →`;
+  return profile.full_check_required
+    ? "HOKADA now needs your NIN and ID. Add them to keep getting jobs →"
+    : "Add your NIN and ID to get shopping jobs too →";
 }
 
 export default function RiderApp() {

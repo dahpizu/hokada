@@ -1649,7 +1649,6 @@ app.get("/api/rider/profile", requireRider, async (req, res) => {
         ...profile,
         verification_required: riderVerificationRequired,
         full_check_required: fullCheckRequiredFor(profile),
-        trial_deliveries: TRIAL_DELIVERIES,
       },
     });
   } catch (error) {
@@ -2037,7 +2036,7 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
         error: settings.riderFullCheckRequired
           ? "Add your NIN and ID in Verify to keep getting jobs."
           : trialUsedUp(req.riderProfile)
-            ? `You've done your ${TRIAL_DELIVERIES} trial deliveries. Add your NIN and ID in Verify to keep getting jobs.`
+            ? "HOKADA now needs your NIN and ID. Add them in Verify to keep getting jobs."
             : "Shopping jobs are for riders who've added their NIN and ID. Add them in Verify.",
       });
     }
@@ -5428,8 +5427,6 @@ app.get("/api/rider/kyc", requireRider, async (req, res) => {
       full: isFullKyc(kyc),
       missingFull: missingFullCheck(kyc),
       fullCheckRequired: fullCheckRequiredFor(profile),
-      trialUsedUp: settings.riderVerificationRequired && !settings.riderFullCheckRequired && fullCheckRequiredFor(profile),
-      trialDeliveries: TRIAL_DELIVERIES,
       reviewNote: kyc?.review_note || null,
       submittedAt: kyc?.submitted_at || null,
       details: kyc
