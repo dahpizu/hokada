@@ -64,7 +64,7 @@ export default function VerificationLevel({ profile, onOpenEarnings, onOpenVerif
             <strong>{profile.rider_level.label}</strong>
           </div>
           <p>
-            You can take shopping jobs up to <b>₦{Number(profile.rider_level.limit).toLocaleString("en-NG")}</b>.
+            You get first pick of shopping jobs up to <b>₦{Number(profile.rider_level.limit).toLocaleString("en-NG")}</b>. Bigger ones go to higher levels first.
             {profile.rider_level.next ? ` ${profile.rider_level.next}` : ""}
           </p>
         </div>

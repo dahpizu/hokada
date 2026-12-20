@@ -1226,7 +1226,23 @@ function aboveRiderLevel(riderProfile, delivery) {
 
 function riderLevelMessage(riderProfile, delivery) {
   const level = riderProfile.rider_level;
-  return `This shopping is ₦${goodsAtRisk(delivery).toLocaleString("en-NG")}. As a ${level.label} rider you can take shopping up to ₦${level.limit.toLocaleString("en-NG")}. ${level.next}`.trim();
+  return `Higher-level riders get the first chance at this ₦${goodsAtRisk(delivery).toLocaleString("en-NG")} shopping. If none of them takes it, it opens to you in a few minutes. ${level.next}`.trim();
+}
+
+// Big shopping: riders whose level fits get a head start. If none of them
+// takes it in time (or none is online), every rider can. In memory only.
+const LEVEL_HEAD_START_MS = 3 * 60 * 1000;
+const levelHeadStarts = new Map();
+
+function heldForHigherLevel(riderProfile, delivery) {
+  if (!aboveRiderLevel(riderProfile, delivery)) return false;
+  const until = levelHeadStarts.get(delivery.id);
+  if (!until) return false;
+  if (Date.now() >= until) {
+    levelHeadStarts.delete(delivery.id);
+    return false;
+  }
+  return true;
 }
 
 function trialUsedUp(riderProfile) {
@@ -1311,7 +1327,7 @@ function riderCanTake(riderProfile, delivery) {
   // once the full check is required for everyone, every job does.
   if (needsVerifiedIdentity(riderProfile, delivery)) return false;
   if (needsCheckedBank(riderProfile, delivery)) return false;
-  if (aboveRiderLevel(riderProfile, delivery)) return false;
+  if (heldForHigherLevel(riderProfile, delivery)) return false;
   if (needsPetRider(riderProfile, delivery)) return false;
   return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
 }
@@ -1606,23 +1622,25 @@ async function announceNewOrder(deliveryId) {
       .eq("is_online", true);
     if (ridersError) throw ridersError;
 
-    const leveled = await withJobsTaken(riders);
-    const riderIds = leveled.filter((rider) => riderCanTake(rider, delivery)).map((rider) => rider.id);
-    // Big shopping and nobody online is senior enough: tell HOKADA to pick a rider.
-    if (riderIds.length === 0 && leveled.some((rider) => aboveRiderLevel(rider, delivery))) {
-      push.toAdmins({
-        title: "Big shopping order needs a trusted rider",
-        body: `${nairaText(goodsAtRisk(delivery))} of shopping. No online rider's level allows it yet. Raise a rider's level in Admin → Riders.`,
-        url: ADMIN_ORDERS_URL,
-        tag: `level-${delivery.id}`,
-      });
-    }
+    const able = (await withJobsTaken(riders)).filter((rider) => riderCanTake(rider, delivery));
+    // Big shopping: riders whose level fits hear first; the rest after a head start.
+    const fitting = able.filter((rider) => !aboveRiderLevel(rider, delivery)).map((rider) => rider.id);
+    const later = able.filter((rider) => aboveRiderLevel(rider, delivery)).map((rider) => rider.id);
+    const levelGated = fitting.length > 0 && later.length > 0;
+    const riderIds = levelGated ? fitting : able.map((rider) => rider.id);
     const alert = {
       title: errand ? "New shopping job 🛒" : isPet(delivery.package_type) ? "New pet delivery 🐾" : "New delivery job 📦",
       body: `${route} · you earn about ${nairaText(Number(delivery.delivery_fee) * 0.8)}`,
       url: RIDER_APP_URL,
       tag: `job-${delivery.id}`,
     };
+    if (levelGated) {
+      levelHeadStarts.set(delivery.id, Date.now() + LEVEL_HEAD_START_MS);
+      setTimeout(() => {
+        levelHeadStarts.delete(delivery.id);
+        void alertRestIfStillOpen(delivery.id, later, alert, false);
+      }, LEVEL_HEAD_START_MS).unref();
+    }
     const nearby = ridersNearJob(riderIds, delivery);
     if (nearby.length === 0) {
       push.toRiders(riderIds, alert);
@@ -1639,8 +1657,8 @@ async function announceNewOrder(deliveryId) {
 }
 
 // Nobody nearby took it in time: now every rider who can take it hears.
-async function alertRestIfStillOpen(deliveryId, riderIds, alert) {
-  nearbyHeadStarts.delete(deliveryId);
+async function alertRestIfStillOpen(deliveryId, riderIds, alert, endsNearbyHeadStart = true) {
+  if (endsNearbyHeadStart) nearbyHeadStarts.delete(deliveryId);
   if (riderIds.length === 0) return;
   try {
     const { data, error } = await supabase
@@ -2119,7 +2137,7 @@ function riderCanBook(riderProfile, delivery) {
   if (!canBookAhead(delivery)) return false;
   if (needsVerifiedIdentity(riderProfile, delivery)) return false;
   if (needsCheckedBank(riderProfile, delivery)) return false;
-  if (aboveRiderLevel(riderProfile, delivery)) return false;
+  if (heldForHigherLevel(riderProfile, delivery)) return false;
   if (needsPetRider(riderProfile, delivery)) return false;
   return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
 }
@@ -2187,7 +2205,7 @@ app.post("/api/rider/deliveries/:deliveryId/book", requireRider, async (req, res
     }
     await refreshSettings();
     [req.riderProfile] = await withJobsTaken([req.riderProfile]);
-    if (aboveRiderLevel(req.riderProfile, job)) {
+    if (heldForHigherLevel(req.riderProfile, job)) {
       return res.status(403).json({ error: riderLevelMessage(req.riderProfile, job) });
     }
     if (!riderCanBook(req.riderProfile, job)) {
@@ -2328,7 +2346,7 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
     if (!isReleasedToRiders(offered)) {
       return res.status(409).json({ error: "This is a scheduled delivery. It opens 30 minutes before its time window." });
     }
-    if (aboveRiderLevel(req.riderProfile, offered)) {
+    if (heldForHigherLevel(req.riderProfile, offered)) {
       return res.status(403).json({ error: riderLevelMessage(req.riderProfile, offered) });
     }
     if (needsPetRider(req.riderProfile, offered)) {
