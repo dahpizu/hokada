@@ -13,6 +13,7 @@ import { ErrandJobDetails, ReceiptCapture } from "./ErrandRiderPanel";
 import { pickupLabel } from "../../../shared/errandStops.js";
 import RiderMoneyCard from "./RiderMoneyCard";
 import RiderInvite from "./RiderInvite";
+import { trackVisit } from "../../lib/visits";
 import RiderProfilePage from "./RiderProfilePage";
 import RiderVerification from "./RiderVerification";
 import AppUpdateButton from "../AppUpdateButton";
@@ -305,6 +306,13 @@ export default function RiderApp() {
       subscription.unsubscribe();
     };
   }, []);
+
+  // Count the visit for HOKADA's Visitors list (after we know who's signed in).
+  const visitUserId = session?.user?.id || "";
+  useEffect(() => {
+    if (authLoading) return;
+    trackVisit("rider", supabase);
+  }, [authLoading, visitUserId]);
 
   async function handleLogout() {
     if (!supabase) return;

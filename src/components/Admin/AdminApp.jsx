@@ -329,7 +329,12 @@ export default function AdminApp() {
         {tab === "overview" && <Overview onOpen={setTab} />}
         {tab === "orders" && <Orders />}
         {tab === "riders" && <Riders />}
-        {tab === "activity" && <Activity />}
+        {tab === "activity" && (
+          <>
+            <Visitors />
+            <Activity />
+          </>
+        )}
         {tab === "customers" && <Customers />}
         {tab === "money" && (
           <>
@@ -469,6 +474,122 @@ const ACTIVITY_ICONS = {
 };
 
 // Everything customers, riders and admins change on accounts, newest first.
+const VISITOR_PERIODS = [
+  { id: 1, label: "Today" },
+  { id: 7, label: "7 days" },
+  { id: 30, label: "30 days" },
+];
+
+const VISITOR_FILTERS = [
+  { id: "all", label: "Everyone" },
+  { id: "customer", label: "Customer app" },
+  { id: "rider", label: "Rider app" },
+  { id: "anonymous", label: "Not signed in" },
+];
+
+// Who opened the customer and rider apps: signed-in people by name, everyone
+// else as "Visitor (not signed in)" with their device and where they came from.
+function Visitors() {
+  const [days, setDays] = useState(1);
+  const [filter, setFilter] = useState("all");
+  const { data, error, loading, reload } = useAdminData(`/api/admin/visits?days=${days}`);
+  const people = (data?.people || []).filter((person) =>
+    filter === "all" ? true : filter === "anonymous" ? !person.signedIn : person.app === filter
+  );
+  const busiest = Math.max(1, ...(data?.daily || []).map((day) => day.customer + day.rider));
+
+  return (
+    <section>
+      <SectionHeader title="Visitors" loading={loading} onReload={reload} />
+      <p className="admin-activity-note">
+        Everyone who opened the customer or rider app. People who aren't signed in show as visitors, with their
+        device and where they came from.
+      </p>
+      <Notice error={error} />
+      {data && (
+        <div className="admin-stats">
+          <Stat icon={Users} tone="blue" label="Customer app today" value={data.today.customer} />
+          <Stat icon={Bike} tone="green" label="Rider app today" value={data.today.rider} />
+          <Stat label="Signed in" value={data.today.signedIn} />
+          <Stat label="Not signed in" value={data.today.notSignedIn} />
+        </div>
+      )}
+      <div className="admin-chips" role="tablist">
+        {VISITOR_PERIODS.map((period) => (
+          <button
+            key={period.id}
+            type="button"
+            role="tab"
+            aria-selected={days === period.id}
+            className={days === period.id ? "active" : ""}
+            onClick={() => setDays(period.id)}
+          >
+            {period.label}
+          </button>
+        ))}
+      </div>
+      {data && days > 1 && (
+        <div className="admin-visit-days" aria-label="Visitors per day">
+          {data.daily.map((day) => (
+            <div key={day.day} title={`${day.day}: ${day.customer} customer app, ${day.rider} rider app`}>
+              <span className="admin-visit-bar">
+                <span className="customer" style={{ height: `${(day.customer / busiest) * 100}%` }} />
+                <span className="rider" style={{ height: `${(day.rider / busiest) * 100}%` }} />
+              </span>
+              <small>{day.customer + day.rider}</small>
+              {days === 7 && <small>{new Date(`${day.day}T12:00:00Z`).toLocaleDateString("en-NG", { weekday: "short" })}</small>}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="admin-chips" role="tablist">
+        {VISITOR_FILTERS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={filter === item.id}
+            className={filter === item.id ? "active" : ""}
+            onClick={() => setFilter(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {loading && !data && <HokadaLoader compact message="Loading visitors…" />}
+      {data && people.length === 0 && <p className="admin-empty">No visitors here yet.</p>}
+      <ul className="admin-visitors">
+        {people.map((person) => (
+          <li key={person.key}>
+            <div className="admin-visitor-top">
+              <strong>{person.name || "Visitor (not signed in)"}</strong>
+              <span className={`admin-pill ${person.app === "rider" ? "tone-green" : "tone-blue"}`}>
+                {person.app === "rider" ? "Rider app" : "Customer app"}
+              </span>
+            </div>
+            <span>
+              {person.visits} {person.visits === 1 ? "visit" : "visits"} · last {whenLabel(person.lastSeen)}
+              {person.riderStatus && person.riderStatus !== "approved" ? " · not approved yet" : ""}
+            </span>
+            <span className="admin-visitor-meta">
+              {person.device} · {person.browser}
+              {person.installed ? " · home-screen app" : ""} · came from {person.source || "a direct link"}
+              {person.phone && (
+                <>
+                  {" · "}
+                  <a href={`tel:${person.phone}`} className="admin-call">
+                    <Phone size={12} /> {person.phone}
+                  </a>
+                </>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Activity() {
   const [role, setRole] = useState("");
   const { data, setData, error, loading, reload } = useAdminData(`/api/admin/activity${role ? `?role=${role}` : ""}`);
@@ -641,6 +762,13 @@ function Overview({ onOpen }) {
               onClick={() => onOpen("riders")}
             />
             <Stat icon={Users} tone="blue" label="Customers" value={data.customers ?? "–"} onClick={() => onOpen("customers")} />
+            <Stat
+              icon={Eye}
+              label="Visitors today"
+              value={data.visitorsToday ?? "–"}
+              wide
+              onClick={() => onOpen("activity")}
+            />
           </div>
 
           <h2 className="admin-subhead">Money today</h2>

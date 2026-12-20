@@ -55,6 +55,7 @@ import {
   packageLabel,
 } from "../shared/pricing.js";
 import AppUpdateButton from "./components/AppUpdateButton";
+import { trackVisit } from "./lib/visits";
 import { addressProblem } from "../shared/addressCheck.js";
 
 import {
@@ -513,6 +514,13 @@ function App() {
       subscription.unsubscribe();
     };
   }, []);
+
+  // Count the visit for HOKADA's Visitors list (after we know who's signed in).
+  const visitUserId = customerUser?.id || "";
+  useEffect(() => {
+    if (authLoading) return;
+    trackVisit("customer", supabase);
+  }, [authLoading, visitUserId]);
 
   // New customers get a welcome email (the server sends it once).
   useEffect(() => {

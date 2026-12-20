@@ -37,6 +37,7 @@ import {
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
 import { registerPasskeyRoutes } from "./passkeys.js";
 import { createRewards, isTipReference, registerRewardRoutes } from "./rewards.js";
+import { registerVisitRoutes } from "./visits.js";
 import { adminNewRiderEmail, createEmailService, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
 import { accountNameMatches } from "../shared/nameMatch.js";
 import {
@@ -5084,6 +5085,12 @@ app.get("/api/admin/overview", ...admin, async (_req, res) => {
     if (pendingRefunds.error) throw pendingRefunds.error;
     const customerCount = await supabase.from("customer_profiles").select("id", { count: "exact", head: true });
     if (customerCount.error) throw customerCount.error;
+    const visitsToday = await supabase
+      .from("app_visits")
+      .select("visitor_id, user_id")
+      .gte("created_at", startOfLagosDay().toISOString())
+      .limit(5000);
+    if (visitsToday.error) throw visitsToday.error;
 
     const attention = new Set([
       ...(active.data || []).filter((d) => adminAttentionReason(d)).map((d) => d.id),
@@ -5107,6 +5114,7 @@ app.get("/api/admin/overview", ...admin, async (_req, res) => {
       ridersWaiting: (riders.data || []).filter((r) => r.approval_status === "pending").length,
       needsAttention: attention.size + (pendingRefunds.count || 0),
       customers: customerCount.count || 0,
+      visitorsToday: new Set(visitsToday.data.map((row) => row.user_id || row.visitor_id)).size,
     });
   } catch (error) {
     console.error("Admin overview failed:", error.message);
@@ -6844,6 +6852,19 @@ registerPasskeyRoutes(app, {
 });
 
 // Promo codes, refer-a-friend and tips (see rewards.js).
+registerVisitRoutes(app, {
+  supabase,
+  authClient,
+  admin,
+  limiter: rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 60,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { error: "Too many requests." },
+  }),
+});
+
 registerRewardRoutes(app, {
   supabase,
   rewards,

@@ -1,0 +1,71 @@
+// Tells HOKADA someone opened the app, for the admin "Visitors" list.
+// Sends: which app, a random id kept on this device, the screen, whether it's
+// installed on the home screen, and the site that linked here. Once per
+// 30 minutes per app, and again when someone signs in.
+
+const API_URL = (import.meta.env.VITE_PAYMENT_API_URL || "http://localhost:4242").replace(/\/+$/, "");
+const VISITOR_KEY = "hokada-visitor-id";
+const SAME_VISIT_MS = 30 * 60 * 1000;
+
+function visitorId() {
+  try {
+    let id = localStorage.getItem(VISITOR_KEY);
+    if (!id || !/^[A-Za-z0-9-]{8,64}$/.test(id)) {
+      id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+      localStorage.setItem(VISITOR_KEY, id);
+    }
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+function referrerHost() {
+  try {
+    return document.referrer ? new URL(document.referrer).hostname : "";
+  } catch {
+    return "";
+  }
+}
+
+export async function trackVisit(app, client) {
+  const id = visitorId();
+  if (!id) return;
+  let token = null;
+  let userId = "";
+  try {
+    const { data } = (await client?.auth.getSession()) || {};
+    token = data?.session?.access_token || null;
+    userId = data?.session?.user?.id || "";
+  } catch {
+    // Not signed in.
+  }
+  const marker = `hokada-visit-${app}`;
+  try {
+    const last = JSON.parse(sessionStorage.getItem(marker) || "null");
+    if (last && last.userId === userId && Date.now() - last.at < SAME_VISIT_MS) return;
+    sessionStorage.setItem(marker, JSON.stringify({ userId, at: Date.now() }));
+  } catch {
+    // Private mode: send anyway; the server skips repeats.
+  }
+  const base = import.meta.env.BASE_URL.replace(/\/+$/, "");
+  const page = window.location.pathname.startsWith(base) ? window.location.pathname.slice(base.length) : window.location.pathname;
+  const installed = Boolean(window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone);
+  try {
+    await fetch(`${API_URL}/api/visit`, {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({
+        app,
+        visitorId: id,
+        page,
+        installed,
+        referrerHost: referrerHost(),
+        from: new URLSearchParams(window.location.search).get("from") || undefined,
+      }),
+    });
+  } catch {
+    // Counting visits must never get in the way.
+  }
+}

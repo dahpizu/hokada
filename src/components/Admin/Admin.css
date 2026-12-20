@@ -1827,3 +1827,78 @@
   font-size: 13px;
   line-height: 1.45;
 }
+
+/* Visitors */
+.admin-visit-days {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 110px;
+  margin-bottom: 14px;
+  padding: 10px;
+  border-radius: 16px;
+  background: #fff;
+}
+.admin-visit-days > div {
+  display: grid;
+  flex: 1 1 0;
+  justify-items: center;
+  gap: 2px;
+  height: 100%;
+  min-width: 0;
+  grid-template-rows: 1fr auto auto;
+}
+.admin-visit-bar {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-start;
+  width: 100%;
+  max-width: 26px;
+  height: 100%;
+}
+.admin-visit-bar span {
+  display: block;
+  width: 100%;
+}
+.admin-visit-bar .customer {
+  background: #2563eb;
+  border-radius: 0 0 4px 4px;
+}
+.admin-visit-bar .rider {
+  background: #16a34a;
+  border-radius: 4px 4px 0 0;
+}
+.admin-visit-days small {
+  color: #57534e;
+  font-size: 10px;
+}
+.admin-visitors {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+.admin-visitors li {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #fff;
+  font-size: 13px;
+  color: #44403c;
+}
+.admin-visitor-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.admin-visitor-top strong {
+  color: #14213d;
+  font-size: 15px;
+}
+.admin-visitor-meta {
+  color: #78716c;
+  font-size: 12px;
+}
