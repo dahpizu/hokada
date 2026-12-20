@@ -14569,3 +14569,10 @@ html.rider-offline body {
   color: #14213d;
   font-size: 20px;
 }
+
+.rider-app .rider-status-strip.rider-status-waiting {
+  background: #fff7ed;
+  color: #9a3412;
+  cursor: default;
+  text-align: center;
+}

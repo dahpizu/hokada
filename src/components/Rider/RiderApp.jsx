@@ -725,17 +725,28 @@ export default function RiderApp() {
         </div>
       </header>
 
-      <button
-        type="button"
-        className="rider-status-strip"
-        onClick={() => updateOnlineStatus(!isOnline)}
-        aria-label={isOnline ? "You are online. Tap to go offline." : "You are offline. Tap to go online."}
-      >
-        <span className="rider-status-dot" aria-hidden="true" />
-        {isOnline
-          ? "You're online — new jobs will reach you"
-          : "You're offline — tap here to go online and get jobs"}
-      </button>
+      {riderProfile && riderProfile.approval_status !== "approved" ? (
+        // Not approved yet: say what's left instead of offering to go online.
+        <div className="rider-status-strip rider-status-waiting" role="status">
+          {riderProfile.approval_status === "rejected"
+            ? "Your rider account was not approved"
+            : ["submitted", "verified"].includes(riderProfile.kyc_status)
+              ? "⏳ HOKADA is checking your details. No jobs until you're approved."
+              : "⏳ Not approved yet. Send the form below to get jobs."}
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="rider-status-strip"
+          onClick={() => updateOnlineStatus(!isOnline)}
+          aria-label={isOnline ? "You are online. Tap to go offline." : "You are offline. Tap to go online."}
+        >
+          <span className="rider-status-dot" aria-hidden="true" />
+          {isOnline
+            ? "You're online — new jobs will reach you"
+            : "You're offline — tap here to go online and get jobs"}
+        </button>
+      )}
 
       <main className="rider-content rider-tabbed">
         {tab === "jobs" && riderProfile && showIdStep && (

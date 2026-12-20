@@ -391,10 +391,11 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         <div>
           {status?.status === "incomplete" ? (
             <>
-              <strong>Your account is ready. Last step: tell us about yourself</strong>
+              <strong>Not done yet: fill in this form to get approved</strong>
               <span>
-                Fill this in (about 3 minutes) and HOKADA will review and approve you, usually within 24 hours.
-                Only HOKADA sees these details; customers never do.
+                You can't get jobs until you send this form and HOKADA approves you. It takes about 3 minutes: fill
+                everything in, then tap <b>Send for verification</b> at the bottom. HOKADA usually approves within
+                24 hours. Only HOKADA sees these details; customers never do.
               </span>
             </>
           ) : (
