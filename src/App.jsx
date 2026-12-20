@@ -486,6 +486,13 @@ function App() {
     };
   }, []);
 
+  // New customers get a welcome email (the server sends it once).
+  useEffect(() => {
+    if (!customerUser?.id || !customerUser.email_confirmed_at) return;
+    if (customerUser.app_metadata?.emails?.customer_welcome) return;
+    paymentApiRequest("/api/welcome", { method: "POST" }).catch(() => {});
+  }, [customerUser?.id, customerUser?.email_confirmed_at, customerUser?.app_metadata?.emails?.customer_welcome]);
+
   useEffect(() => {
     if (!supabase || !customerUser?.id) {
       setNeedsPhone(false);

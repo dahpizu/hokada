@@ -35,6 +35,7 @@ import {
   slotWindow,
 } from "../shared/deliverySlots.js";
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
+import { createEmailService } from "./emails.js";
 import { inServiceArea, SERVICE_AREA_MESSAGE } from "../shared/serviceArea.js";
 import { distanceToTrip, MAX_TRIP_JOBS, tripBlockReason } from "../shared/trips.js";
 import {
@@ -115,6 +116,14 @@ const push = createPushService({
   publicKey: (process.env.VAPID_PUBLIC_KEY || "").trim(),
   privateKey: (process.env.VAPID_PRIVATE_KEY || "").trim(),
   subject: (process.env.VAPID_SUBJECT || "https://dahpizu.github.io/hokada/").trim(),
+});
+
+// Welcome and status emails through Brevo (off until the key and sender are set).
+const emails = createEmailService({
+  supabase,
+  apiKey: (process.env.BREVO_API_KEY || "").trim(),
+  senderEmail: (process.env.BREVO_SENDER_EMAIL || "").trim(),
+  senderName: (process.env.BREVO_SENDER_NAME || "HOKADA").trim(),
 });
 
 app.use(helmet());
@@ -4434,6 +4443,7 @@ app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
         url: RIDER_APP_URL,
         tag: "approval",
       });
+      emails.sendOnce(data.id, "rider_approved");
     }
     res.json({ rider: data });
   } catch (error) {
@@ -5562,11 +5572,27 @@ app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
       url: ADMIN_RIDERS_URL,
       tag: `kyc-${req.rider.id}`,
     });
+    if (!existing || existing.status === "incomplete") emails.sendOnce(req.rider.id, "rider_received");
     res.json({ status: "submitted" });
   } catch (error) {
     console.error("Could not save rider verification:", error.message);
     res.status(500).json({ error: "Could not send your verification." });
   }
+});
+
+// The customer app calls this after sign-in; new customers get a welcome email once.
+const WELCOME_EMAIL_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+app.post("/api/welcome", chatLimiter, requireCustomer, (req, res) => {
+  const user = req.customer;
+  const isNew = Date.now() - new Date(user.created_at).getTime() < WELCOME_EMAIL_MAX_AGE_MS;
+  const due =
+    emails.enabled &&
+    isNew &&
+    Boolean(user.email_confirmed_at) &&
+    user.user_metadata?.role !== "rider" &&
+    !user.app_metadata?.emails?.customer_welcome;
+  if (due) emails.sendOnce(user.id, "customer_welcome");
+  res.json({ ok: true });
 });
 
 /*
@@ -5800,6 +5826,7 @@ app.post("/api/admin/riders/:riderId/kyc", ...admin, async (req, res) => {
           title: "You're approved ✅",
           body: "Go online to start getting delivery jobs. Add your NIN and ID in the app to get shopping jobs too.",
         };
+    if (decision === "verified") emails.sendOnce(req.params.riderId, "rider_approved");
     push.toRiders([req.params.riderId], decision === "verified"
       ? { ...verifiedMessage, url: RIDER_APP_URL, tag: "approval" }
       : { title: "Please update your verification", body: note, url: RIDER_APP_URL, tag: "approval" });

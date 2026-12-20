@@ -1,0 +1,150 @@
+// Welcome and status emails, sent through Brevo's API.
+// Without BREVO_API_KEY and BREVO_SENDER_EMAIL every function quietly does
+// nothing, so the rest of the API keeps working before email is set up.
+// Each email goes to a person once: the sent time is kept in their auth
+// app_metadata.emails (only the server can change app_metadata).
+
+const BREVO_URL = "https://api.brevo.com/v3/smtp/email";
+const APP_URL = (process.env.PUBLIC_APP_URL || "https://dahpizu.github.io/hokada/").replace(/\/?$/, "/");
+const LOGO_URL = `${APP_URL}hokada-icon-192.png`;
+const RIDER_LOGO_URL = `${APP_URL}hokada-rider-icon-192.png`;
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+export function firstName(user) {
+  const meta = user?.user_metadata || {};
+  const full = String(meta.full_name || meta.name || "").trim();
+  if (full) return full.split(/\s+/)[0].slice(0, 40);
+  return "";
+}
+
+function layout({ logo, heading, paragraphs, button, footer }) {
+  const body = paragraphs.map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#3d3934">${p}</p>`).join("");
+  const cta = button
+    ? `<p style="margin:22px 0 8px"><a href="${button.url}" style="display:inline-block;padding:13px 22px;border-radius:12px;background:#1d3564;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none">${escapeHtml(button.label)}</a></p>`
+    : "";
+  return `<!doctype html><html><body style="margin:0;padding:0;background:#f7f3ec">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f3ec;padding:24px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:18px;padding:28px 24px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
+<tr><td>
+<img src="${logo}" width="56" height="56" alt="HOKADA" style="display:block;border-radius:14px;margin-bottom:18px">
+<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#171512">${heading}</h1>
+${body}${cta}
+<p style="margin:26px 0 0;font-size:12.5px;line-height:1.5;color:#807b75">${footer}</p>
+</td></tr></table></td></tr></table></body></html>`;
+}
+
+function hello(name) {
+  return name ? `Hi ${escapeHtml(name)},` : "Hi there,";
+}
+
+export const TEMPLATES = {
+  customer_welcome: (name) => ({
+    subject: "Welcome to HOKADA 🎉",
+    html: layout({
+      logo: LOGO_URL,
+      heading: "Welcome to HOKADA!",
+      paragraphs: [
+        hello(name),
+        "Thank you for joining HOKADA. We’re happy to have you.",
+        "With HOKADA you can send parcels across Lagos and get your groceries bought and delivered by our riders, and follow every order live.",
+        "<strong>To send your first parcel:</strong> open the app, enter the pickup and drop-off addresses, choose your delivery, and pay. A nearby rider will pick it up.",
+        "If you need help at any time, reply to this email or message us on WhatsApp from the app.",
+      ],
+      button: { label: "Open HOKADA", url: APP_URL },
+      footer: "You’re getting this email because you created a HOKADA account. HOKADA · Lagos, Nigeria",
+    }),
+  }),
+  rider_received: (name) => ({
+    subject: "Thanks for registering as a HOKADA rider",
+    html: layout({
+      logo: RIDER_LOGO_URL,
+      heading: "We’ve received your details",
+      paragraphs: [
+        hello(name),
+        "Thank you for registering as a HOKADA rider. Welcome to the team!",
+        "We’ve received your details, photos and guarantor. HOKADA will review them and may call your guarantor. This usually takes less than 24 hours.",
+        "<strong>What happens next:</strong> once you’re approved, you’ll get a notification. Go online in the rider app to start getting delivery jobs. Your first 3 deliveries are a trial; after that, add your NIN and ID in the app to keep working.",
+        "Questions? Just reply to this email.",
+      ],
+      button: { label: "Open the rider app", url: `${APP_URL}rider/` },
+      footer: "You’re getting this email because you registered as a HOKADA rider. HOKADA · Lagos, Nigeria",
+    }),
+  }),
+  rider_approved: (name) => ({
+    subject: "You’re approved! Start riding with HOKADA ✅",
+    html: layout({
+      logo: RIDER_LOGO_URL,
+      heading: "You’re approved 🎉",
+      paragraphs: [
+        hello(name),
+        "Good news: your HOKADA rider account has been approved.",
+        "Open the rider app and switch to <strong>Online</strong> to start getting delivery jobs near you. Turn on notifications so you never miss a job.",
+        "Ride safe, and welcome to HOKADA!",
+      ],
+      button: { label: "Go online now", url: `${APP_URL}rider/` },
+      footer: "You’re getting this email because your HOKADA rider account was approved. HOKADA · Lagos, Nigeria",
+    }),
+  }),
+};
+
+export function createEmailService({ supabase, apiKey, senderEmail, senderName = "HOKADA" }) {
+  const enabled = Boolean(supabase && apiKey && senderEmail);
+  if (!enabled) console.log("Emails are off (set BREVO_API_KEY and BREVO_SENDER_EMAIL to turn them on).");
+
+  async function send({ to, name, subject, html }) {
+    const response = await fetch(BREVO_URL, {
+      method: "POST",
+      headers: { "api-key": apiKey, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        sender: { email: senderEmail, name: senderName },
+        to: [{ email: to, ...(name ? { name } : {}) }],
+        subject,
+        htmlContent: html,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new Error(`Brevo ${response.status}: ${detail.slice(0, 200)}`);
+    }
+  }
+
+  async function markSent(user, kind, value) {
+    const emails = { ...(user.app_metadata?.emails || {}) };
+    if (value) emails[kind] = value;
+    else delete emails[kind];
+    const { error } = await supabase.auth.admin.updateUserById(user.id, {
+      app_metadata: { ...user.app_metadata, emails },
+    });
+    if (error) throw error;
+  }
+
+  // Sends `kind` to this user once. Never throws: email is a nice-to-have.
+  async function sendOnce(userId, kind) {
+    if (!enabled || !TEMPLATES[kind]) return false;
+    try {
+      const { data, error } = await supabase.auth.admin.getUserById(userId);
+      if (error || !data?.user?.email) return false;
+      const user = data.user;
+      if (user.app_metadata?.emails?.[kind]) return false;
+      // Mark first so two quick requests don't both send; undo if sending fails.
+      await markSent(user, kind, new Date().toISOString());
+      const name = firstName(user);
+      try {
+        await send({ to: user.email, name, ...TEMPLATES[kind](name) });
+      } catch (sendError) {
+        await markSent({ ...user, app_metadata: { ...user.app_metadata } }, kind, null).catch(() => {});
+        throw sendError;
+      }
+      return true;
+    } catch (error) {
+      console.error(`Could not send ${kind} email:`, error.message);
+      return false;
+    }
+  }
+
+  return { enabled, sendOnce };
+}
