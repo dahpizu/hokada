@@ -12920,3 +12920,143 @@ html.rider-offline body {
   border-radius: 10px;
   font-size: 15px;
 }
+
+/* Rider verification level: 3 bars (email → bank → NIN and ID). */
+.verify-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.verify-bars i {
+  display: block;
+  width: 9px;
+  border-radius: 3px;
+  background: #e5e7eb;
+}
+
+.verify-bars i:nth-child(1) { height: 12px; }
+.verify-bars i:nth-child(2) { height: 18px; }
+.verify-bars i:nth-child(3) { height: 24px; }
+
+.verify-bars.level-1 i.on { background: #f59e0b; }
+.verify-bars.level-2 i.on { background: #3b82f6; }
+.verify-bars.level-3 i.on { background: #16a34a; }
+
+.verify-bars.compact { gap: 2px; }
+.verify-bars.compact i { width: 5px; }
+.verify-bars.compact i:nth-child(1) { height: 7px; }
+.verify-bars.compact i:nth-child(2) { height: 10px; }
+.verify-bars.compact i:nth-child(3) { height: 13px; }
+
+.verify-level {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.verify-level-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.verify-level-head > div > span {
+  display: block;
+  color: #6b7280;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.verify-level-head strong {
+  font-size: 17px;
+  color: #141210;
+}
+
+.verify-level.level-3 .verify-level-head strong { color: #15803d; }
+
+.verify-level-steps {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.verify-level-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #6b7280;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.verify-level-steps li.done {
+  color: #141210;
+}
+
+.verify-level-steps li.done svg {
+  color: #16a34a;
+}
+
+.verify-level .rider-primary-button {
+  width: 100%;
+}
+
+.verify-level-note {
+  margin: 0;
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.name-locked-note {
+  color: #6b7280;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.rider-details-form input[readonly] {
+  background: #f3f4f6;
+  color: #4b5563;
+}
+
+.rider-shopping-hint {
+  display: block;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 11px 14px;
+  border: 1px solid #bfdbfe;
+  border-radius: 16px;
+  background: #eff6ff;
+  color: #1e40af;
+  font-size: 13.5px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+
+.verified-rider-badge {
+  display: inline-block;
+  width: fit-content;
+  margin: 2px 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #15803d;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.admin-verify-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+  color: #4b5563;
+  font-size: 12px;
+  font-weight: 700;
+}

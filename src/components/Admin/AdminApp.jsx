@@ -28,6 +28,8 @@ import { describeOrder, formatNaira, orderTime, orderTotal } from "../Orders/ord
 import { VEHICLE_TYPES } from "../../../shared/vehicles.js";
 import { describeSchedule } from "../../../shared/deliverySlots.js";
 import "./Admin.css";
+import { VerificationBars } from "../Rider/VerificationLevel";
+import { riderVerificationSteps } from "../../lib/riderVerification";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -1389,6 +1391,10 @@ function Riders() {
                         {vehicle?.emoji} {vehicle?.label || rider.vehicle_type}
                       </span>
                     </div>
+                    <span className="admin-verify-level" title="Email → Bank confirmed → NIN and ID approved">
+                      <VerificationBars steps={riderVerificationSteps(rider)} compact />
+                      {rider.bank_checked_at ? "Bank ✓" : "No bank"}
+                    </span>
                     <span className={`kyc-status ${rider.kyc_status}`}>
                       {rider.kyc_status === "verified" && !rider.identity_verified
                         ? "Basic check ✓"

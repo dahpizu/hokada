@@ -2698,6 +2698,7 @@ function AssignedRiderCard({ rider, chatAvailable }) {
         <div className="assigned-rider-name">
           <span>Your rider</span>
           <strong>{rider.name || "HOKADA rider"}</strong>
+          {rider.fullyVerified && <em className="verified-rider-badge">Verified rider ✓</em>}
           <small>
             ⭐ {rider.rating != null ? `${Number(rider.rating).toFixed(1)} (${rider.ratingCount})` : "New rider"} ·{" "}
             {rider.totalDeliveries || 0} deliveries{joined ? ` · since ${joined}` : ""}

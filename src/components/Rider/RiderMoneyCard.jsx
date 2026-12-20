@@ -9,7 +9,7 @@ function formatNaira(amount) {
 }
 
 // The rider's earnings, the customers' grocery money they handle (kept apart), and Monday's payout.
-export default function RiderMoneyCard({ refreshKey }) {
+export default function RiderMoneyCard({ refreshKey, onBankSaved }) {
   const [money, setMoney] = useState(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
@@ -50,6 +50,7 @@ export default function RiderMoneyCard({ refreshKey }) {
       });
       setMoney((previous) => ({ ...previous, bank: result.bank }));
       setEditing(false);
+      onBankSaved?.();
     } catch (saveError) {
       setError(saveError.message);
     } finally {
@@ -209,12 +210,17 @@ export default function RiderMoneyCard({ refreshKey }) {
             </button>
           </div>
         </form>
+      ) : money?.bank && !money.bank.checked ? (
+        <button type="button" className="rider-bank-missing" onClick={startEditing}>
+          <Landmark size={18} />
+          Confirm {money.bank.bankName} · {money.bank.accountNumber} with your bank to get paid and get shopping jobs
+        </button>
       ) : money?.bank ? (
         <button type="button" className="rider-bank-row" onClick={startEditing}>
           <Landmark size={18} />
           <span>
             <strong>{money.bank.bankName} · {money.bank.accountNumber}</strong>
-            {money.bank.accountName}
+            ✓ {money.bank.accountName}
           </span>
           <em>Change</em>
         </button>

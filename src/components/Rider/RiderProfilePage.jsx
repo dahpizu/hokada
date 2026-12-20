@@ -6,6 +6,7 @@ import { supportWhatsAppLink } from "../../../shared/support.js";
 import { WhatsAppIcon } from "../WhatsAppButton";
 import NotificationPrompt from "../NotificationPrompt";
 import DeleteAccount from "../DeleteAccount";
+import VerificationLevel from "./VerificationLevel";
 
 const APPROVAL_LABELS = {
   approved: { label: "Approved", tone: "approved" },
@@ -23,7 +24,16 @@ function emptyForm(profile) {
   };
 }
 
-export default function RiderProfilePage({ profile, vehicle, email, onSaved, onLogout, onAccountDeleted }) {
+export default function RiderProfilePage({
+  profile,
+  vehicle,
+  email,
+  onSaved,
+  onLogout,
+  onAccountDeleted,
+  onOpenEarnings,
+  onOpenVerify,
+}) {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(() => emptyForm(profile));
   const [saving, setSaving] = useState(false);
@@ -95,6 +105,10 @@ export default function RiderProfilePage({ profile, vehicle, email, onSaved, onL
         </div>
       </section>
 
+      {profile?.approval_status === "approved" && (
+        <VerificationLevel profile={profile} onOpenEarnings={onOpenEarnings} onOpenVerify={onOpenVerify} />
+      )}
+
       {detailsMissing && !editing && (
         <button type="button" className="rider-profile-alert" onClick={startEditing}>
           Add your phone number so customers and HOKADA can reach you →
@@ -117,7 +131,17 @@ export default function RiderProfilePage({ profile, vehicle, email, onSaved, onL
           <form className="rider-details-form" onSubmit={save}>
             <label>
               Full name
-              <input value={form.fullName} onChange={update("fullName")} maxLength={150} autoComplete="name" required />
+              <input
+                value={form.fullName}
+                onChange={update("fullName")}
+                maxLength={150}
+                autoComplete="name"
+                readOnly={Boolean(profile?.name_locked)}
+                required
+              />
+              {profile?.name_locked && (
+                <small className="name-locked-note">Your name is checked against your ID and bank. To change it, contact HOKADA support.</small>
+              )}
             </label>
             <label>
               Phone number

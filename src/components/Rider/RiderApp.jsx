@@ -740,6 +740,11 @@ export default function RiderApp() {
             Add your phone number in Profile so customers and HOKADA can reach you →
           </button>
         )}
+        {riderProfile?.approval_status === "approved" && riderProfile.phone && !riderProfile.bank_checked_at && (
+          <button type="button" className="rider-shopping-hint" onClick={() => setTab("earnings")}>
+            🛒 Add your bank account in Earnings to also get shopping jobs →
+          </button>
+        )}
 
         <InstallPrompt app="rider" />
         <NotificationPrompt app="rider" apiRequest={riderApiRequest} />
@@ -1496,7 +1501,10 @@ export default function RiderApp() {
           </div>
         </section>
 
-        <RiderMoneyCard refreshKey={`${deliveryHistory.length}-${activeDelivery?.id || ""}-${activeDelivery?.status || ""}`} />
+        <RiderMoneyCard
+          refreshKey={`${deliveryHistory.length}-${activeDelivery?.id || ""}-${activeDelivery?.status || ""}`}
+          onBankSaved={() => loadRiderProfile(session.user.id)}
+        />
 
           </>
         )}
@@ -1607,8 +1615,14 @@ export default function RiderApp() {
             vehicle={riderVehicle}
             email={session?.user?.email}
             onSaved={(profile) => {
-              setRiderProfile(profile);
-              riderProfileRef.current = profile;
+              const next = { ...riderProfileRef.current, ...profile };
+              setRiderProfile(next);
+              riderProfileRef.current = next;
+            }}
+            onOpenEarnings={() => setTab("earnings")}
+            onOpenVerify={() => {
+              setShowVerification(true);
+              setTab("jobs");
             }}
             onLogout={handleLogout}
             onAccountDeleted={handleAccountDeleted}

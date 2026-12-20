@@ -266,7 +266,7 @@ async function requireCustomer(req, res, next) {
 }
 
 const RIDER_PROFILE_COLUMNS =
-  "id, full_name, approval_status, is_online, rating, rating_count, vehicle_type, phone, bike_model, plate_number, total_deliveries, created_at, identity_verified";
+  "id, full_name, approval_status, is_online, rating, rating_count, vehicle_type, phone, bike_model, plate_number, total_deliveries, created_at, identity_verified, bank_checked_at";
 
 function pendingRiderProfileRow(user) {
   return {
@@ -1146,12 +1146,19 @@ function needsVerifiedIdentity(riderProfile, delivery) {
   return fullCheckRequiredFor(riderProfile) || delivery.delivery_kind === "errand";
 }
 
+// HOKADA sends the grocery money to the rider's bank, so shopping needs a
+// bank account the bank has confirmed is in the rider's name.
+function needsCheckedBank(riderProfile, delivery) {
+  return delivery.delivery_kind === "errand" && !riderProfile.bank_checked_at;
+}
+
 function riderCanTake(riderProfile, delivery) {
   // Scheduled jobs wait until shortly before their window.
   if (!isReleasedToRiders(delivery)) return false;
   // With the check on, shopping (holding the customer's money) needs the full check;
   // once the full check is required for everyone, every job does.
   if (needsVerifiedIdentity(riderProfile, delivery)) return false;
+  if (needsCheckedBank(riderProfile, delivery)) return false;
   return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
 }
 
@@ -1630,10 +1637,14 @@ app.post("/api/rider/profile/details", requireRider, async (req, res) => {
   if (!phone) return res.status(400).json({ error: "Enter a valid Nigerian phone number, e.g. 08012345678." });
 
   try {
+    const nameChanged = fullName !== String(req.riderProfile?.full_name || "").trim();
+    if (nameChanged && (await riderNameLocked(req.riderProfile))) {
+      return res.status(400).json({ error: "To change your name, contact HOKADA support." });
+    }
     const { data, error } = await supabase
       .from("rider_profiles")
       .update({
-        full_name: fullName,
+        full_name: nameChanged ? fullName : req.riderProfile.full_name,
         phone,
         bike_model: bikeModel,
         plate_number: plateNumber,
@@ -1654,11 +1665,14 @@ app.get("/api/rider/profile", requireRider, async (req, res) => {
   try {
     const { riderVerificationRequired } = await refreshSettings();
     const [profile] = await withJobsTaken([req.riderProfile]);
+    const kyc = await loadKyc(profile.id);
     res.json({
       profile: {
         ...profile,
         verification_required: riderVerificationRequired,
         full_check_required: fullCheckRequiredFor(profile),
+        name_locked: await riderNameLocked(profile, kyc),
+        kyc_status: kyc?.status || null,
       },
     });
   } catch (error) {
@@ -1856,6 +1870,7 @@ async function riderActiveTrip(riderId) {
 function riderCanBook(riderProfile, delivery) {
   if (!canBookAhead(delivery)) return false;
   if (needsVerifiedIdentity(riderProfile, delivery)) return false;
+  if (needsCheckedBank(riderProfile, delivery)) return false;
   return vehicleCanTake(riderProfile.vehicle_type, deliveryDistanceKm(delivery), delivery.package_type);
 }
 
@@ -2048,6 +2063,11 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
           : trialUsedUp(req.riderProfile)
             ? "HOKADA now needs your NIN and ID. Add them in Verify to keep getting jobs."
             : "Shopping jobs are for riders who've added their NIN and ID. Add them in Verify.",
+      });
+    }
+    if (needsCheckedBank(req.riderProfile, offered)) {
+      return res.status(403).json({
+        error: "Add your bank account in Earnings to get shopping jobs. HOKADA sends the shopping money there.",
       });
     }
     if (!isReleasedToRiders(offered)) {
@@ -2638,7 +2658,7 @@ app.get("/api/deliveries/:deliveryId/rider", requireCustomer, async (req, res) =
 
     const { data: rider, error: riderError } = await supabase
       .from("rider_profiles")
-      .select("full_name, phone, vehicle_type, bike_model, plate_number, rating, rating_count, total_deliveries, created_at, approval_status")
+      .select("full_name, phone, vehicle_type, bike_model, plate_number, rating, rating_count, total_deliveries, created_at, approval_status, identity_verified, bank_checked_at")
       .eq("id", delivery.rider_id)
       .maybeSingle();
     if (riderError) throw riderError;
@@ -2656,6 +2676,8 @@ app.get("/api/deliveries/:deliveryId/rider", requireCustomer, async (req, res) =
         ratingCount: rider.rating_count,
         totalDeliveries: rider.total_deliveries,
         joinedAt: rider.created_at,
+        // Bank confirmed and NIN/ID approved: the top verification level.
+        fullyVerified: Boolean(rider.identity_verified && rider.bank_checked_at),
       },
     });
   } catch (error) {
@@ -3131,8 +3153,13 @@ app.post("/api/wallet/withdrawals", chatLimiter, bankLookupLimiter, requireCusto
     const { bankName, accountName } = resolved;
 
     // Hokada Change only goes to an account in the customer's own name.
-    const { data: profile } = await supabase.from("customer_profiles").select("full_name").eq("id", req.customer.id).maybeSingle();
-    const names = [profile?.full_name, ...metadataNames(req.customer)].filter(Boolean);
+    // Their profile name only: login details can be changed without HOKADA knowing.
+    const { data: profile } = await supabase
+      .from("customer_profiles")
+      .select("full_name, name_locked_at")
+      .eq("id", req.customer.id)
+      .maybeSingle();
+    const names = [profile?.full_name].filter(Boolean);
     if (!accountNameMatches(accountName, names)) {
       return res.status(400).json({ error: accountNameError(names) });
     }
@@ -3151,6 +3178,14 @@ app.post("/api/wallet/withdrawals", chatLimiter, bankLookupLimiter, requireCusto
         return res.status(409).json({ error: "You already have a withdrawal on its way. Wait for it to arrive first." });
       }
       throw error;
+    }
+    // The name has now been checked against a bank account: lock it.
+    if (!profile.name_locked_at) {
+      const { error: lockError } = await supabase
+        .from("customer_profiles")
+        .update({ name_locked_at: new Date().toISOString() })
+        .eq("id", req.customer.id);
+      if (lockError) console.error("Could not lock customer name:", lockError.message);
     }
     push.toAdmins({
       title: "Withdrawal request 🏦",
@@ -4409,7 +4444,7 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
     await addMissingRiderProfiles(authUsers);
     const { data, error } = await supabase
       .from("rider_profiles")
-      .select("id, full_name, phone, bike_model, plate_number, vehicle_type, approval_status, is_online, rating, rating_count, total_deliveries, total_earnings, created_at, identity_verified, booking_strikes")
+      .select("id, full_name, phone, bike_model, plate_number, vehicle_type, approval_status, is_online, rating, rating_count, total_deliveries, total_earnings, created_at, identity_verified, booking_strikes, bank_checked_at")
       .order("created_at", { ascending: false });
     if (error) throw error;
     const { data: kycRows, error: kycError } = await supabase
@@ -4687,7 +4722,7 @@ app.get("/api/rider/money", requireRider, async (req, res) => {
       loadRiderMoney([req.rider.id]),
       supabase
         .from("rider_profiles")
-        .select("bank_name, account_number, account_name")
+        .select("bank_name, account_number, account_name, bank_checked_at")
         .eq("id", req.rider.id)
         .maybeSingle(),
     ]);
@@ -4701,6 +4736,7 @@ app.get("/api/rider/money", requireRider, async (req, res) => {
             bankName: bank.data.bank_name,
             accountNumber: bank.data.account_number,
             accountName: bank.data.account_name,
+            checked: Boolean(bank.data.bank_checked_at),
           }
         : null,
       payments: records.payments.slice(0, 10),
@@ -4842,9 +4878,9 @@ app.post("/api/rider/bank-details", bankLookupLimiter, requireRider, async (req,
     if (resolved.error) return res.status(400).json({ error: resolved.error });
     const { bankName, accountName } = resolved;
 
-    // Payouts only go to an account in the rider's own name.
-    const kyc = await loadKyc(req.rider.id);
-    const names = [kyc?.legal_name, req.riderProfile?.full_name, ...metadataNames(req.rider)].filter(Boolean);
+    // Payouts only go to an account in the rider's own name: the name on their
+    // NIN/ID form when they've sent it, otherwise their sign-up name.
+    const names = await riderTrustedNames(req.rider.id, req.riderProfile);
     if (!accountNameMatches(accountName, names)) {
       return res.status(400).json({ error: accountNameError(names) });
     }
@@ -4854,11 +4890,12 @@ app.post("/api/rider/bank-details", bankLookupLimiter, requireRider, async (req,
         bank_name: bankName,
         account_number: accountNumber,
         account_name: accountName,
+        bank_checked_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
       .eq("id", req.rider.id);
     if (error) throw error;
-    res.json({ bank: { bankName, accountNumber, accountName } });
+    res.json({ bank: { bankName, accountNumber, accountName, checked: true } });
   } catch (error) {
     console.error("Could not save bank details:", error.message);
     res.status(500).json({ error: "Could not save your bank details." });
@@ -4922,9 +4959,16 @@ app.post("/api/bank/resolve", bankLookupLimiter, requireCustomer, async (req, re
 });
 
 // Every name HOKADA knows for a person, to check bank account names against.
-function metadataNames(user) {
-  const meta = user?.user_metadata || {};
-  return [meta.full_name, meta.name, [meta.first_name, meta.last_name].filter(Boolean).join(" ")].filter(Boolean);
+async function riderTrustedNames(riderId, riderProfile) {
+  const kyc = await loadKyc(riderId);
+  return [kyc?.legal_name || riderProfile?.full_name].filter(Boolean);
+}
+
+// A rider's name can't be changed in the app once HOKADA approved them, they
+// sent their ID form, or a bank account was checked against it.
+async function riderNameLocked(riderProfile, kyc) {
+  if (riderProfile?.approval_status === "approved" || riderProfile?.bank_checked_at) return true;
+  return Boolean(kyc === undefined ? await loadKyc(riderProfile.id) : kyc);
 }
 
 function accountNameError(names) {
