@@ -6428,6 +6428,57 @@ app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
 
 // The customer and rider apps call this after sign-in; new accounts get a welcome email once.
 const WELCOME_EMAIL_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+// Sign-up waiting screen: the device that signed up holds a random code
+// (also saved on the new account). Once the email link is tapped (often in
+// another browser, e.g. Safari when the app is on the home screen), this
+// signs that device in, so the person never has to leave the app.
+const SIGNUP_WAIT_MAX_MS = 2 * 60 * 60 * 1000;
+const signupWaitLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many checks. Try again shortly." },
+});
+
+function sameSecret(a, b) {
+  const left = Buffer.from(String(a));
+  const right = Buffer.from(String(b));
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
+app.post("/api/auth/signup-wait", signupWaitLimiter, async (req, res) => {
+  const userId = req.body?.userId;
+  const nonce = req.body?.nonce;
+  if (!isUuid(userId) || typeof nonce !== "string" || nonce.length < 32 || nonce.length > 128) {
+    return res.status(400).json({ error: "Invalid request." });
+  }
+  try {
+    const { data, error } = await supabase.auth.admin.getUserById(userId);
+    const user = data?.user;
+    if (error || !user) return res.json({ confirmed: false });
+    const saved = user.user_metadata?.signup_nonce;
+    if (!saved || !sameSecret(saved, nonce)) return res.json({ confirmed: false });
+    if (!user.email_confirmed_at) return res.json({ confirmed: false });
+    if (Date.now() - Date.parse(user.created_at) > SIGNUP_WAIT_MAX_MS) {
+      return res.json({ confirmed: true, signIn: false });
+    }
+    const { data: link, error: linkError } = await supabase.auth.admin.generateLink({
+      type: "magiclink",
+      email: user.email,
+    });
+    if (linkError) throw linkError;
+    // Works once: the code is removed from the account.
+    await supabase.auth.admin.updateUserById(user.id, {
+      user_metadata: { ...user.user_metadata, signup_nonce: null },
+    });
+    return res.json({ confirmed: true, signIn: true, tokenHash: link.properties.hashed_token });
+  } catch (error) {
+    console.error("Sign-up wait check failed:", error.message);
+    return res.status(500).json({ error: "Could not check right now." });
+  }
+});
+
 app.post("/api/welcome", chatLimiter, requireCustomer, (req, res) => {
   const user = req.customer;
   const isNew = Date.now() - new Date(user.created_at).getTime() < WELCOME_EMAIL_MAX_AGE_MS;

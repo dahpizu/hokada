@@ -23,7 +23,8 @@ export function firstName(user) {
 function layout({ logo, heading, paragraphs, button, footer }) {
   const body = paragraphs.map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#3d3934">${p}</p>`).join("");
   const cta = button
-    ? `<p style="margin:22px 0 8px"><a href="${button.url}" style="display:inline-block;padding:13px 22px;border-radius:12px;background:#1d3564;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none">${escapeHtml(button.label)}</a></p>`
+    ? `<p style="margin:22px 0 8px"><a href="${button.url}" target="_blank" rel="noopener" style="display:inline-block;padding:13px 22px;border-radius:12px;background:#1d3564;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none">${escapeHtml(button.label)}</a></p>
+<p style="margin:8px 0 0;font-size:12.5px;line-height:1.5;color:#807b75">Button not working? Open this address in your browser:<br><span style="color:#1d3564;word-break:break-all">${escapeHtml(button.url)}</span></p>`
     : "";
   return `<!doctype html><html><body style="margin:0;padding:0;background:#f7f3ec">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f3ec;padding:24px 12px"><tr><td align="center">

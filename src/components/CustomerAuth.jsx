@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { clearSignupWait, loadSignupWait, newSignupNonce, saveSignupWait } from "../lib/signupWait";
 import { LegalLink } from "./LegalSheet";
 import { Turnstile } from "@marsidev/react-turnstile";
 import { ArrowRight, Bike, Eye, EyeOff, Lock, Mail, Phone, User } from "lucide-react";
@@ -53,7 +54,8 @@ export default function CustomerAuth({ onAuthenticated }) {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
-  const [sentTo, setSentTo] = useState("");
+  // Still waiting for an email link tapped since sign-up? Keep waiting here.
+  const [sentTo, setSentTo] = useState(() => loadSignupWait("customer")?.email || "");
   const [emailTouched, setEmailTouched] = useState(false);
   const [maybeNew, setMaybeNew] = useState(false);
   const emailError = emailTouched ? emailProblem(email) : null;
@@ -191,12 +193,19 @@ export default function CustomerAuth({ onAuthenticated }) {
       submittingRef.current = true;
 
       if (mode === "signup") {
+        const signupNonce = newSignupNonce();
         const { data, error } = await supabase.auth.signUp({
           email: email.trim().toLowerCase(),
           password,
           options: {
             emailRedirectTo: confirmRedirect,
-            data: { full_name: fullName, first_name: firstName.trim(), last_name: surname.trim(), phone: phone.trim() },
+            data: {
+              full_name: fullName,
+              first_name: firstName.trim(),
+              last_name: surname.trim(),
+              phone: phone.trim(),
+              signup_nonce: signupNonce,
+            },
             captchaToken,
           },
         });
@@ -222,6 +231,7 @@ export default function CustomerAuth({ onAuthenticated }) {
          */
         if (!data.session) {
           setPassword("");
+          saveSignupWait("customer", { userId: data.user.id, nonce: signupNonce, email: email.trim().toLowerCase() });
           setSentTo(email.trim().toLowerCase());
           return;
         }
@@ -314,15 +324,18 @@ export default function CustomerAuth({ onAuthenticated }) {
           {sentTo ? (
             <CheckEmail
               client={supabase}
+              app="customer"
               email={sentTo}
               redirectTo={confirmRedirect}
               onSignIn={() => {
+                clearSignupWait("customer");
                 setSentTo("");
                 setMode("login");
                 setErrorMessage("");
                 setSuccessMessage("");
               }}
               onChangeEmail={() => {
+                clearSignupWait("customer");
                 setSentTo("");
                 setMode("signup");
               }}

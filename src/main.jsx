@@ -1,6 +1,7 @@
 import { StrictMode, Suspense, lazy } from "react";
 import HokadaLoader from "./components/HokadaLoader";
 import SplashScreen from "./components/SplashScreen";
+import EmailConfirmedNotice from "./components/EmailConfirmedNotice";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import "./App.css";
@@ -36,6 +37,7 @@ createRoot(document.getElementById("root")).render(
   <StrictMode>
     <PullToRefresh />
     <SplashScreen />
+    <EmailConfirmedNotice />
     <Suspense fallback={<HokadaLoader full />}>
       <RootApp />
       <AppFooter />

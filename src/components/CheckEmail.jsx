@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
 import { ArrowLeft, Loader2, MailCheck, RefreshCw } from "lucide-react";
 import { friendlySignUpError } from "../lib/signUp";
+import { checkSignupWait, clearSignupWait, loadSignupWait } from "../lib/signupWait";
+
+const CHECK_EVERY_MS = 4000;
 
 const RESEND_WAIT_SECONDS = 60;
 
@@ -19,7 +22,7 @@ export function CreatingAccount() {
 }
 
 // "Check your email" page after sign-up, with a resend button.
-export default function CheckEmail({ client, email, redirectTo, onSignIn, onChangeEmail }) {
+export default function CheckEmail({ client, email, redirectTo, onSignIn, onChangeEmail, app }) {
   const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
   const turnstileRef = useRef(null);
   const [captchaToken, setCaptchaToken] = useState("");
@@ -27,6 +30,50 @@ export default function CheckEmail({ client, email, redirectTo, onSignIn, onChan
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
+
+  // Once the email link is tapped (wherever it opens), sign in right here.
+  useEffect(() => {
+    const wait = app ? loadSignupWait(app) : null;
+    if (!wait || !client) return undefined;
+    let active = true;
+    let busy = false;
+    async function check() {
+      if (!active || busy) return;
+      busy = true;
+      const result = await checkSignupWait(wait);
+      if (active && result?.confirmed) {
+        active = false;
+        clearSignupWait(app);
+        if (result.signIn && result.tokenHash) {
+          setSigningIn(true);
+          const { error: verifyError } = await client.auth.verifyOtp({
+            token_hash: result.tokenHash,
+            type: "magiclink",
+          });
+          if (verifyError) {
+            setSigningIn(false);
+            setNotice("Your email is confirmed. Tap “I’ve confirmed. Sign in” below.");
+          }
+        } else {
+          setNotice("Your email is confirmed. Tap “I’ve confirmed. Sign in” below.");
+        }
+      }
+      busy = false;
+    }
+    const timer = window.setInterval(check, CHECK_EVERY_MS);
+    const onBack = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", onBack);
+    window.addEventListener("focus", onBack);
+    check();
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onBack);
+      window.removeEventListener("focus", onBack);
+    };
+  }, [app, client]);
+
 
   useEffect(() => {
     if (wait <= 0) return undefined;
@@ -59,6 +106,18 @@ export default function CheckEmail({ client, email, redirectTo, onSignIn, onChan
     setSending(false);
   }
 
+  if (signingIn) {
+    return (
+      <div className="check-email" role="status" aria-live="polite">
+        <div className="check-email-icon busy">
+          <Loader2 size={34} />
+        </div>
+        <h2>Email confirmed ✓</h2>
+        <p>Signing you in…</p>
+      </div>
+    );
+  }
+
   return (
     <div className="check-email" role="status" aria-live="polite">
       <div className="check-email-icon">
@@ -69,6 +128,12 @@ export default function CheckEmail({ client, email, redirectTo, onSignIn, onChan
         We sent a confirmation link to <strong>{email}</strong>. Open the email and tap the link to activate your
         account.
       </p>
+      {app && loadSignupWait(app) && (
+        <p className="check-email-auto">
+          <Loader2 size={14} className="check-email-auto-spin" /> Keep this page open. Once you tap the link, you’ll be
+          signed in here automatically.
+        </p>
+      )}
       <ul className="check-email-tips">
         <li>It can take up to 5 minutes to arrive.</li>
         <li>

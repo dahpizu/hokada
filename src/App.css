@@ -13782,3 +13782,78 @@ html.rider-offline body {
   opacity: 0;
   pointer-events: none;
 }
+
+/* Email link opened in the browser */
+.email-confirmed-notice {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  z-index: 99999;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 22px 20px 18px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 18px 48px rgba(20, 33, 61, 0.28);
+  text-align: center;
+  color: #14213d;
+}
+.email-confirmed-notice h2 {
+  margin: 8px 0 8px;
+  font-size: 20px;
+}
+.email-confirmed-notice p {
+  margin: 0 0 8px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: #374151;
+}
+.email-confirmed-or {
+  color: #6b7280 !important;
+}
+.email-confirmed-icon {
+  color: #16a34a;
+}
+.email-confirmed-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: #f3f4f6;
+  color: #374151;
+  cursor: pointer;
+}
+.email-confirmed-continue {
+  width: 100%;
+  margin-top: 6px;
+  padding: 13px;
+  border: 0;
+  border-radius: 14px;
+  background: #f97316;
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.check-email-auto {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  color: #047857 !important;
+  font-size: 13.5px;
+  text-align: left;
+}
+.check-email-auto-spin {
+  flex-shrink: 0;
+  margin-top: 3px;
+  animation: hl-spin 1s linear infinite;
+}

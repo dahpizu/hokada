@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { clearSignupWait, loadSignupWait, newSignupNonce, saveSignupWait } from "../../lib/signupWait";
 import { Turnstile } from "@marsidev/react-turnstile";
 import {
   Bike,
@@ -45,7 +46,8 @@ export default function RiderAuth({ onLogin }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [sentTo, setSentTo] = useState("");
+  // Still waiting for an email link tapped since sign-up? Keep waiting here.
+  const [sentTo, setSentTo] = useState(() => loadSignupWait("rider")?.email || "");
   const [emailTouched, setEmailTouched] = useState(false);
   const [maybeNew, setMaybeNew] = useState(false);
   const emailError = emailTouched ? emailProblem(email) : null;
@@ -127,12 +129,14 @@ export default function RiderAuth({ onLogin }) {
 
     try {
       if (mode === "signup") {
+        const signupNonce = newSignupNonce();
         const { data, error: signUpError } = await supabase.auth.signUp({
           email: email.trim(),
           password,
           options: {
             emailRedirectTo: confirmRedirect,
             data: {
+              signup_nonce: signupNonce,
               full_name: name,
               first_name: firstName.trim(),
               last_name: surname.trim(),
@@ -158,6 +162,7 @@ export default function RiderAuth({ onLogin }) {
           onLogin(data.user);
         } else {
           setPassword("");
+          saveSignupWait("rider", { userId: data.user.id, nonce: signupNonce, email: email.trim() });
           setSentTo(email.trim());
         }
       } else {
@@ -273,13 +278,16 @@ export default function RiderAuth({ onLogin }) {
         {sentTo ? (
           <CheckEmail
             client={supabase}
+            app="rider"
             email={sentTo}
             redirectTo={confirmRedirect}
             onSignIn={() => {
+              clearSignupWait("rider");
               setSentTo("");
               switchMode("login");
             }}
             onChangeEmail={() => {
+              clearSignupWait("rider");
               setSentTo("");
               switchMode("signup");
             }}
