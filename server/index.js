@@ -3985,9 +3985,26 @@ function sessionAssuranceLevel(req) {
   }
 }
 
-function requireAdminTwoStep(req, res, next) {
-  if (sessionAssuranceLevel(req) !== "aal2") {
-    return res.status(403).json({ error: "Enter your 6-digit admin code first.", code: "mfa_required" });
+// Two-step login is optional: it's only asked for once the admin has finished setting it up.
+async function adminTwoStepOn(userId) {
+  const { data, error } = await supabase.auth.admin.mfa.listFactors({ userId });
+  if (error) throw error;
+  return (data?.factors || []).some((factor) => factor.status === "verified");
+}
+
+async function adminTwoStepPassed(req) {
+  if (sessionAssuranceLevel(req) === "aal2") return true;
+  return !(await adminTwoStepOn(req.customer.id));
+}
+
+async function requireAdminTwoStep(req, res, next) {
+  try {
+    if (!(await adminTwoStepPassed(req))) {
+      return res.status(403).json({ error: "Enter your 6-digit admin code first.", code: "mfa_required" });
+    }
+  } catch (error) {
+    console.error("Could not check admin two-step login:", error.message);
+    return res.status(503).json({ error: "Could not check your admin login. Try again." });
   }
   return next();
 }
@@ -4179,8 +4196,19 @@ app.post("/api/admin/users/:userId/confirm-email", ...admin, async (req, res) =>
 });
 
 // Open before the 6-digit code, so the admin screen knows to ask for it.
-app.get("/api/admin/me", ...adminSignedIn, (req, res) => {
-  res.json({ admin: true, email: req.customer.email, twoStepDone: sessionAssuranceLevel(req) === "aal2" });
+app.get("/api/admin/me", ...adminSignedIn, async (req, res) => {
+  try {
+    const twoStepOn = await adminTwoStepOn(req.customer.id);
+    res.json({
+      admin: true,
+      email: req.customer.email,
+      twoStepOn,
+      twoStepDone: !twoStepOn || sessionAssuranceLevel(req) === "aal2",
+    });
+  } catch (error) {
+    console.error("Could not check admin two-step login:", error.message);
+    res.status(503).json({ error: "Could not check your admin login. Try again." });
+  }
 });
 
 app.get("/api/admin/overview", ...admin, async (_req, res) => {
@@ -4535,7 +4563,7 @@ app.post("/api/push/subscribe", chatLimiter, requireCustomer, async (req, res) =
     if (appName === "admin" && req.customer.app_metadata?.role !== "admin") {
       return res.status(403).json({ error: "This account is not an admin." });
     }
-    if (appName === "admin" && sessionAssuranceLevel(req) !== "aal2") {
+    if (appName === "admin" && !(await adminTwoStepPassed(req))) {
       return res.status(403).json({ error: "Enter your 6-digit admin code first.", code: "mfa_required" });
     }
     if (appName === "rider") {

@@ -3,7 +3,7 @@ import { Bike, Camera, CheckCircle2, Clock3, IdCard, ImageUp, ShieldCheck, UserR
 import { riderSupabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
 import { compressPhoto } from "../../lib/compressPhoto";
-import { ID_TYPES, vehicleNeedsPlate } from "../../../shared/riderKyc.js";
+import { ID_TYPES, parseKyc, vehicleNeedsPlate } from "../../../shared/riderKyc.js";
 import CameraCapture from "./CameraCapture";
 import { clearDraft, loadPhotoDraft, loadTextDraft, savePhotoDraft, saveTextDraft } from "../../lib/formDraft";
 
@@ -58,7 +58,7 @@ function PhotoPicker({ item, file, uploaded, onPick, showTip }) {
     event.target.value = "";
   };
   return (
-    <div className={`kyc-photo ${file || uploaded ? "done" : ""}`}>
+    <div className={`kyc-photo ${file || uploaded ? "done" : ""}`} data-photo={item.kind}>
       <div className="kyc-photo-top">
         {preview ? <img src={preview} alt="" /> : <Camera size={22} />}
         <span>
@@ -117,6 +117,14 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
   const [draftKey, setDraftKey] = useState(null);
   const [draftRestored, setDraftRestored] = useState(false);
   const draftPhotos = useRef({});
+  const formRef = useRef(null);
+  const errorRef = useRef(null);
+  const [justSent, setJustSent] = useState(false);
+
+  // Bring any error into view so it can't be missed below the fold.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [error]);
 
   useEffect(() => {
     let active = true;
@@ -216,10 +224,10 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
   if (status?.status === "submitted" && !editing) {
     return (
       <section className="kyc-card kyc-state waiting">
-        <Clock3 size={30} />
-        <strong>We’re checking your details</strong>
+        {justSent ? <CheckCircle2 size={34} /> : <Clock3 size={30} />}
+        <strong>{justSent ? "Sent ✓ We’re checking your details" : "We’re checking your details"}</strong>
         <span>
-          HOKADA will review your ID and call your guarantor, usually within 24 hours. You’ll get a notification
+          HOKADA will review your details and call your guarantor, usually within 24 hours. You’ll get a notification
           when you’re approved.
         </span>
         <button type="button" className="rider-secondary-button" onClick={() => setEditing(true)}>
@@ -229,10 +237,66 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
     );
   }
 
+  // Points at the first thing missing: scrolls to it, focuses it, and says what to do.
+  function showProblem(message, element) {
+    setError(message);
+    if (element) {
+      element.scrollIntoView({ behavior: "smooth", block: "center" });
+      element.focus?.({ preventScroll: true });
+      element.classList.add("kyc-attention");
+      setTimeout(() => element.classList.remove("kyc-attention"), 2400);
+    }
+  }
+
+  function firstProblem() {
+    const root = formRef.current;
+    const field = (name) => root?.querySelector(`[name="${name}"]`);
+    const photo = (kind) => root?.querySelector(`[data-photo="${kind}"]`);
+    const hasPhoto = (kind) => Boolean(files[kind] || status?.documents?.[kind]);
+    const checks = [
+      ["legalName", "Enter your full name."],
+      ["dateOfBirth", "Enter your date of birth."],
+      ["phone", "Enter your phone number."],
+      ["homeAddress", "Enter your home address."],
+      ["photo:selfie", "Add your photo (selfie)."],
+      ...(needsPlate ? [["plateNumber", "Enter your plate number."]] : []),
+      ["photo:vehicle", "Add a photo of your vehicle."],
+      ["guarantorName", "Enter your guarantor’s name."],
+      ["guarantorPhone", "Enter your guarantor’s phone number."],
+      ...(wantId
+        ? [
+            ...(status?.details?.ninMasked ? [] : [["nin", "Enter your NIN."]]),
+            ["photo:id_front", "Add a photo of your ID."],
+            ["guarantorRelationship", "Say how you know your guarantor."],
+            ["guarantorAddress", "Enter your guarantor’s address."],
+            ["emergencyName", "Add an emergency contact name."],
+            ["emergencyPhone", "Add an emergency contact phone number."],
+          ]
+        : []),
+    ];
+    for (const [key, message] of checks) {
+      if (key.startsWith("photo:")) {
+        const kind = key.slice(6);
+        if (!hasPhoto(kind)) return [message, photo(kind)];
+      } else if (!String(form[key] || "").trim()) {
+        return [message, field(key)];
+      }
+    }
+    const parsed = parseKyc(wantId ? form : basicOnly(form, status?.details), {
+      full: fullRequired,
+      vehicleType,
+    });
+    if (!parsed.ok && !(status?.details?.ninMasked && /NIN/.test(parsed.error))) return [parsed.error, null];
+    if (!consent) return ["Tick the box to confirm your details are true.", root?.querySelector(".kyc-consent")];
+    return null;
+  }
+
   async function submit(event) {
     event.preventDefault();
-    if (!consent) {
-      setError("Tick the box to confirm your details are true.");
+    if (saving) return;
+    const problem = firstProblem();
+    if (problem) {
+      showProblem(...problem);
       return;
     }
     setSaving(true);
@@ -259,6 +323,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         body: JSON.stringify({ ...(wantId ? form : basicOnly(form, status?.details)), photos }),
       });
       setStatus((previous) => ({ ...previous, status: "submitted", reviewNote: null }));
+      setJustSent(true);
       setEditing(false);
       setFiles({});
       draftPhotos.current = {};
@@ -274,7 +339,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
   }
 
   return (
-    <form className="kyc-form" onSubmit={submit}>
+    <form className="kyc-form" onSubmit={submit} noValidate ref={formRef}>
       <section className="kyc-intro">
         <ShieldCheck size={26} />
         <div>
@@ -323,19 +388,19 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         </h2>
         <label>
           Full name (as on your ID)
-          <input value={form.legalName} onChange={update("legalName")} autoComplete="name" required />
+          <input value={form.legalName} name="legalName" onChange={update("legalName")} autoComplete="name" required />
         </label>
         <label>
           Date of birth <span>(you must be 18 or older)</span>
-          <input type="date" value={form.dateOfBirth || ""} onChange={update("dateOfBirth")} max={new Date().toISOString().slice(0, 10)} required />
+          <input type="date" value={form.dateOfBirth || ""} name="dateOfBirth" onChange={update("dateOfBirth")} max={new Date().toISOString().slice(0, 10)} required />
         </label>
         <label>
           Phone number
-          <input value={form.phone} onChange={update("phone")} inputMode="tel" placeholder="08012345678" required />
+          <input value={form.phone} name="phone" onChange={update("phone")} inputMode="tel" placeholder="08012345678" required />
         </label>
         <label>
           Home address
-          <input value={form.homeAddress} onChange={update("homeAddress")} placeholder="Street, area, state" required />
+          <input value={form.homeAddress} name="homeAddress" onChange={update("homeAddress")} placeholder="Street, area, state" required />
         </label>
         <div className="kyc-photos">{photoPicker("selfie")}</div>
       </section>
@@ -348,11 +413,11 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
           <>
             <label>
               Plate number
-              <input value={form.plateNumber} onChange={update("plateNumber")} placeholder="e.g. LSR 123 AB" required />
+              <input value={form.plateNumber} name="plateNumber" onChange={update("plateNumber")} placeholder="e.g. LSR 123 AB" required />
             </label>
             <label>
               Rider’s permit / driver’s licence number <span>(if you have one)</span>
-              <input value={form.licenceNumber} onChange={update("licenceNumber")} />
+              <input value={form.licenceNumber} name="licenceNumber" onChange={update("licenceNumber")} />
             </label>
           </>
         )}
@@ -369,11 +434,11 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         </p>
         <label>
           Guarantor’s full name
-          <input value={form.guarantorName} onChange={update("guarantorName")} required />
+          <input value={form.guarantorName} name="guarantorName" onChange={update("guarantorName")} required />
         </label>
         <label>
           Guarantor’s phone
-          <input value={form.guarantorPhone} onChange={update("guarantorPhone")} inputMode="tel" required />
+          <input value={form.guarantorPhone} name="guarantorPhone" onChange={update("guarantorPhone")} inputMode="tel" required />
         </label>
       </section>
 
@@ -388,7 +453,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
               NIN (11 digits)
               <input
                 value={form.nin}
-                onChange={update("nin")}
+                name="nin" onChange={update("nin")}
                 inputMode="numeric"
                 maxLength={13}
                 placeholder={status?.details?.ninMasked || "e.g. 12345678901"}
@@ -397,7 +462,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
             </label>
             <label>
               ID you’re uploading
-              <select value={form.idType || "nin_slip"} onChange={update("idType")}>
+              <select value={form.idType || "nin_slip"} name="idType" onChange={update("idType")}>
                 {Object.entries(ID_TYPES).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
@@ -408,20 +473,20 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
             <div className="kyc-photos">{photoPicker("id_front")}</div>
             <label>
               How you know your guarantor
-              <input value={form.guarantorRelationship || ""} onChange={update("guarantorRelationship")} placeholder="e.g. Uncle" required />
+              <input value={form.guarantorRelationship || ""} name="guarantorRelationship" onChange={update("guarantorRelationship")} placeholder="e.g. Uncle" required />
             </label>
             <label>
               Guarantor’s address
-              <input value={form.guarantorAddress || ""} onChange={update("guarantorAddress")} required />
+              <input value={form.guarantorAddress || ""} name="guarantorAddress" onChange={update("guarantorAddress")} required />
             </label>
             <h3 className="kyc-subhead">Emergency contact</h3>
             <label>
               Name
-              <input value={form.emergencyName || ""} onChange={update("emergencyName")} required />
+              <input value={form.emergencyName || ""} name="emergencyName" onChange={update("emergencyName")} required />
             </label>
             <label>
               Phone
-              <input value={form.emergencyPhone || ""} onChange={update("emergencyPhone")} inputMode="tel" required />
+              <input value={form.emergencyPhone || ""} name="emergencyPhone" onChange={update("emergencyPhone")} inputMode="tel" required />
             </label>
         </section>
       )}
@@ -434,10 +499,18 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         </span>
       </label>
 
-      {error && <p className="kyc-error">{error}</p>}
+      {error && (
+        <p className="kyc-error" ref={errorRef} role="alert">
+          {error}
+        </p>
+      )}
 
       <button type="submit" className="rider-primary-button kyc-submit" disabled={saving}>
-        {saving ? "Sending…" : status?.status === "incomplete" ? "Finish and send for approval" : "Send for verification"}
+        {saving
+          ? "Sending your details and photos…"
+          : status?.status === "incomplete"
+            ? "Finish and send for approval"
+            : "Send for verification"}
       </button>
     </form>
   );
