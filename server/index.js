@@ -37,6 +37,16 @@ import {
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
 import { adminNewRiderEmail, createEmailService } from "./emails.js";
 import { accountNameMatches } from "../shared/nameMatch.js";
+import {
+  currentStopIndex,
+  errandStops,
+  lineStop,
+  linesLeftAtStop,
+  MAX_ERRAND_STOPS,
+  nothingFoundAtStop,
+  spentAtStops,
+  visitOrder,
+} from "../shared/errandStops.js";
 import { inServiceArea, SERVICE_AREA_MESSAGE } from "../shared/serviceArea.js";
 import { distanceToTrip, MAX_TRIP_JOBS, tripBlockReason } from "../shared/trips.js";
 import {
@@ -59,7 +69,6 @@ import {
   isValidQuantity,
   priceBasket,
   priceErrand,
-  priceForDistance,
 } from "../shared/pricing.js";
 import {
   DEFAULT_VEHICLE_TYPE,
@@ -975,33 +984,6 @@ app.post("/api/rider/profile", requireCustomer, async (req, res) => {
 
 
 // Server-owned delivery pricing. Rates live in shared/pricing.js.
-async function calculateServerDeliveryFee(
-  pickupLat,
-  pickupLng,
-  dropoffLat,
-  dropoffLng,
-  packageType,
-  deliveryType
-) {
-  let route;
-  let estimated = false;
-
-  try {
-    route = await fetchRoadRoute(pickupLat, pickupLng, dropoffLat, dropoffLng);
-  } catch (error) {
-    // Keep bookings working when the routing service is down.
-    console.warn("Road routing failed, using distance estimate:", error.message);
-    route = estimateRoadRoute(pickupLat, pickupLng, dropoffLat, dropoffLng);
-    estimated = true;
-  }
-
-  return {
-    ...priceForDistance(route.distanceKm, packageType, deliveryType),
-    durationMinutes: route.durationMinutes,
-    estimated,
-  };
-}
-
 // Parcels: priced by delivery time slot (Express or a cheaper window).
 async function calculateParcelFee(pickupLat, pickupLng, dropoffLat, dropoffLng, packageType, slotId) {
   let route;
@@ -1067,7 +1049,7 @@ const RIDER_ACTIVE_STATUSES = [
 ];
 const RIDER_AVAILABLE_STATUSES = ["searching", "pending"];
 const DELIVERY_SELECT =
-  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, float_sent, float_sent_at, scheduled_start, scheduled_end, wallet_paid_kobo, service_fee";
+  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, float_sent, float_sent_at, scheduled_start, scheduled_end, wallet_paid_kobo, service_fee, errand_stops";
 
 function isUuid(value) {
   return typeof value === "string" &&
@@ -3281,17 +3263,19 @@ async function buildBasket(rawItems) {
   }
 
   const catalogIds = [];
+  const listed = new Set();
   for (const item of rawItems) {
     if (!item || typeof item !== "object" || !isValidQuantity(item.quantity)) {
       return { error: "Each item needs a quantity between 1 and 50." };
     }
     if (item.itemId != null) {
       if (!isUuid(item.itemId)) return { error: "An item on your list is not available." };
+      // The same item may be on two shops' lists, but only once per shop.
+      const key = `${item.stop ?? 0}:${item.itemId}`;
+      if (listed.has(key)) return { error: "An item appears twice on your list. Change its quantity instead." };
+      listed.add(key);
       catalogIds.push(item.itemId);
     }
-  }
-  if (new Set(catalogIds).size !== catalogIds.length) {
-    return { error: "An item appears twice on your list. Change its quantity instead." };
   }
 
   let catalog = new Map();
@@ -3299,11 +3283,13 @@ async function buildBasket(rawItems) {
     const { data, error } = await supabase
       .from("grocery_items")
       .select(GROCERY_ITEM_COLUMNS)
-      .in("id", catalogIds)
+      .in("id", [...new Set(catalogIds)])
       .eq("is_active", true);
     if (error) throw error;
     catalog = new Map(data.map((row) => [row.id, row]));
   }
+  // Grouped by shop (stable), so each shop's list reads in one block.
+  rawItems = [...rawItems].sort((a, b) => (a.stop ?? 0) - (b.stop ?? 0));
 
   const lines = [];
   for (const item of rawItems) {
@@ -3318,6 +3304,7 @@ async function buildBasket(rawItems) {
         size: row.size || "",
         unitPrice: row.estimated_price,
         quantity: item.quantity,
+        stop: item.stop ?? 0,
       });
       continue;
     }
@@ -3332,7 +3319,7 @@ async function buildBasket(rawItems) {
         error: `Give "${name}" an estimated price between ₦${MIN_CUSTOM_ITEM_PRICE} and ₦${MAX_CUSTOM_ITEM_PRICE.toLocaleString("en-NG")}.`,
       };
     }
-    lines.push({ itemId: null, name, size: "", unitPrice: price, quantity: item.quantity, custom: true });
+    lines.push({ itemId: null, name, size: "", unitPrice: price, quantity: item.quantity, custom: true, stop: item.stop ?? 0 });
   }
 
   const totals = priceBasket(lines);
@@ -3422,20 +3409,52 @@ function validErrandRoute(body) {
   );
 }
 
-async function quoteErrand(branch, body) {
-  const pricing = await calculateServerDeliveryFee(
-    branch.lat,
-    branch.lng,
-    body.dropoff_lat,
-    body.dropoff_lng,
-    body.package_type,
-    body.delivery_type
+async function roadLeg(fromLat, fromLng, toLat, toLng) {
+  try {
+    return { ...(await fetchRoadRoute(fromLat, fromLng, toLat, toLng)), estimated: false };
+  } catch (error) {
+    console.warn("Road routing failed, using distance estimate:", error.message);
+    return { ...estimateRoadRoute(fromLat, fromLng, toLat, toLng), estimated: true };
+  }
+}
+
+// The supermarkets the customer chose: supermarket_ids (one or two), or the
+// older supermarket_id. Returns a list of ids, or { error }.
+function chosenSupermarkets(body) {
+  const ids = Array.isArray(body.supermarket_ids) ? body.supermarket_ids : [body.supermarket_id];
+  if (!ids.length || ids.length > MAX_ERRAND_STOPS || !ids.every(isUuid)) {
+    return { error: `Choose one or ${MAX_ERRAND_STOPS} approved supermarkets.` };
+  }
+  if (new Set(ids).size !== ids.length) return { error: "Choose two different supermarkets." };
+  return { ids };
+}
+
+// The nearest branch of each chosen supermarket, in visiting order (farthest
+// from the customer first). Each has `choice`: its place in the customer's list.
+async function errandShops(body) {
+  const chosen = chosenSupermarkets(body);
+  if (chosen.error) return chosen;
+  const branches = await Promise.all(
+    chosen.ids.map((id) => findNearestBranch(id, body.dropoff_lat, body.dropoff_lng))
   );
-  const errand = priceErrand(pricing.distanceKm, body.package_type, body.delivery_type);
+  if (branches.some((branch) => !branch)) return { error: "Choose an approved supermarket." };
+  const order = visitOrder(branches, body.dropoff_lat, body.dropoff_lng);
+  return { shops: order.map((choice) => ({ ...branches[choice], choice })) };
+}
+
+// Prices the whole route: shop → (shop →) customer, plus the extra-shop fee.
+async function quoteErrand(shops, body) {
+  const points = [...shops.map((shop) => [shop.lat, shop.lng]), [body.dropoff_lat, body.dropoff_lng]];
+  const legs = await Promise.all(points.slice(1).map((to, i) => roadLeg(...points[i], ...to)));
+  const distanceKm = legs.reduce((sum, leg) => sum + leg.distanceKm, 0);
+  const errand = priceErrand(distanceKm, body.package_type, body.delivery_type, shops.length - 1);
+  const names = shops.map((shop) => `${shop.supermarketName} ${shop.branchLabel}`);
   return {
-    ...pricing,
     ...errand,
-    branch: `${branch.supermarketName} ${branch.branchLabel}`,
+    durationMinutes: legs.reduce((sum, leg) => sum + (leg.durationMinutes || 0), 0),
+    estimated: legs.some((leg) => leg.estimated),
+    branch: names.join(" → "),
+    branches: names,
   };
 }
 
@@ -3449,12 +3468,10 @@ app.post("/api/errand-quote", quoteLimiter, requireCustomer, async (req, res) =>
       return res.status(400).json({ error: SERVICE_AREA_MESSAGE });
     }
 
-    const branch = await findNearestBranch(body.supermarket_id, body.dropoff_lat, body.dropoff_lng);
-    if (!branch) {
-      return res.status(400).json({ error: "Choose an approved supermarket." });
-    }
+    const { shops, error: shopError } = await errandShops(body);
+    if (shopError) return res.status(400).json({ error: shopError });
 
-    return res.json({ pricing: await quoteErrand(branch, body) });
+    return res.json({ pricing: await quoteErrand(shops, body) });
   } catch (error) {
     console.error("Errand quote failed:", error.message);
     return res.status(503).json({ error: "We could not price this errand right now. Please try again." });
@@ -3489,18 +3506,39 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
       return res.status(400).json({ error: "Notes must be 2,000 characters or fewer." });
     }
 
-    const basket = await buildBasket(body.items);
+    const { shops, error: shopError } = await errandShops(body);
+    if (shopError) return res.status(400).json({ error: shopError });
+
+    // Items say which of the customer's chosen shops they're from (shop: 0 or
+    // 1); stored as the shop's place in the visiting order.
+    const visitIndex = new Map(shops.map((shop, index) => [shop.choice, index]));
+    const rawItems = Array.isArray(body.items)
+      ? body.items.map((item) => ({ ...item, stop: shops.length > 1 ? visitIndex.get(Number(item?.shop ?? 0)) : 0 }))
+      : body.items;
+    if (Array.isArray(rawItems) && rawItems.some((item) => item.stop == null)) {
+      return res.status(400).json({ error: "Each item needs to be from one of your chosen supermarkets." });
+    }
+    const basket = await buildBasket(rawItems);
     if (basket.error) {
       return res.status(400).json({ error: basket.error });
     }
-    const shoppingList = basket.lines.map(describeBasketLine).join("\n").slice(0, 2000);
-
-    const branch = await findNearestBranch(body.supermarket_id, body.dropoff_lat, body.dropoff_lng);
-    if (!branch) {
-      return res.status(400).json({ error: "Choose an approved supermarket." });
+    if (shops.length > 1) {
+      const empty = shops.find((_shop, index) => !basket.lines.some((line) => line.stop === index));
+      if (empty) return res.status(400).json({ error: `Add at least one item for ${empty.supermarketName}, or remove it.` });
     }
+    const shoppingList = (
+      shops.length > 1
+        ? shops
+            .map(
+              (shop, index) =>
+                `${shop.supermarketName}:\n${basket.lines.filter((line) => line.stop === index).map(describeBasketLine).join("\n")}`
+            )
+            .join("\n\n")
+        : basket.lines.map(describeBasketLine).join("\n")
+    ).slice(0, 2000);
 
-    const pricing = await quoteErrand(branch, body);
+    const pricing = await quoteErrand(shops, body);
+    const [branch] = shops;
 
     const { data: delivery, error } = await supabase
       .from("deliveries")
@@ -3509,7 +3547,24 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
         supermarket_id: branch.supermarketId,
         supermarket_branch_id: branch.branchId,
         shopping_list: shoppingList,
-        errand_items: basket.lines,
+        errand_items:
+          shops.length > 1
+            ? basket.lines
+            : basket.lines.map((line) => {
+                const oneShop = { ...line };
+                delete oneShop.stop;
+                return oneShop;
+              }),
+        errand_stops:
+          shops.length > 1
+            ? shops.map((shop) => ({
+                supermarketId: shop.supermarketId,
+                name: `${shop.supermarketName} ${shop.branchLabel}`,
+                address: shop.address,
+                lat: shop.lat,
+                lng: shop.lng,
+              }))
+            : null,
         goods_estimate: basket.itemsTotal,
         goods_budget: basket.goodsTotal,
         service_fee: basket.serviceFee,
@@ -3555,7 +3610,7 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
 async function getRiderErrandAtStore(deliveryId, riderId) {
   const { data, error } = await supabase
     .from("deliveries")
-    .select("id, status, delivery_kind, goods_budget, errand_items")
+    .select("id, customer_id, status, delivery_kind, goods_budget, errand_items, errand_stops, updated_at")
     .eq("id", deliveryId)
     .eq("rider_id", riderId)
     .eq("delivery_kind", "errand")
@@ -3564,6 +3619,67 @@ async function getRiderErrandAtStore(deliveryId, riderId) {
   if (error) throw error;
   return data;
 }
+
+// Two-shop orders: tell the customer the first shop is done.
+function notifyNextShop(delivery, doneIndex) {
+  const stops = errandStops(delivery) || [];
+  const done = stops[doneIndex];
+  const next = stops[doneIndex + 1];
+  if (!next) return;
+  push.toCustomer(delivery.customer_id, {
+    title: "First shop done 🛒",
+    body: done?.skipped
+      ? `Nothing on your ${done.name} list was there. Your rider is heading to ${next.name}.`
+      : `Your rider finished at ${done?.name || "the first shop"} and is heading to ${next.name}.`,
+    url: customerOrderUrl(delivery.id),
+    tag: `order-${delivery.id}`,
+  });
+}
+
+// Two-shop orders: nothing on this shop's list was there. The rider moves on
+// to the next shop without a receipt. At the last shop this only works if the
+// first shop sold something (otherwise the whole order is closed and refunded
+// with "nothing found").
+app.post("/api/rider/deliveries/:deliveryId/skip-shop", chatLimiter, requireRider, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  try {
+    const errand = await getRiderErrandAtStore(req.params.deliveryId, req.rider.id);
+    const stops = errandStops(errand);
+    if (!errand || !stops) return res.status(409).json({ error: "This only works on a two-shop order while shopping." });
+    const stopIndex = currentStopIndex(errand);
+    if (stopIndex >= stops.length) return res.status(409).json({ error: "Every shop is already done." });
+    if (!nothingFoundAtStop(errand, stopIndex)) {
+      return res.status(409).json({ error: "Mark every item at this shop as not found first." });
+    }
+    const spentBefore = spentAtStops(errand);
+    const last = stopIndex === stops.length - 1;
+    if (last && spentBefore <= 0) {
+      return res.status(409).json({ error: "Nothing was bought at either shop. Use “Nothing found — close order” instead." });
+    }
+
+    const nextStops = stops.map((stop, index) => (index === stopIndex ? { ...stop, skipped: true, spent: 0 } : stop));
+    const lastReceipt = [...nextStops].reverse().find((stop) => stop.receiptPath)?.receiptPath;
+    const update = last
+      ? { errand_stops: nextStops, receipt_path: lastReceipt, goods_spent: spentBefore }
+      : { errand_stops: nextStops };
+    const { data, error } = await supabase
+      .from("deliveries")
+      .update({ ...update, updated_at: new Date().toISOString() })
+      .eq("id", errand.id)
+      .eq("rider_id", req.rider.id)
+      .eq("status", "arrived")
+      .eq("updated_at", errand.updated_at)
+      .select(DELIVERY_SELECT)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(409).json({ error: "The errand changed while saving. Refresh and try again." });
+    if (!last) notifyNextShop(data, stopIndex);
+    return res.json({ delivery: data });
+  } catch (error) {
+    console.error("Could not skip shop:", error.message);
+    return res.status(500).json({ error: "Could not move on to the next shop." });
+  }
+});
 
 // Step 1 of receipt upload: a one-time signed URL for a private object.
 app.post("/api/rider/deliveries/:deliveryId/receipt-upload", requireRider, async (req, res) => {
@@ -3627,12 +3743,20 @@ app.post("/api/rider/deliveries/:deliveryId/receipt", requireRider, async (req, 
     if (!errand) {
       return res.status(409).json({ error: "Receipts can only be submitted while you are at the store." });
     }
-    if (spent > Number(errand.goods_budget)) {
+    const stops = errandStops(errand);
+    const stopIndex = currentStopIndex(errand);
+    if (stops && stopIndex >= stops.length) {
+      return res.status(409).json({ error: "Every shop on this order already has its receipt." });
+    }
+    const spentBefore = spentAtStops(errand);
+    if (spentBefore + spent > Number(errand.goods_budget)) {
       return res.status(400).json({
-        error: "The receipt total is above what the customer paid for groceries. Ask the customer in chat what to remove.",
+        error: spentBefore
+          ? `With the first shop's ${nairaText(spentBefore)}, that's above what the customer paid for groceries. Ask the customer in chat what to remove.`
+          : "The receipt total is above what the customer paid for groceries. Ask the customer in chat what to remove.",
       });
     }
-    const unchecked = itemsLeftToCheck(errand);
+    const unchecked = stops ? linesLeftAtStop(errand, stopIndex) : itemsLeftToCheck(errand);
     if (unchecked > 0) {
       return res.status(409).json({
         error: `Mark every item as found or not found first (${unchecked} left).`,
@@ -3649,12 +3773,23 @@ app.post("/api/rider/deliveries/:deliveryId/receipt", requireRider, async (req, 
       return res.status(400).json({ error: "The receipt photo was not uploaded. Try again." });
     }
 
+    // Two shops: this receipt is for the current shop; the order's total
+    // (goods_spent) is only set once the last shop is done.
+    let update = { receipt_path: path, goods_spent: spent };
+    if (stops) {
+      const nextStops = stops.map((stop, index) => (index === stopIndex ? { ...stop, receiptPath: path, spent } : stop));
+      const finished = stopIndex === stops.length - 1;
+      update = finished
+        ? { errand_stops: nextStops, receipt_path: path, goods_spent: spentBefore + spent }
+        : { errand_stops: nextStops };
+    }
     const { data, error } = await supabase
       .from("deliveries")
-      .update({ receipt_path: path, goods_spent: spent, updated_at: new Date().toISOString() })
+      .update({ ...update, updated_at: new Date().toISOString() })
       .eq("id", errand.id)
       .eq("rider_id", req.rider.id)
       .eq("status", "arrived")
+      .eq("updated_at", errand.updated_at)
       .select(DELIVERY_SELECT)
       .maybeSingle();
 
@@ -3662,6 +3797,7 @@ app.post("/api/rider/deliveries/:deliveryId/receipt", requireRider, async (req, 
     if (!data) {
       return res.status(409).json({ error: "The errand changed while saving. Refresh and try again." });
     }
+    if (stops && data.goods_spent == null) notifyNextShop(data, stopIndex);
     return res.json({ delivery: data });
   } catch (error) {
     console.error("Could not save receipt:", error.message);
@@ -3678,19 +3814,23 @@ app.get("/api/deliveries/:deliveryId/receipt", requireCustomer, async (req, res)
   try {
     const { data: delivery, error } = await supabase
       .from("deliveries")
-      .select("id, receipt_path")
+      .select("id, receipt_path, errand_stops")
       .eq("id", req.params.deliveryId)
       .eq("customer_id", req.customer.id)
       .maybeSingle();
 
     if (error) throw error;
-    if (!delivery?.receipt_path) {
+    const stops = errandStops(delivery);
+    const stopIndex = Number(req.query.stop);
+    const receiptPath =
+      stops && Number.isInteger(stopIndex) ? stops[stopIndex]?.receiptPath : delivery?.receipt_path;
+    if (!receiptPath) {
       return res.status(404).json({ error: "No receipt has been uploaded yet." });
     }
 
     const { data, error: signError } = await supabase.storage
       .from(RECEIPT_BUCKET)
-      .createSignedUrl(delivery.receipt_path, 300);
+      .createSignedUrl(receiptPath, 300);
 
     if (signError) throw signError;
     return res.json({ url: data.signedUrl });
@@ -5388,7 +5528,7 @@ app.post("/api/admin/deliveries/:deliveryId/float", ...admin, async (req, res) =
  * "get a similar one" or "skip it". Anything not bought comes back to the
  * customer as Hokada Change once the receipt is in.
  */
-const ITEM_SELECT = "id, customer_id, rider_id, status, delivery_kind, errand_items, goods_spent, updated_at";
+const ITEM_SELECT = "id, customer_id, rider_id, status, delivery_kind, errand_items, errand_stops, goods_spent, updated_at";
 
 // Read-modify-write one line of errand_items. updated_at guards against two
 // people changing the list at the same moment; we retry once.
@@ -5408,6 +5548,18 @@ async function updateErrandLine(match, index, change) {
       return { status: 404, error: "That item isn't on the list." };
     }
 
+    // Two shops: a shop's lines are fixed once its receipt is in, and the
+    // rider marks only the shop they're at.
+    const stops = errandStops(errand);
+    if (stops) {
+      const stop = lineStop(items[index]);
+      if (stop < currentStopIndex(errand)) {
+        return { status: 409, error: "That shop is already done." };
+      }
+      if (match.riderId && stop !== currentStopIndex(errand)) {
+        return { status: 409, error: "Finish the shop you're at first." };
+      }
+    }
     const result = change(items[index], errand);
     if (!result.ok) return { status: result.status || 400, error: result.error };
 

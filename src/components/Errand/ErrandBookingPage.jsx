@@ -21,6 +21,7 @@ import { walletSplit } from "../../lib/walletSplit";
 import { customerApiRequest } from "../../lib/customerApi";
 import {
   EXPRESS_FEE,
+  EXTRA_STOP_FEE,
   MAX_GOODS_TOTAL,
   MIN_GOODS_TOTAL,
   PACKAGE_FEES,
@@ -30,7 +31,11 @@ import {
 const BAG_LABELS = { Small: "A few items", Medium: "Weekly shop", Large: "Big stock-up" };
 
 const STEPS = [
-  { title: "Supermarket", heading: "Which supermarket?", help: "Pick the store you want the rider to shop at." },
+  {
+    title: "Supermarket",
+    heading: "Which supermarket?",
+    help: "Pick the store you want the rider to shop at. Need things from two shops? Pick both.",
+  },
   { title: "What to buy", heading: "What should we buy?", help: "Add items from the price list. Prices are estimates." },
   { title: "Deliver to", heading: "Where should we deliver?", help: "Tell us where to bring your shopping." },
   { title: "Pay", heading: "Check and pay", help: "Confirm your order, then pay securely with Paystack." },
@@ -45,8 +50,11 @@ function normalizePhone(value) {
   return digits.startsWith("234") ? `0${digits.slice(3)}` : digits;
 }
 
+const MAX_SHOPS = 2;
+
 const EMPTY_ERRAND = {
-  supermarketId: "",
+  // In the order the customer picked them; each basket line has `shop`: its index here.
+  supermarketIds: [],
   basket: [],
   dropoff: "",
   dropoffCoords: null,
@@ -72,6 +80,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
   const [listOpen, setListOpen] = useState(false);
+  const [activeShop, setActiveShop] = useState(0);
 
   const update = (field, value) =>
     setErrand((previous) => ({
@@ -95,19 +104,20 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
     scrollToTop();
   }, [step]);
 
-  const { supermarketId, dropoffCoords, packageSize, deliveryType } = errand;
+  const { supermarketIds, dropoffCoords, packageSize, deliveryType } = errand;
+  const shopsKey = supermarketIds.join(",");
 
   useEffect(() => {
     let active = true;
     setQuote(null);
     setQuoteError("");
-    if (!supermarketId || !dropoffCoords) return undefined;
+    if (!shopsKey || !dropoffCoords) return undefined;
 
     setQuoteLoading(true);
     customerApiRequest("/api/errand-quote", {
       method: "POST",
       body: JSON.stringify({
-        supermarket_id: supermarketId,
+        supermarket_ids: shopsKey.split(","),
         dropoff_lat: Number(dropoffCoords.lat),
         dropoff_lng: Number(dropoffCoords.lng),
         package_type: packageSize,
@@ -121,20 +131,61 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
     return () => {
       active = false;
     };
-  }, [supermarketId, dropoffCoords, packageSize, deliveryType]);
+  }, [shopsKey, dropoffCoords, packageSize, deliveryType]);
 
   const basketTotals = useMemo(() => priceBasket(errand.basket), [errand.basket]);
   const itemCount = errand.basket.reduce((sum, line) => sum + line.quantity, 0);
-  const store = stores?.find((entry) => entry.id === supermarketId);
+  const chosenStores = supermarketIds.map((id) => stores?.find((entry) => entry.id === id)).filter(Boolean);
+  const shopNames = chosenStores.map((entry) => entry.name);
+  const twoShops = supermarketIds.length > 1;
+  // The picker works with plain item keys; the basket keeps one key per shop.
+  const shopBasket = errand.basket
+    .filter((line) => (line.shop ?? 0) === activeShop)
+    .map((line) => ({ ...line, key: line.itemKey ?? line.key }));
+
+  // Tap to add a shop, tap again to remove it (and its items).
+  function toggleShop(id) {
+    setFormError("");
+    setErrand((previous) => {
+      const position = previous.supermarketIds.indexOf(id);
+      if (position === -1) {
+        if (previous.supermarketIds.length >= MAX_SHOPS) return previous;
+        return { ...previous, supermarketIds: [...previous.supermarketIds, id] };
+      }
+      return {
+        ...previous,
+        supermarketIds: previous.supermarketIds.filter((entry) => entry !== id),
+        basket: previous.basket
+          .filter((line) => (line.shop ?? 0) !== position)
+          .map((line) => ((line.shop ?? 0) > position ? { ...line, shop: line.shop - 1, key: `s${line.shop - 1}:${line.itemKey}` } : line)),
+      };
+    });
+    setActiveShop(0);
+  }
+
+  // The picker edits one shop's list at a time.
+  function setShopBasket(nextShopBasket) {
+    setErrand((previous) => ({
+      ...previous,
+      basket: [
+        ...previous.basket.filter((line) => (line.shop ?? 0) !== activeShop),
+        ...nextShopBasket.map((line) => ({ ...line, shop: activeShop, itemKey: line.key, key: `s${activeShop}:${line.key}` })),
+      ],
+    }));
+  }
   const totalDue = quote ? quote.total + basketTotals.goodsTotal + basketTotals.serviceFee : null;
   const split = walletSplit(wallet, totalDue);
   const payNow = totalDue ? split.cardNaira : null;
 
   // The first problem that stops the customer leaving a given step.
   function problemForStep(index) {
-    if (index === 0) return errand.supermarketId ? "" : "Choose a supermarket.";
+    if (index === 0) return errand.supermarketIds.length ? "" : "Choose a supermarket.";
     if (index === 1) {
       if (!errand.basket.length) return "Add at least one item to your list.";
+      const emptyShop = shopNames.findIndex((_name, shop) => !errand.basket.some((line) => (line.shop ?? 0) === shop));
+      if (twoShops && emptyShop !== -1) {
+        return `Add at least one item for ${shopNames[emptyShop]}, or go back and remove it.`;
+      }
       if (basketTotals.itemsTotal < MIN_GOODS_TOTAL) {
         return `The minimum grocery order is ${formatNaira(MIN_GOODS_TOTAL)}.`;
       }
@@ -192,11 +243,11 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
       const { delivery } = await customerApiRequest("/api/errands", {
         method: "POST",
         body: JSON.stringify({
-          supermarket_id: errand.supermarketId,
+          supermarket_ids: errand.supermarketIds,
           items: errand.basket.map((line) =>
             line.itemId
-              ? { itemId: line.itemId, quantity: line.quantity }
-              : { name: line.name, unitPrice: line.unitPrice, quantity: line.quantity }
+              ? { itemId: line.itemId, quantity: line.quantity, shop: line.shop ?? 0 }
+              : { name: line.name, unitPrice: line.unitPrice, quantity: line.quantity, shop: line.shop ?? 0 }
           ),
           dropoff_address: [errand.addressDetails.trim(), errand.dropoff.trim()]
             .filter(Boolean)
@@ -272,21 +323,38 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
               No approved supermarkets are available yet. Please check back soon.
             </p>
           )}
-          <div className="errand-store-list" role="radiogroup" aria-label="Supermarket">
-            {stores?.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                role="radio"
-                aria-checked={supermarketId === entry.id}
-                className={`errand-store ${supermarketId === entry.id ? "active" : ""}`}
-                onClick={() => update("supermarketId", entry.id)}
-              >
-                <Store size={20} />
-                <strong>{entry.name}</strong>
-              </button>
-            ))}
+          <div className="errand-store-list" role="group" aria-label="Supermarkets">
+            {stores?.map((entry) => {
+              const position = supermarketIds.indexOf(entry.id);
+              const chosen = position !== -1;
+              const full = !chosen && supermarketIds.length >= MAX_SHOPS;
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  aria-pressed={chosen}
+                  disabled={full}
+                  className={`errand-store ${chosen ? "active" : ""}`}
+                  onClick={() => toggleShop(entry.id)}
+                >
+                  {chosen && twoShops ? <span className="errand-store-number">{position + 1}</span> : <Store size={20} />}
+                  <strong>{entry.name}</strong>
+                </button>
+              );
+            })}
           </div>
+          {supermarketIds.length === 1 && (
+            <p className="errand-two-shops-hint">
+              Need things from another shop too? Tap a second supermarket. One rider gets both, for{" "}
+              {formatNaira(EXTRA_STOP_FEE)} extra.
+            </p>
+          )}
+          {twoShops && (
+            <p className="errand-two-shops-hint chosen">
+              ✓ One rider shops at both and brings everything together ({formatNaira(EXTRA_STOP_FEE)} extra for the second
+              shop). Tap a shop again to remove it.
+            </p>
+          )}
           <p className="simple-booking-help">
             We send the rider to the branch closest to your address.
           </p>
@@ -295,10 +363,33 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
 
       {step === 1 && (
         <section className="simple-booking-card">
-          <GroceryPicker
-            basket={errand.basket}
-            onChange={(basket) => setErrand((previous) => ({ ...previous, basket }))}
-          />
+          {twoShops && (
+            <div className="errand-shop-tabs" role="tablist" aria-label="Which shop's list">
+              {shopNames.map((name, shop) => {
+                const count = errand.basket.filter((line) => (line.shop ?? 0) === shop).length;
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeShop === shop}
+                    className={activeShop === shop ? "active" : ""}
+                    onClick={() => setActiveShop(shop)}
+                  >
+                    <span>Shop {shop + 1}</span>
+                    <strong>{name}</strong>
+                    <small>{count ? `${count} ${count === 1 ? "item" : "items"}` : "Nothing yet"}</small>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {twoShops && (
+            <p className="errand-shop-tabs-help">
+              Adding to the <strong>{shopNames[activeShop]}</strong> list. Switch above to add things from the other shop.
+            </p>
+          )}
+          <GroceryPicker key={activeShop} basket={shopBasket} onChange={setShopBasket} />
         </section>
       )}
 
@@ -404,9 +495,9 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
             <div className="errand-review-row">
               <Store size={18} />
               <div>
-                <span>Supermarket</span>
-                <strong>{store?.name}</strong>
-                {quote && <small>Nearest branch: {quote.branch}</small>}
+                <span>{twoShops ? "Supermarkets" : "Supermarket"}</span>
+                <strong>{shopNames.join(" + ")}</strong>
+                {quote && <small>{twoShops ? `Rider's route: ${quote.branch} → you` : `Nearest branch: ${quote.branch}`}</small>}
               </div>
               <button type="button" className="link-button" onClick={() => setStep(0)}>Change</button>
             </div>
@@ -418,7 +509,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
               </div>
               <button type="button" className="link-button" onClick={() => setStep(1)}>Edit</button>
             </div>
-            <ErrandItemList items={errand.basket} />
+            <ErrandItemList items={errand.basket} shopNames={twoShops ? shopNames : null} shopField="shop" />
 
             <div className="errand-review-row">
               <MapPin size={18} />
@@ -448,6 +539,12 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
               <span>Errand &amp; delivery fee</span>
               <strong>{quoteLoading ? "Calculating…" : quote ? formatNaira(quote.total) : "—"}</strong>
             </div>
+            {quote?.extraStopFee > 0 && (
+              <div className="errand-price-row errand-price-sub">
+                <span>Includes second shop</span>
+                <strong>{formatNaira(quote.extraStopFee)}</strong>
+              </div>
+            )}
             {basketTotals.serviceFee > 0 && (
               <div className="errand-price-row">
                 <span>Service fee (3% of groceries)</span>
@@ -469,7 +566,8 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
             {quote && !quoteLoading && (
               <div className="live-price-distance">
                 <MapPin size={15} />
-                {quote.distanceKm} km from the store{quote.estimated ? " (estimated)" : ""}
+                {quote.distanceKm} km {twoShops ? "for the whole route" : "from the store"}
+                {quote.estimated ? " (estimated)" : ""}
               </div>
             )}
             {quoteError && <p className="live-price-hint live-price-error">{quoteError}</p>}
@@ -512,6 +610,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
                   <div className="grocery-item-text">
                     <strong>{line.name}</strong>
                     <span>
+                      {twoShops && `${shopNames[line.shop ?? 0]} · `}
                       {line.size && `${line.size} · `}
                       {formatNaira(line.unitPrice)} each
                       {!line.itemId && " (your estimate)"}

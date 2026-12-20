@@ -53,12 +53,17 @@ export const MAX_ITEM_QUANTITY = 50;
 export const MIN_CUSTOM_ITEM_PRICE = 100;
 export const MAX_CUSTOM_ITEM_PRICE = 300000;
 
-export function priceErrand(distanceKm, packageType, deliveryType) {
+// Each extra supermarket in the same order adds this, on top of the longer route.
+export const EXTRA_STOP_FEE = 1000;
+
+export function priceErrand(distanceKm, packageType, deliveryType, extraStops = 0) {
   const delivery = priceForDistance(distanceKm, packageType, deliveryType);
+  const extraStopFee = EXTRA_STOP_FEE * Math.max(0, Math.floor(Number(extraStops) || 0));
   return {
     ...delivery,
     shoppingFee: ERRAND_SHOPPING_FEE,
-    total: delivery.total + ERRAND_SHOPPING_FEE,
+    extraStopFee,
+    total: delivery.total + ERRAND_SHOPPING_FEE + extraStopFee,
   };
 }
 

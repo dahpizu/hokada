@@ -5,6 +5,15 @@ import { riderSupabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
 import ErrandItemList from "../Errand/ErrandItemList";
 import { itemsLeftToCheck, nothingFound } from "../../../shared/errandItems.js";
+import {
+  currentStopIndex,
+  directionsUrl,
+  errandStops,
+  linesAtStop,
+  linesLeftAtStop,
+  nothingFoundAtStop,
+  spentAtStops,
+} from "../../../shared/errandStops.js";
 
 const RECEIPT_BUCKET = "errand-receipts";
 
@@ -17,16 +26,27 @@ function formatNaira(amount) {
 export function ErrandJobDetails({ delivery, onUpdated, onClosed }) {
   const hasItems = Array.isArray(delivery.errand_items) && delivery.errand_items.length > 0;
   const shopping = Boolean(onUpdated) && delivery.status === "arrived" && delivery.goods_spent == null;
+  const stops = errandStops(delivery);
   return (
     <div className="rider-errand-details">
       <div className="rider-errand-badge">
         <ShoppingBasket size={16} />
-        GROCERY ERRAND
+        {stops ? `GROCERY ERRAND · ${stops.length} SHOPS` : "GROCERY ERRAND"}
       </div>
+      {stops && !shopping && (
+        <ol className="rider-errand-shops">
+          {stops.map((stop) => (
+            <li key={stop.name}>
+              <strong>{stop.name}</strong>
+              <span>{stop.address}</span>
+            </li>
+          ))}
+        </ol>
+      )}
       {hasItems && shopping ? (
         <ShoppingChecklist delivery={delivery} onUpdated={onUpdated} onClosed={onClosed} />
       ) : hasItems ? (
-        <ErrandItemList items={delivery.errand_items} />
+        <ErrandItemList items={delivery.errand_items} shopNames={stops ? stops.map((stop) => stop.name) : null} />
       ) : (
         <pre className="rider-errand-list">{delivery.shopping_list}</pre>
       )}
@@ -52,10 +72,40 @@ function ShoppingChecklist({ delivery, onUpdated, onClosed }) {
   const [replacing, setReplacing] = useState(null);
   const [replacement, setReplacement] = useState("");
   const [error, setError] = useState("");
-  const items = delivery.errand_items;
-  const left = itemsLeftToCheck(delivery);
+  const stops = errandStops(delivery);
+  const stopIndex = stops ? currentStopIndex(delivery) : 0;
+  const stop = stops?.[stopIndex];
+  // [{ line, index }]: just this shop's lines on a two-shop order.
+  const rows = stops
+    ? linesAtStop(delivery, stopIndex)
+    : delivery.errand_items.map((line, index) => ({ line, index }));
+  const left = stops ? linesLeftAtStop(delivery, stopIndex) : itemsLeftToCheck(delivery);
+  // Everything on the whole order is missing: close it with a full refund.
   const noneFound = nothingFound(delivery);
+  // Two shops: nothing at this shop, but the order goes on.
+  const noneHere = Boolean(stops) && !noneFound && nothingFoundAtStop(delivery, stopIndex);
   const [closing, setClosing] = useState(false);
+  const [skipping, setSkipping] = useState(false);
+
+  async function skipShop() {
+    const last = stopIndex === stops.length - 1;
+    const message = last
+      ? `Nothing from the ${stop.name} list is here. Finish shopping and take what you bought at the first shop to the customer?`
+      : `Nothing from the ${stop.name} list is here. Go on to ${stops[stopIndex + 1].name}?`;
+    if (!window.confirm(message)) return;
+    setSkipping(true);
+    setError("");
+    try {
+      const result = await riderApiRequest(`/api/rider/deliveries/${encodeURIComponent(delivery.id)}/skip-shop`, {
+        method: "POST",
+      });
+      onUpdated(result.delivery);
+    } catch (skipError) {
+      setError(skipError.message);
+    } finally {
+      setSkipping(false);
+    }
+  }
 
   async function closeNothingFound() {
     if (!window.confirm("Close this order? The customer gets a full refund and you won't buy anything.")) return;
@@ -92,13 +142,14 @@ function ShoppingChecklist({ delivery, onUpdated, onClosed }) {
 
   return (
     <div className="rider-checklist">
+      {stops && <ShopProgress delivery={delivery} stops={stops} stopIndex={stopIndex} />}
       <div className="rider-checklist-head">
-        <strong>Shopping list</strong>
-        <span>{left === 0 ? "All items checked ✓" : `${items.length - left} of ${items.length} checked`}</span>
+        <strong>{stop ? `${stop.name} list` : "Shopping list"}</strong>
+        <span>{left === 0 ? "All items checked ✓" : `${rows.length - left} of ${rows.length} checked`}</span>
       </div>
 
       <ul>
-        {items.map((line, index) => {
+        {rows.map(({ line, index }) => {
           const status = line.shopStatus;
           const isBusy = busy === index;
           return (
@@ -180,6 +231,19 @@ function ShoppingChecklist({ delivery, onUpdated, onClosed }) {
           );
         })}
       </ul>
+      {noneHere && (
+        <div className="rider-nothing-found">
+          <strong>Nothing from this list is at {stop.name}?</strong>
+          <p>Check with the customer in chat first. You don’t need a receipt for this shop.</p>
+          <button type="button" className="missing" disabled={skipping} onClick={skipShop}>
+            {skipping
+              ? "Saving…"
+              : stopIndex === stops.length - 1
+                ? "Nothing here — finish shopping"
+                : `Nothing here — go to ${stops[stopIndex + 1].name}`}
+          </button>
+        </div>
+      )}
       {noneFound && (
         <div className="rider-nothing-found">
           <strong>Nothing on the list is here?</strong>
@@ -197,6 +261,44 @@ function ShoppingChecklist({ delivery, onUpdated, onClosed }) {
         Only pay for what you put in the basket. Whatever you don’t spend goes back to the customer as Hokada
         Change automatically.
       </p>
+    </div>
+  );
+}
+
+// Two-shop orders: which shop the rider is at, what's done, directions.
+function ShopProgress({ delivery, stops, stopIndex }) {
+  const stop = stops[stopIndex];
+  const spentSoFar = spentAtStops(delivery);
+  return (
+    <div className="rider-shop-progress">
+      <ol>
+        {stops.map((entry, index) => (
+          <li key={entry.name} className={index < stopIndex ? "done" : index === stopIndex ? "current" : ""}>
+            <span>{index < stopIndex ? "✓" : index + 1}</span>
+            {entry.name}
+            {index < stopIndex && <small>{entry.skipped ? "nothing found" : formatNaira(entry.spent)}</small>}
+          </li>
+        ))}
+      </ol>
+      {stop && (
+        <div className="rider-shop-now">
+          <span>
+            Shop {stopIndex + 1} of {stops.length}
+          </span>
+          <strong>{stop.name}</strong>
+          <small>{stop.address}</small>
+          {stopIndex > 0 && (
+            <a className="rider-shop-directions" href={directionsUrl(stop.lat, stop.lng)} target="_blank" rel="noreferrer">
+              Directions to {stop.name} →
+            </a>
+          )}
+          {spentSoFar > 0 && (
+            <small>
+              Left to spend here: up to {formatNaira(Number(delivery.goods_budget) - spentSoFar)}
+            </small>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -229,7 +331,11 @@ function GroceryMoneyNote({ delivery }) {
 
 // Receipt photo + total. Required before the groceries count as bought.
 export function ReceiptCapture({ delivery, onSaved }) {
-  const left = itemsLeftToCheck(delivery);
+  const stops = errandStops(delivery);
+  const stopIndex = stops ? currentStopIndex(delivery) : 0;
+  const stop = stops?.[stopIndex];
+  const left = stops ? linesLeftAtStop(delivery, stopIndex) : itemsLeftToCheck(delivery);
+  const maxSpend = Number(delivery.goods_budget) - spentAtStops(delivery);
   const [file, setFile] = useState(null);
   const [total, setTotal] = useState("");
   const [saving, setSaving] = useState(false);
@@ -240,7 +346,7 @@ export function ReceiptCapture({ delivery, onSaved }) {
     const spent = Number(total);
     if (!file) return setError("Take a clear photo of the receipt.");
     if (!Number.isFinite(spent) || spent <= 0) return setError("Enter the total on the receipt.");
-    if (spent > Number(delivery.goods_budget)) {
+    if (spent > maxSpend) {
       return setError("That is above what the customer paid for groceries. Ask them in chat what to remove.");
     }
 
@@ -262,6 +368,8 @@ export function ReceiptCapture({ delivery, onSaved }) {
         `/api/rider/deliveries/${encodeURIComponent(delivery.id)}/receipt`,
         { method: "POST", body: JSON.stringify({ path, goodsSpent: spent }) }
       );
+      setFile(null);
+      setTotal("");
       onSaved(updated);
     } catch (err) {
       setError(err.message || "Could not upload the receipt.");
@@ -270,11 +378,15 @@ export function ReceiptCapture({ delivery, onSaved }) {
     }
   }
 
+  const title = stop ? `Upload the ${stop.name} receipt` : "Upload the store receipt";
+  // Nothing found at this shop: it's handled from the list above, no receipt.
+  if (stops && nothingFoundAtStop(delivery, stopIndex)) return null;
+
   if (left > 0) {
     return (
       <div className="rider-receipt-capture rider-receipt-locked">
         <strong>
-          <Receipt size={18} /> Upload the store receipt
+          <Receipt size={18} /> {title}
         </strong>
         <p>
           Mark every item on the list as found or not found first ({left} left). Then pay and upload the
@@ -287,8 +399,11 @@ export function ReceiptCapture({ delivery, onSaved }) {
   return (
     <div className="rider-receipt-capture">
       <strong>
-        <Receipt size={18} /> Upload the store receipt
+        <Receipt size={18} /> {title}
       </strong>
+      {stop && stopIndex < stops.length - 1 && (
+        <p>After this receipt, you’ll go on to {stops[stopIndex + 1].name}.</p>
+      )}
       <label className="rider-receipt-photo">
         <Camera size={18} />
         {file ? file.name : "Take photo of receipt"}
@@ -306,10 +421,10 @@ export function ReceiptCapture({ delivery, onSaved }) {
           type="number"
           inputMode="decimal"
           min="1"
-          max={delivery.goods_budget}
+          max={maxSpend}
           value={total}
           onChange={(event) => setTotal(event.target.value)}
-          placeholder={`Max ${formatNaira(delivery.goods_budget)}`}
+          placeholder={`Max ${formatNaira(maxSpend)}`}
         />
       </label>
       {error && <p className="rider-receipt-error">{error}</p>}
