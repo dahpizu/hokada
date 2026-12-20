@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import BankAccountFields from "../BankAccountFields";
 import { Landmark, Wallet } from "lucide-react";
 import { riderApiRequest } from "../../lib/riderApi";
 
@@ -12,7 +13,7 @@ export default function RiderMoneyCard({ refreshKey }) {
   const [money, setMoney] = useState(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ bankName: "", accountNumber: "", accountName: "" });
+  const [form, setForm] = useState({ bankCode: "", accountNumber: "", accountName: "", bankName: "" });
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -30,18 +31,22 @@ export default function RiderMoneyCard({ refreshKey }) {
   }, [load, refreshKey]);
 
   function startEditing() {
-    setForm(money?.bank || { bankName: "", accountNumber: "", accountName: "" });
+    setForm({ bankCode: "", accountNumber: money?.bank?.accountNumber || "", accountName: "", bankName: "" });
     setEditing(true);
   }
 
   async function saveBank(event) {
     event.preventDefault();
+    if (!form.accountName) {
+      setError("Choose your bank and enter your account number so we can check it.");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
       const result = await riderApiRequest("/api/rider/bank-details", {
         method: "POST",
-        body: JSON.stringify(form),
+        body: JSON.stringify({ bankCode: form.bankCode, accountNumber: form.accountNumber }),
       });
       setMoney((previous) => ({ ...previous, bank: result.bank }));
       setEditing(false);
@@ -54,7 +59,6 @@ export default function RiderMoneyCard({ refreshKey }) {
 
   if (!money && !error) return null;
   const balance = money?.balance;
-  const update = (field) => (event) => setForm((previous) => ({ ...previous, [field]: event.target.value }));
 
   return (
     <section className="rider-money-card">
@@ -195,32 +199,12 @@ export default function RiderMoneyCard({ refreshKey }) {
 
       {editing ? (
         <form className="rider-bank-form" onSubmit={saveBank}>
-          <label>
-            Bank
-            <input value={form.bankName} onChange={update("bankName")} placeholder="e.g. OPay, GTBank" maxLength={80} required />
-          </label>
-          <label>
-            Account number
-            <input
-              value={form.accountNumber}
-              onChange={update("accountNumber")}
-              inputMode="numeric"
-              pattern="[0-9]{10}"
-              maxLength={10}
-              placeholder="10 digits"
-              required
-            />
-          </label>
-          <label>
-            Account name
-            <input value={form.accountName} onChange={update("accountName")} placeholder="Name on the account" maxLength={120} required />
-            <small className="account-own-name">Must be your own account, in your name on HOKADA.</small>
-          </label>
+          <BankAccountFields value={form} onChange={setForm} apiRequest={riderApiRequest} />
           <div className="rider-bank-actions">
             <button type="button" className="rider-secondary-button" onClick={() => setEditing(false)}>
               Cancel
             </button>
-            <button type="submit" className="rider-primary-button" disabled={saving}>
+            <button type="submit" className="rider-primary-button" disabled={saving || !form.accountName}>
               {saving ? "Saving…" : "Save bank details"}
             </button>
           </div>

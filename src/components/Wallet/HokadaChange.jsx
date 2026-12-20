@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import BankAccountFields from "../BankAccountFields";
 import { Wallet } from "lucide-react";
 import { customerApiRequest } from "../../lib/customerApi";
 
@@ -134,7 +135,7 @@ const WITHDRAWAL_STATUS = {
 // it by bank transfer.
 function Withdrawals({ wallet, onChanged }) {
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ amount: "", bankName: "", accountNumber: "", accountName: "" });
+  const [form, setForm] = useState({ amount: "", bankCode: "", accountNumber: "", accountName: "", bankName: "" });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState({ error: "", done: "" });
   const balanceNaira = Math.floor(Number(wallet.balanceKobo || 0) / 100);
@@ -147,24 +148,27 @@ function Withdrawals({ wallet, onChanged }) {
 
   function start() {
     const last = withdrawals[0];
-    setForm({
-      amount: String(balanceNaira),
-      bankName: last?.bank_name || "",
-      accountNumber: last?.account_number || "",
-      accountName: last?.account_name || "",
-    });
+    setForm({ amount: String(balanceNaira), bankCode: "", accountNumber: last?.account_number || "", accountName: "", bankName: "" });
     setMessage({ error: "", done: "" });
     setOpen(true);
   }
 
   async function submit(event) {
     event.preventDefault();
+    if (!form.accountName) {
+      setMessage({ error: "Choose your bank and enter your account number so we can check it.", done: "" });
+      return;
+    }
     setBusy(true);
     setMessage({ error: "", done: "" });
     try {
       await customerApiRequest("/api/wallet/withdrawals", {
         method: "POST",
-        body: JSON.stringify({ ...form, amount: Number(String(form.amount).replace(/[₦,\s]/g, "")) }),
+        body: JSON.stringify({
+          amount: Number(String(form.amount).replace(/[₦,\s]/g, "")),
+          bankCode: form.bankCode,
+          accountNumber: form.accountNumber,
+        }),
       });
       setOpen(false);
       setMessage({ error: "", done: "Request sent. HOKADA will transfer it to your bank, usually within 1 working day." });
@@ -196,44 +200,13 @@ function Withdrawals({ wallet, onChanged }) {
               required
             />
           </label>
-          <label>
-            Bank
-            <input
-              list="hokada-banks"
-              value={form.bankName}
-              onChange={(event) => update("bankName", event.target.value)}
-              placeholder="e.g. GTBank, Opay, Moniepoint"
-              required
-            />
-          </label>
-          <datalist id="hokada-banks">
-            {NIGERIAN_BANKS.map((bank) => (
-              <option key={bank} value={bank} />
-            ))}
-          </datalist>
-          <label>
-            Account number
-            <input
-              inputMode="numeric"
-              maxLength={10}
-              value={form.accountNumber}
-              onChange={(event) => update("accountNumber", event.target.value.replace(/\D/g, ""))}
-              placeholder="10 digits"
-              required
-            />
-          </label>
-          <label>
-            Account name
-            <input
-              value={form.accountName}
-              onChange={(event) => update("accountName", event.target.value)}
-              placeholder="Name on the account"
-              required
-            />
-            <small className="account-own-name">Must be your own account, in your name on HOKADA.</small>
-          </label>
+          <BankAccountFields
+            value={form}
+            onChange={(next) => setForm((current) => ({ ...current, ...next }))}
+            apiRequest={customerApiRequest}
+          />
           <div className="hokada-withdraw-actions">
-            <button type="submit" className="primary-button" disabled={busy}>
+            <button type="submit" className="primary-button" disabled={busy || !form.accountName}>
               {busy ? "Sending…" : "Send request"}
             </button>
             <button type="button" className="secondary-button" disabled={busy} onClick={() => setOpen(false)}>
@@ -264,24 +237,3 @@ function Withdrawals({ wallet, onChanged }) {
     </div>
   );
 }
-
-const NIGERIAN_BANKS = [
-  "Access Bank",
-  "First Bank",
-  "GTBank",
-  "UBA",
-  "Zenith Bank",
-  "Fidelity Bank",
-  "FCMB",
-  "Union Bank",
-  "Sterling Bank",
-  "Stanbic IBTC",
-  "Wema Bank",
-  "Polaris Bank",
-  "Keystone Bank",
-  "Ecobank",
-  "Opay",
-  "Moniepoint",
-  "PalmPay",
-  "Kuda",
-];

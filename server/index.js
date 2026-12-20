@@ -199,6 +199,15 @@ const chatLimiter = rateLimit({
   message: { error: "Chat is receiving requests too quickly." },
 });
 
+// Bank account look-ups (Paystack limits these).
+const bankLookupLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many account checks. Wait a few minutes and try again." },
+});
+
 const webhookLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 120,
@@ -3104,23 +3113,23 @@ app.get("/api/wallet", requireCustomer, async (req, res) => {
 // rejects it and the money goes back.
 const MIN_WITHDRAWAL_NAIRA = 500;
 
-app.post("/api/wallet/withdrawals", chatLimiter, requireCustomer, async (req, res) => {
+app.post("/api/wallet/withdrawals", chatLimiter, bankLookupLimiter, requireCustomer, async (req, res) => {
   const amount = Number(req.body?.amount);
-  const bankName = cleanText(req.body?.bankName, 80);
   const accountNumber = String(req.body?.accountNumber || "").replace(/\s+/g, "");
-  const accountName = cleanText(req.body?.accountName, 120);
 
   if (!Number.isInteger(amount) || amount < MIN_WITHDRAWAL_NAIRA) {
     return res.status(400).json({ error: `You can withdraw from ${nairaText(MIN_WITHDRAWAL_NAIRA)}, in whole naira.` });
   }
-  if (bankName.length < 2 || accountName.length < 2) {
-    return res.status(400).json({ error: "Enter your bank name and account name." });
-  }
-  if (!/^[0-9]{10}$/.test(accountNumber)) {
-    return res.status(400).json({ error: "Account number must be 10 digits." });
+  if (!req.body?.bankCode) {
+    return res.status(400).json({ error: "Choose your bank from the list. If you don't see a list, refresh the page." });
   }
 
   try {
+    // The account name comes from the bank, never from what was typed.
+    const resolved = await resolveBankAccount(req.body.bankCode, accountNumber);
+    if (resolved.error) return res.status(400).json({ error: resolved.error });
+    const { bankName, accountName } = resolved;
+
     // Hokada Change only goes to an account in the customer's own name.
     const { data: profile } = await supabase.from("customer_profiles").select("full_name").eq("id", req.customer.id).maybeSingle();
     const names = [profile?.full_name, ...metadataNames(req.customer)].filter(Boolean);
@@ -4821,19 +4830,18 @@ async function purgeClosedRiderRecords() {
 setInterval(purgeClosedRiderRecords, 24 * 60 * 60 * 1000).unref();
 setTimeout(purgeClosedRiderRecords, 5 * 60 * 1000).unref();
 
-app.post("/api/rider/bank-details", requireRider, async (req, res) => {
-  const bankName = cleanText(req.body?.bankName, 80);
+app.post("/api/rider/bank-details", bankLookupLimiter, requireRider, async (req, res) => {
   const accountNumber = String(req.body?.accountNumber || "").replace(/\s+/g, "");
-  const accountName = cleanText(req.body?.accountName, 120);
-
-  if (bankName.length < 2 || accountName.length < 2) {
-    return res.status(400).json({ error: "Enter your bank name and account name." });
-  }
-  if (!/^[0-9]{10}$/.test(accountNumber)) {
-    return res.status(400).json({ error: "Account number must be 10 digits." });
+  if (!req.body?.bankCode) {
+    return res.status(400).json({ error: "Choose your bank from the list. If you don't see a list, tap Check for updates." });
   }
 
   try {
+    // The account name comes from the bank, never from what was typed.
+    const resolved = await resolveBankAccount(req.body.bankCode, accountNumber);
+    if (resolved.error) return res.status(400).json({ error: resolved.error });
+    const { bankName, accountName } = resolved;
+
     // Payouts only go to an account in the rider's own name.
     const kyc = await loadKyc(req.rider.id);
     const names = [kyc?.legal_name, req.riderProfile?.full_name, ...metadataNames(req.rider)].filter(Boolean);
@@ -4855,6 +4863,62 @@ app.post("/api/rider/bank-details", requireRider, async (req, res) => {
     console.error("Could not save bank details:", error.message);
     res.status(500).json({ error: "Could not save your bank details." });
   }
+});
+
+/*
+ * Bank accounts: people pick their bank from Paystack's list and HOKADA asks
+ * the bank (through Paystack) for the real account name, so nobody can type
+ * their own name over someone else's account number.
+ */
+const POPULAR_BANK_CODES = ["999992", "50515", "999991", "50211", "058", "044", "011", "033", "057"];
+let bankListCache = { at: 0, banks: [] };
+
+async function nigerianBanks() {
+  if (bankListCache.banks.length && Date.now() - bankListCache.at < 24 * 60 * 60 * 1000) return bankListCache.banks;
+  const data = await paystackRequest("/bank?country=nigeria&perPage=200&use_cursor=false");
+  const seen = new Set();
+  const banks = (data || [])
+    .filter((bank) => bank.active !== false && bank.code && !seen.has(bank.code) && seen.add(bank.code))
+    .map((bank) => ({ code: String(bank.code), name: String(bank.name) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  bankListCache = { at: Date.now(), banks };
+  return banks;
+}
+
+// { bankName, accountNumber, accountName } from the bank, or { error }.
+async function resolveBankAccount(bankCode, accountNumber) {
+  if (!/^[0-9]{10}$/.test(accountNumber)) return { error: "Account number must be 10 digits." };
+  const bank = (await nigerianBanks()).find((item) => item.code === String(bankCode || ""));
+  if (!bank) return { error: "Choose your bank from the list." };
+  try {
+    const data = await paystackRequest(
+      `/bank/resolve?account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bank.code)}`
+    );
+    const accountName = cleanText(data?.account_name, 120);
+    if (!accountName) return { error: "We couldn't find this account. Check the number and bank." };
+    return { bankName: bank.name, bankCode: bank.code, accountNumber, accountName };
+  } catch (error) {
+    console.error("Bank account check failed:", error.message);
+    return { error: "We couldn't find this account. Check the account number and bank, then try again." };
+  }
+}
+
+app.get("/api/banks", async (_req, res) => {
+  try {
+    const banks = await nigerianBanks();
+    res.json({ banks, popular: POPULAR_BANK_CODES.filter((code) => banks.some((bank) => bank.code === code)) });
+  } catch (error) {
+    console.error("Could not load banks:", error.message);
+    res.status(502).json({ error: "Could not load the list of banks. Try again." });
+  }
+});
+
+// Shows the person the real name on the account before they save it.
+app.post("/api/bank/resolve", bankLookupLimiter, requireCustomer, async (req, res) => {
+  const accountNumber = String(req.body?.accountNumber || "").replace(/\s+/g, "");
+  const result = await resolveBankAccount(req.body?.bankCode, accountNumber);
+  if (result.error) return res.status(400).json({ error: result.error });
+  res.json({ accountName: result.accountName, bankName: result.bankName });
 });
 
 // Every name HOKADA knows for a person, to check bank account names against.

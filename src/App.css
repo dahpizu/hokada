@@ -12841,3 +12841,46 @@ html.rider-offline body {
   font-weight: 600;
   color: #6b6560;
 }
+
+/* Bank account checked with the bank */
+.bank-lookup {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.bank-lookup span {
+  display: grid;
+  gap: 2px;
+}
+
+.bank-lookup.ok {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.bank-lookup.ok strong {
+  font-size: 15px;
+  color: #064e3b;
+}
+
+.bank-lookup.checking {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.bank-lookup.error {
+  display: block;
+  background: #fef2f2;
+  color: #991b1b;
+  font-weight: 600;
+}
+
+.bank-lookup .spin {
+  animation: app-update-spin 0.9s linear infinite;
+}
