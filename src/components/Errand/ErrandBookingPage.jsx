@@ -20,6 +20,7 @@ import WalletPayToggle from "../WalletPayToggle";
 import { walletSplit } from "../../lib/walletSplit";
 import { customerApiRequest } from "../../lib/customerApi";
 import { addressProblem } from "../../../shared/addressCheck.js";
+import { biggerSize, SHOPPING_SIZE_TEXT, SHOPPING_SIZES, suggestedShoppingSize } from "../../../shared/shoppingSize.js";
 import {
   EXTRA_STOP_FEE,
   MAX_GOODS_TOTAL,
@@ -28,7 +29,6 @@ import {
   priceBasket,
 } from "../../../shared/pricing.js";
 
-const BAG_LABELS = { Small: "A few items", Medium: "Weekly shop", Large: "Big stock-up" };
 
 const STEPS = [
   {
@@ -61,7 +61,7 @@ const EMPTY_ERRAND = {
   addressDetails: "",
   recipientName: "",
   recipientPhone: "",
-  packageSize: "Medium",
+  packageSize: "Small",
   deliveryType: "Standard",
   notes: "",
 };
@@ -104,7 +104,10 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
     scrollToTop();
   }, [step]);
 
-  const { supermarketIds, dropoffCoords, packageSize } = errand;
+  const { supermarketIds, dropoffCoords } = errand;
+  // Shopping size follows the list: the customer can go bigger, never smaller.
+  const minimumSize = useMemo(() => suggestedShoppingSize(errand.basket), [errand.basket]);
+  const packageSize = biggerSize(errand.packageSize, minimumSize);
   const shopsKey = supermarketIds.join(",");
 
   useEffect(() => {
@@ -258,7 +261,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
           dropoff_lng: Number(errand.dropoffCoords.lng),
           recipient_name: errand.recipientName.trim(),
           recipient_phone: errand.recipientPhone.trim(),
-          package_type: errand.packageSize,
+          package_type: packageSize,
           delivery_type: "Standard",
           notes: errand.notes.trim() || null,
         }),
@@ -450,13 +453,21 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
             <label className="simple-booking-field">
               <span>Shopping size</span>
               <select value={packageSize} onChange={(event) => update("packageSize", event.target.value)}>
-                {Object.keys(PACKAGE_FEES).map((size) => (
-                  <option key={size} value={size}>
-                    {BAG_LABELS[size]}
-                    {PACKAGE_FEES[size] ? ` · +${formatNaira(PACKAGE_FEES[size])}` : " · included"}
-                  </option>
-                ))}
+                {SHOPPING_SIZES.map((size) => {
+                  const tooSmall = biggerSize(size, minimumSize) !== size;
+                  return (
+                    <option key={size} value={size} disabled={tooSmall}>
+                      {SHOPPING_SIZE_TEXT[size].label}
+                      {PACKAGE_FEES[size] ? ` · +${formatNaira(PACKAGE_FEES[size])}` : " · included"}
+                      {tooSmall ? " (list too big)" : ""}
+                    </option>
+                  );
+                })}
               </select>
+              <small className="simple-booking-size-hint">
+                {SHOPPING_SIZE_TEXT[packageSize].hint}
+                {minimumSize !== "Small" && packageSize === minimumSize ? " · picked from your list" : ""}
+              </small>
             </label>
 
           </div>

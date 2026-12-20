@@ -7812,7 +7812,8 @@ textarea {
    Shopping wizard (4 steps)
    ========================================================= */
 .errand-wizard {
-  padding-bottom: 110px;
+  /* The footer below already leaves room for the Continue / Pay bar. */
+  padding-bottom: 8px;
 }
 
 .wizard-steps {
@@ -14222,3 +14223,11 @@ html.rider-offline body {
 }
 
 
+
+.simple-booking-size-hint {
+  display: block;
+  margin-top: 5px;
+  color: #6b7280;
+  font-size: 12.5px;
+  line-height: 1.35;
+}

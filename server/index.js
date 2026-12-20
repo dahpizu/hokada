@@ -51,6 +51,7 @@ import {
 import { inServiceArea, SERVICE_AREA_MESSAGE } from "../shared/serviceArea.js";
 import { RIDER_LEVELS, riderLevel } from "../shared/riderTrust.js";
 import { distanceToTrip, MAX_TRIP_JOBS, tripBlockReason } from "../shared/trips.js";
+import { biggerSize, suggestedShoppingSize } from "../shared/shoppingSize.js";
 import {
   CUSTOMER_CANCELLABLE_STATUSES,
   canCancelWithFee,
@@ -3896,6 +3897,8 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
     if (basket.error) {
       return res.status(400).json({ error: basket.error });
     }
+    // Big or heavy lists need a bigger shopping size (and a rider who can carry it).
+    body.package_type = biggerSize(body.package_type, suggestedShoppingSize(basket.lines));
     if (shops.length > 1) {
       const empty = shops.find((_shop, index) => !basket.lines.some((line) => line.stop === index));
       if (empty) return res.status(400).json({ error: `Add at least one item for ${empty.supermarketName}, or remove it.` });
