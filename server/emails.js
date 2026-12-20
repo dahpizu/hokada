@@ -15,7 +15,7 @@ function escapeHtml(value) {
 
 export function firstName(user) {
   const meta = user?.user_metadata || {};
-  const full = String(meta.full_name || meta.name || "").trim();
+  const full = String(meta.first_name || meta.full_name || meta.name || "").trim();
   if (full) return full.split(/\s+/)[0].slice(0, 40);
   return "";
 }
@@ -57,17 +57,31 @@ export const TEMPLATES = {
       footer: "You’re getting this email because you created a HOKADA account. HOKADA · Lagos, Nigeria",
     }),
   }),
-  rider_received: (name) => ({
-    subject: "Thanks for registering as a HOKADA rider",
+  rider_welcome: (name) => ({
+    subject: "Welcome to HOKADA, let’s get you riding 🛵",
     html: layout({
       logo: RIDER_LOGO_URL,
-      heading: "We’ve received your details",
+      heading: "Welcome to HOKADA!",
       paragraphs: [
         hello(name),
-        "Thank you for registering as a HOKADA rider. Welcome to the team!",
-        "We’ve received your details, photos and guarantor. HOKADA will review them and may call your guarantor. This usually takes less than 24 hours.",
-        "<strong>What happens next:</strong> once you’re approved, you’ll get a notification. Go online in the rider app to start getting delivery jobs. Your first 3 deliveries are a trial; after that, add your NIN and ID in the app to keep working.",
+        "Your email is verified. Thank you for choosing to ride with HOKADA. We’re glad to have you.",
+        "<strong>Your next step:</strong> open the rider app and finish your profile: a few details about you, a selfie, a photo of your vehicle, and a guarantor. It takes about 3 minutes.",
+        "Once HOKADA approves you (usually within 24 hours), go online and start earning on deliveries across Lagos.",
         "Questions? Just reply to this email.",
+      ],
+      button: { label: "Finish my profile", url: `${APP_URL}rider/` },
+      footer: "You’re getting this email because you signed up as a HOKADA rider. HOKADA · Lagos, Nigeria",
+    }),
+  }),
+  rider_received: (name) => ({
+    subject: "We got your details ✓",
+    html: layout({
+      logo: RIDER_LOGO_URL,
+      heading: "Thanks, we got your details",
+      paragraphs: [
+        hello(name),
+        "Your rider profile is with HOKADA now. We’ll review it and may call your guarantor. This usually takes less than 24 hours.",
+        "You’ll get a notification and an email as soon as you’re approved. Your first 3 deliveries are a trial; after that, you’ll add your NIN and ID in the app.",
       ],
       button: { label: "Open the rider app", url: `${APP_URL}rider/` },
       footer: "You’re getting this email because you registered as a HOKADA rider. HOKADA · Lagos, Nigeria",

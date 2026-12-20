@@ -133,6 +133,14 @@ export default function RiderApp() {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
+  // New riders get a welcome email after verifying their email (the server sends it once).
+  const sessionUser = session?.user;
+  useEffect(() => {
+    if (!sessionUser?.id || !sessionUser.email_confirmed_at) return;
+    if (sessionUser.app_metadata?.emails?.rider_welcome) return;
+    riderApiRequest("/api/welcome", { method: "POST" }).catch(() => {});
+  }, [sessionUser?.id, sessionUser?.email_confirmed_at, sessionUser?.app_metadata?.emails?.rider_welcome]);
+
   const activeDeliveryRef = useRef(null);
   const riderProfileRef = useRef(null);
   const loadDeliveryRef = useRef(null);

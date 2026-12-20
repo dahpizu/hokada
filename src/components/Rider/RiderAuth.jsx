@@ -127,6 +127,7 @@ export default function RiderAuth({ onLogin }) {
             emailRedirectTo: confirmRedirect,
             data: {
               full_name: name.trim(),
+              first_name: name.trim().split(/\s+/)[0],
               role: "rider",
               vehicle_type: vehicleType,
             },

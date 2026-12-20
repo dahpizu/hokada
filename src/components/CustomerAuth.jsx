@@ -188,7 +188,7 @@ export default function CustomerAuth({ onAuthenticated }) {
           password,
           options: {
             emailRedirectTo: confirmRedirect,
-            data: { full_name: fullName.trim(), phone: phone.trim() },
+            data: { full_name: fullName.trim(), first_name: fullName.trim().split(/\s+/)[0], phone: phone.trim() },
             captchaToken,
           },
         });

@@ -5580,18 +5580,14 @@ app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
   }
 });
 
-// The customer app calls this after sign-in; new customers get a welcome email once.
+// The customer and rider apps call this after sign-in; new accounts get a welcome email once.
 const WELCOME_EMAIL_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 app.post("/api/welcome", chatLimiter, requireCustomer, (req, res) => {
   const user = req.customer;
   const isNew = Date.now() - new Date(user.created_at).getTime() < WELCOME_EMAIL_MAX_AGE_MS;
-  const due =
-    emails.enabled &&
-    isNew &&
-    Boolean(user.email_confirmed_at) &&
-    user.user_metadata?.role !== "rider" &&
-    !user.app_metadata?.emails?.customer_welcome;
-  if (due) emails.sendOnce(user.id, "customer_welcome");
+  const kind = user.user_metadata?.role === "rider" ? "rider_welcome" : "customer_welcome";
+  const due = emails.enabled && isNew && Boolean(user.email_confirmed_at) && !user.app_metadata?.emails?.[kind];
+  if (due) emails.sendOnce(user.id, kind);
   res.json({ ok: true });
 });
 
