@@ -214,6 +214,7 @@ export default function RiderMoneyCard({ refreshKey }) {
           <label>
             Account name
             <input value={form.accountName} onChange={update("accountName")} placeholder="Name on the account" maxLength={120} required />
+            <small className="account-own-name">Must be your own account, in your name on HOKADA.</small>
           </label>
           <div className="rider-bank-actions">
             <button type="button" className="rider-secondary-button" onClick={() => setEditing(false)}>

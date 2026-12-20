@@ -12833,3 +12833,11 @@ html.rider-offline body {
   font-size: 18px;
   color: #1d3564;
 }
+
+.account-own-name {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b6560;
+}

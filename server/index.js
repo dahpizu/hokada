@@ -36,6 +36,7 @@ import {
 } from "../shared/deliverySlots.js";
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
 import { adminNewRiderEmail, createEmailService } from "./emails.js";
+import { accountNameMatches } from "../shared/nameMatch.js";
 import { inServiceArea, SERVICE_AREA_MESSAGE } from "../shared/serviceArea.js";
 import { distanceToTrip, MAX_TRIP_JOBS, tripBlockReason } from "../shared/trips.js";
 import {
@@ -3120,6 +3121,12 @@ app.post("/api/wallet/withdrawals", chatLimiter, requireCustomer, async (req, re
   }
 
   try {
+    // Hokada Change only goes to an account in the customer's own name.
+    const { data: profile } = await supabase.from("customer_profiles").select("full_name").eq("id", req.customer.id).maybeSingle();
+    const names = [profile?.full_name, ...metadataNames(req.customer)].filter(Boolean);
+    if (!accountNameMatches(accountName, names)) {
+      return res.status(400).json({ error: accountNameError(names) });
+    }
     const { data: id, error } = await supabase.rpc("request_wallet_withdrawal", {
       p_customer_id: req.customer.id,
       p_amount_kobo: amount * 100,
@@ -4827,6 +4834,12 @@ app.post("/api/rider/bank-details", requireRider, async (req, res) => {
   }
 
   try {
+    // Payouts only go to an account in the rider's own name.
+    const kyc = await loadKyc(req.rider.id);
+    const names = [kyc?.legal_name, req.riderProfile?.full_name, ...metadataNames(req.rider)].filter(Boolean);
+    if (!accountNameMatches(accountName, names)) {
+      return res.status(400).json({ error: accountNameError(names) });
+    }
     const { error } = await supabase
       .from("rider_profiles")
       .update({
@@ -4843,6 +4856,17 @@ app.post("/api/rider/bank-details", requireRider, async (req, res) => {
     res.status(500).json({ error: "Could not save your bank details." });
   }
 });
+
+// Every name HOKADA knows for a person, to check bank account names against.
+function metadataNames(user) {
+  const meta = user?.user_metadata || {};
+  return [meta.full_name, meta.name, [meta.first_name, meta.last_name].filter(Boolean).join(" ")].filter(Boolean);
+}
+
+function accountNameError(names) {
+  const shown = names.find(Boolean);
+  return `The account must be in your own name${shown ? ` (${shown})` : ""}. Use your own bank account; we can't pay into someone else's.`;
+}
 
 // Customer withdrawals of Hokada Change waiting for HOKADA to pay.
 app.get("/api/admin/withdrawals", ...admin, async (_req, res) => {

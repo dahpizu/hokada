@@ -230,6 +230,7 @@ function Withdrawals({ wallet, onChanged }) {
               placeholder="Name on the account"
               required
             />
+            <small className="account-own-name">Must be your own account, in your name on HOKADA.</small>
           </label>
           <div className="hokada-withdraw-actions">
             <button type="submit" className="primary-button" disabled={busy}>
