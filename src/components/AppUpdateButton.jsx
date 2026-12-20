@@ -13,7 +13,7 @@ async function getRegistration() {
 }
 
 /*
- * "Up to date" pill: tap to refresh the page's data and check for a newer
+ * "Check for updates" pill: tap to refresh the page's data and check for a newer
  * version of the app. When a newer version has downloaded, it turns into
  * "Update" and a tap loads it, so nobody is stuck on an old copy.
  */
@@ -61,12 +61,18 @@ export default function AppUpdateButton({ onRefresh, className = "" }) {
       return;
     }
     setState("done");
-    setTimeout(() => setState((current) => (current === "done" ? "idle" : current)), 2500);
+    setTimeout(() => setState((current) => (current === "done" ? "idle" : current)), 3000);
   }
 
   const label =
-    state === "available" ? "Update" : state === "checking" ? "Checking…" : state === "done" ? "Up to date ✓" : "Up to date";
-  const Icon = state === "available" ? Sparkles : state === "checking" ? RefreshCw : CheckCircle2;
+    state === "available"
+      ? "Update now"
+      : state === "checking"
+        ? "Checking…"
+        : state === "done"
+          ? "You’re up to date ✓"
+          : "Check for updates";
+  const Icon = state === "available" ? Sparkles : state === "done" ? CheckCircle2 : RefreshCw;
 
   return (
     <button
@@ -76,7 +82,9 @@ export default function AppUpdateButton({ onRefresh, className = "" }) {
       aria-label={state === "available" ? "A new version is ready. Tap to update." : "Refresh and check for updates"}
     >
       <Icon size={15} className={state === "checking" ? "spin" : ""} />
-      {label}
+      <span className="app-update-full">{label}</span>
+      <span className="app-update-mid">{state === "idle" ? "Check updates" : state === "done" ? "Up to date ✓" : label}</span>
+      <span className="app-update-short">{state === "idle" ? "Update?" : state === "done" ? "Up to date ✓" : label}</span>
     </button>
   );
 }

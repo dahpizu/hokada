@@ -12685,3 +12685,55 @@ html.rider-offline body {
   height: 100%;
   border: 0;
 }
+
+.app-update-button.idle {
+  border-color: #e2e8f0;
+  background: #ffffff;
+  color: #1d3564;
+}
+
+@media (max-width: 380px) {
+  .app-update-button {
+    padding: 8px 10px;
+    font-size: 11.5px;
+  }
+}
+
+.app-update-button svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.app-update-short {
+  display: none;
+}
+
+.rider-brand {
+  white-space: nowrap;
+}
+
+.app-update-mid {
+  display: none;
+}
+
+@media (max-width: 430px) {
+  .app-update-full {
+    display: none;
+  }
+
+  .app-update-mid {
+    display: inline;
+  }
+}
+
+@media (max-width: 370px) {
+  .app-update-mid {
+    display: none;
+  }
+
+  .app-update-short {
+    display: inline;
+  }
+}
