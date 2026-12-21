@@ -35,6 +35,7 @@ import {
   Tag,
   Users,
   Wallet,
+  ChevronDown,
 } from "lucide-react";
 import NotificationPrompt from "../NotificationPrompt";
 import { WhatsAppIcon } from "../WhatsAppButton";
@@ -1274,6 +1275,32 @@ const CUSTOMER_FILTERS = [
   { id: "unconfirmed", label: "Not confirmed" },
 ];
 
+// Which cards are open (tap a short card to see everything).
+function useOpenCards() {
+  const [open, setOpen] = useState(() => new Set());
+  const toggle = (id) =>
+    setOpen((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  return [open, toggle];
+}
+
+// Tiny icons for the short card: app or browser, notifications on or off.
+function UsageIcons({ usage }) {
+  if (!usage) return null;
+  return (
+    <span className="admin-summary-icons" aria-label="How they use HOKADA">
+      <span title={usage.mode === "app" ? "Uses the app" : usage.mode === "browser" ? "Uses the browser" : "Not seen yet"}>
+        {usage.mode === "app" ? "📱" : usage.mode === "browser" ? "🌐" : "—"}
+      </span>
+      <span title={usage.notifications ? "Notifications on" : "Notifications off"}>{usage.notifications ? "🔔" : "🔕"}</span>
+    </span>
+  );
+}
+
 // How someone uses HOKADA: installed app or browser, notifications, Face ID, last seen.
 function UsageChips({ usage }) {
   if (!usage) return null;
@@ -1304,6 +1331,7 @@ function Customers() {
   const { data, setData, error, loading, reload } = useAdminData("/api/admin/customers");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
+  const [openCards, toggleCard] = useOpenCards();
 
   const totals = data?.totals;
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -1369,16 +1397,33 @@ function Customers() {
 
       <div className="admin-list">
         {list.map((customer) => (
-          <article key={customer.id} className="admin-card">
-            <div className="admin-card-top">
-              <strong className="admin-rider-name">
-                {customer.name || "No name"}
-                {customer.isAdmin && <span className="admin-online">Admin</span>}
-              </strong>
-              <span className={`kyc-status ${customer.emailConfirmed ? "verified" : "submitted"}`}>
-                {customer.emailConfirmed ? "Confirmed" : "Email not confirmed"}
+          <article key={customer.id} className={`admin-card admin-card-short${openCards.has(customer.id) ? " is-open" : ""}`}>
+            <button
+              type="button"
+              className="admin-card-summary"
+              onClick={() => toggleCard(customer.id)}
+              aria-expanded={openCards.has(customer.id)}
+            >
+              <span className="admin-summary-main">
+                <strong className="admin-rider-name">
+                  {customer.name || "No name"}
+                  {customer.isAdmin && <span className="admin-online">Admin</span>}
+                </strong>
+                <small>
+                  {customer.phone || customer.email || "No contact"} ·{" "}
+                  {customer.orders === 0 ? "no orders" : `${customer.orders} order${customer.orders === 1 ? "" : "s"}`}
+                </small>
               </span>
-            </div>
+              <span className="admin-summary-side">
+                <span className={`kyc-status ${customer.emailConfirmed ? "verified" : "submitted"}`}>
+                  {customer.emailConfirmed ? "Confirmed" : "Not confirmed"}
+                </span>
+                <UsageIcons usage={customer.usage} />
+              </span>
+              <ChevronDown size={18} className="admin-summary-chevron" aria-hidden="true" />
+            </button>
+            {openCards.has(customer.id) && (
+            <>
             <UsageChips usage={customer.usage} />
             <dl className="admin-facts">
               <div>
@@ -1433,6 +1478,8 @@ function Customers() {
               <div className="admin-actions">
                 <ConfirmEmailButton userId={customer.id} onConfirmed={() => markConfirmed(customer.id)} />
               </div>
+            )}
+            </>
             )}
           </article>
         ))}
@@ -2053,6 +2100,7 @@ function Riders() {
   // { riderId, text }: shown on that rider's card after a change.
   const [cardMessage, setCardMessage] = useState(null);
   const setActionMessage = (text, riderId) => setCardMessage(text ? { riderId, text } : null);
+  const [openCards, toggleCard] = useOpenCards();
   const [reviewing, setReviewing] = useState(null);
   const [checkLevel, setCheckLevel] = useState(null);
 
@@ -2160,24 +2208,39 @@ function Riders() {
               {list.map((rider) => {
                 const vehicle = VEHICLE_TYPES[rider.vehicle_type];
                 return (
-                  <article key={rider.id} className="admin-card">
-                    <div className="admin-card-top">
-                      <strong className="admin-rider-name">
-                        {rider.full_name || "No name"}
-                        {rider.is_online && <span className="admin-online">● Online</span>}
-                      </strong>
-                      <span className="admin-kind">
-                        {vehicle?.emoji} {vehicle?.label || rider.vehicle_type}
+                  <article key={rider.id} className={`admin-card admin-card-short${openCards.has(rider.id) ? " is-open" : ""}`}>
+                    <button
+                      type="button"
+                      className="admin-card-summary"
+                      onClick={() => toggleCard(rider.id)}
+                      aria-expanded={openCards.has(rider.id)}
+                    >
+                      <span className="admin-summary-main">
+                        <strong className="admin-rider-name">
+                          {rider.full_name || "No name"}
+                          {rider.is_online && <span className="admin-online">● Online</span>}
+                        </strong>
+                        <small>
+                          {vehicle?.emoji} {vehicle?.label || rider.vehicle_type} · {rider.phone || "No phone"}
+                        </small>
                       </span>
-                    </div>
+                      <span className="admin-summary-side">
+                        <span className={`kyc-status ${rider.kyc_status}`}>
+                          {rider.approval_status === "rejected"
+                            ? "Suspended"
+                            : rider.kyc_status === "verified" && !rider.identity_verified
+                              ? "Basic check ✓"
+                              : KYC_LABELS[rider.kyc_status] || rider.kyc_status}
+                        </span>
+                        <UsageIcons usage={rider.usage} />
+                      </span>
+                      <ChevronDown size={18} className="admin-summary-chevron" aria-hidden="true" />
+                    </button>
+                    {openCards.has(rider.id) && (
+                    <>
                     <span className="admin-verify-level" title="Email → Bank confirmed → NIN and ID approved">
                       <VerificationBars steps={riderVerificationSteps(rider)} compact />
                       {rider.bank_checked_at ? "Bank ✓" : "No bank"}
-                    </span>
-                    <span className={`kyc-status ${rider.kyc_status}`}>
-                      {rider.kyc_status === "verified" && !rider.identity_verified
-                        ? "Basic check ✓"
-                        : KYC_LABELS[rider.kyc_status] || rider.kyc_status}
                     </span>
                     <UsageChips usage={rider.usage} />
                     <dl className="admin-facts">
@@ -2330,6 +2393,8 @@ function Riders() {
                         </button>
                       )}
                     </div>
+                    </>
+                    )}
                   </article>
                 );
               })}
