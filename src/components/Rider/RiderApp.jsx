@@ -824,11 +824,6 @@ export default function RiderApp() {
             </span>
           </button>
         )}
-        {riderProfile?.approval_status === "approved" && (
-          <p className="rider-location-note">
-            📍 While you're online or on a job, HOKADA keeps a record of where you are, for your safety and our customers'.
-          </p>
-        )}
 
         {/* Shown just above the tab bar, so it's seen wherever the button was. */}
         {message && (
