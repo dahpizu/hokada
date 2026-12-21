@@ -158,13 +158,24 @@ export default function RiderApp() {
   const loadDeliveryRef = useRef(null);
   // Where the rider is, so jobs near them come first. Only while online.
   const positionRef = useRef(null);
+  const lastLocationSentRef = useRef(0);
   useEffect(() => {
     if (!isOnline || !navigator.geolocation) return undefined;
     let active = true;
     const locate = () =>
       navigator.geolocation.getCurrentPosition(
         ({ coords }) => {
-          if (active) positionRef.current = { lat: coords.latitude, lng: coords.longitude };
+          if (!active) return;
+          positionRef.current = { lat: coords.latitude, lng: coords.longitude };
+          // Every few minutes, HOKADA keeps where you are while online (for safety).
+          if (Date.now() - lastLocationSentRef.current < 4 * 60 * 1000) return;
+          lastLocationSentRef.current = Date.now();
+          riderApiRequest("/api/rider/location", {
+            method: "POST",
+            body: JSON.stringify({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }),
+          }).catch(() => {
+            lastLocationSentRef.current = 0;
+          });
         },
         () => {},
         { maximumAge: 60000, timeout: 15000 }
@@ -812,6 +823,11 @@ export default function RiderApp() {
               </span>
             </span>
           </button>
+        )}
+        {riderProfile?.approval_status === "approved" && (
+          <p className="rider-location-note">
+            📍 While you're online or on a job, HOKADA keeps a record of where you are, for your safety and our customers'.
+          </p>
         )}
 
         {/* Shown just above the tab bar, so it's seen wherever the button was. */}

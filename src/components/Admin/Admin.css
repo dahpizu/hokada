@@ -2296,3 +2296,16 @@
   padding-bottom: 10px;
   border-bottom: 1px solid #eef0f3;
 }
+
+/* Rider location history */
+.rider-locations { display: grid; gap: 10px; margin: 6px 0 12px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 14px; background: #f8fafc; }
+.rider-locations h4 { margin: 4px 0 0; font-size: 14px; color: #14213d; }
+.rider-location-last { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: #fff7ed; color: #9a3412; text-decoration: none; }
+.rider-location-last span, .rider-location-places a { display: grid; gap: 2px; }
+.rider-location-last small, .rider-location-places small { color: #64748b; font-weight: 600; }
+.rider-location-places { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.rider-location-places a { padding: 9px 12px; border-radius: 12px; background: #fff; border: 1px solid #e2e8f0; color: #14213d; text-decoration: none; }
+.rider-location-places .rider-location-open { color: #ea580c; }
+.rider-location-recent { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: #475569; }
+.rider-locations details summary { cursor: pointer; font-size: 13px; font-weight: 700; color: #334155; }
+.rider-locations-muted { margin: 0; color: #64748b; font-size: 13px; line-height: 1.4; }

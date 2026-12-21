@@ -36,6 +36,7 @@ import {
   Users,
   Wallet,
   ChevronDown,
+  MapPin,
 } from "lucide-react";
 import NotificationPrompt from "../NotificationPrompt";
 import { WhatsAppIcon } from "../WhatsAppButton";
@@ -1822,6 +1823,83 @@ function CallLink({ phone }) {
   );
 }
 
+const PART_OF_DAY = { morning: "mostly mornings", afternoon: "mostly afternoons", evening: "mostly evenings", night: "mostly at night" };
+const mapsLink = (lat, lng) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+function hoursLabel(minutes) {
+  if (minutes < 60) return `about ${Math.max(minutes, 4)} min`;
+  const hours = Math.round(minutes / 60);
+  return `about ${hours} hour${hours === 1 ? "" : "s"}`;
+}
+
+// Where a rider has been while online or on a job (last 90 days).
+function RiderLocations({ rider }) {
+  const [data, setData] = useState(null);
+  const [loadError, setLoadError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    customerApiRequest(`/api/admin/riders/${rider.id}/locations`)
+      .then((result) => active && setData(result))
+      .catch((error) => active && setLoadError(error.message));
+    return () => {
+      active = false;
+    };
+  }, [rider.id]);
+
+  if (loadError) return <Notice error={loadError} />;
+  if (!data) return <p className="rider-locations-muted">Loading locations…</p>;
+  return (
+    <div className="rider-locations">
+      <p className="rider-locations-muted">
+        Recorded only while {rider.full_name || "this rider"} is online or on a job, kept {data.keepDays} days. Each look is saved in Activity.
+      </p>
+      {!data.last ? (
+        <p className="rider-locations-muted">No locations yet. They appear once the rider goes online with location turned on.</p>
+      ) : (
+        <>
+          <a className="rider-location-last" href={mapsLink(data.last.lat, data.last.lng)} target="_blank" rel="noopener noreferrer">
+            <MapPin size={16} />
+            <span>
+              <strong>Last seen {whenLabel(data.last.at)}</strong>
+              <small>{data.last.onJob ? "On a job" : "Online"} · Open in Google Maps</small>
+            </span>
+          </a>
+          <h4>Where they spend most time</h4>
+          <ol className="rider-location-places">
+            {data.places.map((place, index) => (
+              <li key={`${place.lat},${place.lng}`}>
+                <a href={mapsLink(place.lat, place.lng)} target="_blank" rel="noopener noreferrer">
+                  <strong>
+                    {index + 1}. {hoursLabel(place.minutes)} · {place.days} day{place.days === 1 ? "" : "s"}
+                  </strong>
+                  <small>
+                    {PART_OF_DAY[place.mostly]}
+                    {place.onJobShare >= 50 ? " · mostly on jobs" : ""} · last {whenLabel(place.lastSeen)}
+                  </small>
+                  <small className="rider-location-open">Open in Google Maps</small>
+                </a>
+              </li>
+            ))}
+          </ol>
+          <details>
+            <summary>Latest points ({data.points} in total)</summary>
+            <ul className="rider-location-recent">
+              {data.recent.map((point) => (
+                <li key={point.at}>
+                  <a href={mapsLink(point.lat, point.lng)} target="_blank" rel="noopener noreferrer">
+                    {whenLabel(point.at)}
+                  </a>{" "}
+                  · {point.onJob ? "on a job" : "online"}
+                </li>
+              ))}
+            </ul>
+          </details>
+        </>
+      )}
+    </div>
+  );
+}
+
 function KycReview({ rider, onDone }) {
   const [kyc, setKyc] = useState(null);
   const [loadError, setLoadError] = useState("");
@@ -2102,6 +2180,7 @@ function Riders() {
   const setActionMessage = (text, riderId) => setCardMessage(text ? { riderId, text } : null);
   const [openCards, toggleCard] = useOpenCards();
   const [reviewing, setReviewing] = useState(null);
+  const [locating, setLocating] = useState(null);
   const [checkLevel, setCheckLevel] = useState(null);
 
   useEffect(() => {
@@ -2344,6 +2423,7 @@ function Riders() {
                         }}
                       />
                     )}
+                    {locating === rider.id && <RiderLocations rider={rider} />}
                     <div className="admin-actions">
                       {rider.email && !rider.email_confirmed && (
                         <ConfirmEmailButton userId={rider.id} onConfirmed={reload} />
@@ -2360,6 +2440,15 @@ function Riders() {
                           onClick={() => setReviewing(reviewing === rider.id ? null : rider.id)}
                         >
                           {reviewing === rider.id ? "Hide details" : rider.kyc_status === "submitted" ? "Check details" : "View details"}
+                        </button>
+                      )}
+                      {(rider.approval_status === "approved" || rider.approval_status === "rejected") && (
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => setLocating(locating === rider.id ? null : rider.id)}
+                        >
+                          <MapPin size={15} /> {locating === rider.id ? "Hide locations" : "Locations"}
                         </button>
                       )}
                       {rider.approval_status !== "approved" && (rider.kyc_status === "verified" || checkLevel === "off") && (

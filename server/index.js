@@ -86,6 +86,7 @@ import {
   priceBasket,
   priceErrand,
 } from "../shared/pricing.js";
+import { createRiderLocations, summarisePlaces, validPoint } from "./riderLocations.js";
 import {
   DEFAULT_VEHICLE_TYPE,
   VEHICLE_TYPES,
@@ -143,6 +144,9 @@ const push = createPushService({
   privateKey: (process.env.VAPID_PRIVATE_KEY || "").trim(),
   subject: (process.env.VAPID_SUBJECT || "https://dahpizu.github.io/hokada/").trim(),
 });
+
+// Where riders have been while working (see riderLocations.js).
+const riderLocations = createRiderLocations({ supabase });
 
 // Delivery codes and share-tracking links (see handover.js).
 const handover = createHandover(process.env.HANDOVER_SECRET || SUPABASE_SERVICE_ROLE_KEY || "hokada-local-only");
@@ -2321,6 +2325,21 @@ app.post("/api/rider/online-status", requireRider, async (req, res) => {
   }
 });
 
+// While a rider is online (app open), the app sends where they are every few
+// minutes. Kept for safety, admin only (riders are told in the app).
+app.post("/api/rider/location", riderLocationLimiter, requireRider, async (req, res) => {
+  const point = validPoint(req.body);
+  if (!point) return res.status(400).json({ error: "Invalid location." });
+  if (req.riderProfile.approval_status !== "approved" || !req.riderProfile.is_online) return res.json({ saved: false });
+  try {
+    const saved = await riderLocations.record(req.rider.id, point);
+    return res.json({ saved });
+  } catch (error) {
+    console.error("Could not save rider location point:", error.message);
+    return res.status(500).json({ error: "Could not save your location." });
+  }
+});
+
 /*
  * Booking scheduled jobs ahead. "booked" = reserved by a rider, not started.
  */
@@ -2905,6 +2924,7 @@ app.post("/api/rider/deliveries/:deliveryId/location", riderLocationLimiter, req
     );
 
     if (error) throw error;
+    await riderLocations.record(req.rider.id, validPoint(req.body), { onJob: true });
     return res.json({ success: true });
   } catch (error) {
     console.error("Could not save rider location:", error.message);
@@ -7637,6 +7657,35 @@ app.post("/api/admin/settings", ...admin, async (req, res) => {
   } catch (error) {
     console.error("Could not save app settings:", error.message);
     res.status(500).json({ error: "Could not save the setting." });
+  }
+});
+
+// Where a rider has been (last 90 days), to follow up on a missing order.
+// Every look is written to the activity log.
+app.get("/api/admin/riders/:riderId/locations", ...admin, async (req, res) => {
+  if (!isUuid(req.params.riderId)) return res.status(400).json({ error: "Invalid rider." });
+  try {
+    const pings = await riderLocations.history(req.params.riderId);
+    const latest = pings[0] || null;
+    logActivity({
+      userId: req.params.riderId,
+      role: "rider",
+      byAdmin: true,
+      kind: "rider_locations_viewed",
+      summary: `${req.customer.email || "An admin"} looked at this rider's location history`,
+    });
+    res.json({
+      keepDays: 90,
+      points: pings.length,
+      last: latest
+        ? { lat: latest.latitude, lng: latest.longitude, at: latest.recorded_at, onJob: latest.on_job, accuracy: latest.accuracy }
+        : null,
+      places: summarisePlaces(pings),
+      recent: pings.slice(0, 15).map((ping) => ({ lat: ping.latitude, lng: ping.longitude, at: ping.recorded_at, onJob: ping.on_job })),
+    });
+  } catch (error) {
+    console.error("Could not load rider locations:", error.message);
+    res.status(500).json({ error: "Could not load this rider's locations." });
   }
 });
 
