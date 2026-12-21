@@ -18,6 +18,9 @@
   const params = new URLSearchParams(window.location.search);
   // Links like hokada.ng/?from=tiktok still show the website.
   const onlyTracking = [...params.keys()].every((key) => key === "from" || key.startsWith("utm_"));
+  // #riders, #faq… are sections of the front page, not app links.
+  const sectionHash = /^#(top|how|deliver|safe|riders|faq)$/.test(window.location.hash);
+  const appHash = Boolean(window.location.hash) && !sectionHash;
   // Opened from a Home Screen icon (older icons point at the root address).
   const installedApp =
     window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
@@ -25,9 +28,13 @@
   // app; old ?app=admin links move there.
   if (params.get("app") === "admin" && !path.startsWith("/admin")) {
     window.location.replace("/admin/" + window.location.hash);
+  } else if (/^\/app\/?$/.test(path) && sectionHash && !installedApp) {
+    // Older links like hokada.ng/app/#riders belong on the front page.
+    window.location.replace("/" + window.location.search + window.location.hash);
+    return;
   } else if (
     (path === "/" || path === "/index.html") &&
-    ((window.location.search && !onlyTracking) || window.location.hash || installedApp)
+    ((window.location.search && !onlyTracking) || appHash || installedApp)
   ) {
     // The customer app lives at /app/ so each app installs on its
     // own. Old links (and sign-in links) move there, keeping their details.
@@ -35,7 +42,7 @@
     window.location.replace("/app/" + window.location.search + window.location.hash);
   }
   const isLanding =
-    (path === "/" || path === "/index.html") && onlyTracking && !window.location.hash && !installedApp;
+    (path === "/" || path === "/index.html") && onlyTracking && !appHash && !installedApp;
   const isAdmin = params.get("app") === "admin" || path.startsWith("/admin");
   const isRider = !isAdmin && (path.startsWith("/rider") || params.get("app") === "rider");
   if (isLanding) {

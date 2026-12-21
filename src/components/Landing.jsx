@@ -391,6 +391,15 @@ export default function Landing() {
     return () => document.body.classList.remove("hk-body");
   }, []);
 
+  // Opened as hokada.ng/#riders (reload, shared link): go to that section
+  // once the page has drawn, since the browser looked before it existed.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!id) return;
+    const timer = setTimeout(() => document.getElementById(id)?.scrollIntoView(), 150);
+    return () => clearTimeout(timer);
+  }, []);
+
   // Sections slide in as you scroll.
   useEffect(() => {
     const items = document.querySelectorAll("[data-reveal]");

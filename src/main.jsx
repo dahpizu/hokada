@@ -46,7 +46,10 @@ const RootApp = isAdminApp ? AdminApp : isRiderApp ? RiderApp : App;
 const installedApp =
   window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
 const onlyTracking = [...params.keys()].every((key) => key === "from" || key.startsWith("utm_"));
-const isLanding = (path === "/" || path === "/index.html") && onlyTracking && !window.location.hash && !installedApp;
+// #riders, #faq… are sections of the front page, not app links.
+const sectionHash = /^#(top|how|deliver|safe|riders|faq)$/.test(window.location.hash);
+const isLanding =
+  (path === "/" || path === "/index.html") && onlyTracking && (!window.location.hash || sectionHash) && !installedApp;
 
 if (isLanding) {
   createRoot(document.getElementById("root")).render(
