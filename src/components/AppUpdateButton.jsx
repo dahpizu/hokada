@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, RefreshCw, Sparkles } from "lucide-react";
 
-const CHECK_EVERY_MS = 30 * 60 * 1000;
+// Look for a new version every 15 minutes and whenever the app is opened again.
+const CHECK_EVERY_MS = 15 * 60 * 1000;
+// A ready update installs itself after this long without taps or typing.
+const QUIET_MS = 30 * 1000;
 // A tap never spins longer than this, even on a slow or dropped connection.
 const CHECK_LIMIT_MS = 6000;
 // Whatever happens (a browser that never answers, an error), the spinner stops here.
@@ -21,6 +24,43 @@ async function getRegistration() {
   } catch {
     return null;
   }
+}
+
+/*
+ * Typing into a form marks the page "in use" until the form is sent or an
+ * order is placed, so an automatic update never wipes what someone typed.
+ * (A fresh open of the app always gets the newest version anyway.)
+ */
+let typedSinceSubmit = false;
+let lastInteraction = Date.now();
+if (typeof window !== "undefined") {
+  const touch = () => {
+    lastInteraction = Date.now();
+  };
+  window.addEventListener("input", () => {
+    typedSinceSubmit = true;
+    touch();
+  }, true);
+  window.addEventListener("submit", () => {
+    typedSinceSubmit = false;
+  }, true);
+  // An order placed (now tracking it) means the booking form is done.
+  window.addEventListener("hashchange", () => {
+    if (/^#\/(track|orders)\//.test(window.location.hash)) typedSinceSubmit = false;
+  });
+  ["pointerdown", "keydown", "scroll", "touchstart"].forEach((name) =>
+    window.addEventListener(name, touch, { passive: true, capture: true })
+  );
+}
+
+function safeToReload() {
+  if (typedSinceSubmit) return false;
+  const active = document.activeElement;
+  if (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return false;
+  // Camera open (rider photos) or a card payment window.
+  if (document.querySelector("video")) return false;
+  if (document.querySelector('iframe[src*="paystack"]')) return false;
+  return true;
 }
 
 /*
@@ -44,15 +84,40 @@ export default function AppUpdateButton({ onRefresh, className = "" }) {
     };
     sw.addEventListener("controllerchange", onNewVersion);
     let timer;
-    getRegistration().then((registration) => {
+    let registration = null;
+    const check = () => registration?.update().catch(() => {});
+    // Install a ready update at a moment nobody will lose anything.
+    const applyIfSafe = (quietEnough) => {
+      if (!newVersion.current || !safeToReload()) return;
+      if (document.visibilityState === "hidden" || quietEnough || Date.now() - lastInteraction > QUIET_MS) {
+        window.location.reload();
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        // Just opened again: update before they start tapping, then look for newer.
+        applyIfSafe(true);
+        check();
+      } else {
+        applyIfSafe(true);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", check);
+    const quietTimer = setInterval(() => applyIfSafe(false), 10000);
+    getRegistration().then((found) => {
+      registration = found;
       if (!registration) return;
       if (registration.waiting && hadController) onNewVersion();
-      registration.update().catch(() => {});
-      timer = setInterval(() => registration.update().catch(() => {}), CHECK_EVERY_MS);
+      check();
+      timer = setInterval(check, CHECK_EVERY_MS);
     });
     return () => {
       sw.removeEventListener("controllerchange", onNewVersion);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", check);
       clearInterval(timer);
+      clearInterval(quietTimer);
     };
   }, []);
 
