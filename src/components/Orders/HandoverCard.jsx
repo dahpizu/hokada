@@ -34,8 +34,10 @@ export default function HandoverCard({ deliveryId, status, recipientName }) {
       try {
         await navigator.share({ title: "HOKADA delivery", text: message });
         return;
-      } catch {
-        // Closed the share sheet: fall back to WhatsApp.
+      } catch (error) {
+        // Closed the share menu on purpose: do nothing.
+        if (error?.name === "AbortError") return;
+        // Sharing failed: fall back to WhatsApp.
       }
     }
     window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener");

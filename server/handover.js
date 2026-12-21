@@ -70,9 +70,11 @@ export function createHandover(secret) {
     readShareToken(token) {
       const [id, sig] = String(token || "").split(".");
       if (!/^[0-9a-f-]{36}$/i.test(id || "") || !sig) return null;
-      const expected = mac("share", id).toString("base64url").slice(0, 22);
-      if (sig.length !== expected.length) return null;
-      return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? id : null;
+      const expected = Buffer.from(mac("share", id).toString("base64url").slice(0, 22));
+      const given = Buffer.from(sig);
+      // Compare bytes, not letters: odd characters must not crash the check.
+      if (given.length !== expected.length) return null;
+      return crypto.timingSafeEqual(given, expected) ? id : null;
     },
   };
 }

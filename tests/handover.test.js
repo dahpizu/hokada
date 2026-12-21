@@ -37,3 +37,10 @@ test("only orders made after the code started need it", () => {
   assert.equal(orderNeedsCode({ created_at: new Date(CODE_REQUIRED_FROM + 1000).toISOString() }), true);
   assert.equal(orderNeedsCode({}), false);
 });
+
+test("share token with odd characters is refused, not a crash", () => {
+  const h = createHandover("test-secret");
+  const id = "123e4567-e89b-12d3-a456-426614174000";
+  assert.equal(h.readShareToken(`${id}.${"é".repeat(22)}`), null);
+  assert.equal(h.readShareToken(`${id}.${"é".repeat(11)}`), null);
+});
