@@ -15005,8 +15005,9 @@ body.hk-body { overflow-x: clip; }
 }
 
 /* Lagos skyline and the road with a rider */
-.hk-skyline { position: absolute; left: 0; right: 0; bottom: 70px; width: 100%; height: 150px; fill: rgba(255, 255, 255, 0.06); z-index: 1; }
-.hk-window { fill: rgba(253, 186, 116, 0.16); }
+.hk-skyline { position: absolute; left: 0; right: 0; bottom: 70px; width: 100%; height: 170px; fill: #fff; opacity: 0.09; z-index: 1; }
+.hk-rib { fill: none; stroke: #fdba74; stroke-width: 3; }
+.hk-window { fill: #fdba74; }
 .hk-road {
   position: absolute;
   left: 0;
