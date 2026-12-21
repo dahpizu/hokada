@@ -1069,7 +1069,9 @@ function Announcements() {
       setOpen(false);
       setNotice({
         error: "",
-        message: `Sent. ${announcement.pushed_count} phone${announcement.pushed_count === 1 ? "" : "s"} notified; it also shows in the app.`,
+        message: `Sent. ${announcement.pushed_count} phone${announcement.pushed_count === 1 ? "" : "s"} notified${
+          announcement.ended_at ? " (notification only)." : "; it also shows in the app."
+        }`,
       });
     } catch (sendError) {
       setNotice({ error: sendError.message, message: "" });
@@ -1132,6 +1134,7 @@ function Announcements() {
           <label>
             Show in the app for
             <select value={form.days} onChange={update("days")}>
+              <option value={0}>Don't show: notification only</option>
               {[1, 3, 7, 14, 30].map((days) => (
                 <option key={days} value={days}>
                   {days} day{days === 1 ? "" : "s"}
@@ -1158,7 +1161,9 @@ function Announcements() {
             <article key={item.id} className="admin-card admin-announcement">
               <div className="admin-card-top">
                 <strong>{item.title}</strong>
-                <span className={`kyc-status ${live ? "verified" : ""}`}>{live ? "Showing" : "Ended"}</span>
+                <span className={`kyc-status ${live ? "verified" : ""}`}>
+                  {live ? "Showing" : Date.parse(item.ended_at) - Date.parse(item.created_at) < 60000 ? "Notification only" : "Ended"}
+                </span>
               </div>
               <p>{item.body}</p>
               <small>

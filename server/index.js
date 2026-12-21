@@ -7488,8 +7488,9 @@ app.post("/api/admin/announcements", ...admin, async (req, res) => {
   if (!title || title.length < 3) return res.status(400).json({ error: "Add a short title." });
   if (!body || body.length < 3) return res.status(400).json({ error: "Write the message." });
   if (!ANNOUNCEMENT_AUDIENCES.includes(audience)) return res.status(400).json({ error: "Choose who gets it." });
-  if (!Number.isInteger(days) || days < 1 || days > 30) {
-    return res.status(400).json({ error: "Show it for 1 to 30 days." });
+  // 0 days = notification only: kept in the list, never shown as a banner.
+  if (!Number.isInteger(days) || days < 0 || days > 30) {
+    return res.status(400).json({ error: "Show it for 1 to 30 days, or choose notification only." });
   }
 
   try {
@@ -7501,6 +7502,7 @@ app.post("/api/admin/announcements", ...admin, async (req, res) => {
         audience,
         created_by: req.customer.id,
         expires_at: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
+        ...(days === 0 ? { ended_at: new Date().toISOString() } : {}),
       })
       .select(ANNOUNCEMENT_COLUMNS)
       .single();
