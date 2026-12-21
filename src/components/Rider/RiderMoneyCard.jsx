@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import BankAccountFields from "../BankAccountFields";
-import { Landmark, Wallet } from "lucide-react";
+import { ArrowDownToLine, Landmark, Wallet } from "lucide-react";
 import { riderApiRequest } from "../../lib/riderApi";
 
 function formatNaira(amount) {
@@ -8,13 +8,31 @@ function formatNaira(amount) {
   return `${value < 0 ? "-" : ""}₦${Math.abs(value).toLocaleString("en-NG")}`;
 }
 
-// The rider's earnings, the customers' grocery money they handle (kept apart), and Monday's payout.
+// The rider's earnings, the customers' grocery money they handle (kept apart),
+// and the Withdraw button: earnings go to their bank any time, straight away.
+const WITHDRAWAL_LABEL = {
+  sending: "On its way",
+  paid: "Sent ✓",
+  failed: "Didn't go through · money back",
+  review: "HOKADA is checking",
+};
+
+const WITHDRAWAL_DONE = {
+  paid: (item) => `Sent! ${formatNaira(item.amount)} is on its way to your bank.`,
+  sending: (item) => `${formatNaira(item.amount)} is on its way to your bank. It usually arrives in a few minutes.`,
+  review: (item) => `HOKADA is checking your ${formatNaira(item.amount)} withdrawal and will send it soon.`,
+  failed: (item) => `${formatNaira(item.amount)} didn't go through, so it's back in your earnings. Try again in a little while.`,
+};
+
 export default function RiderMoneyCard({ refreshKey, onBankSaved }) {
   const [money, setMoney] = useState(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ bankCode: "", accountNumber: "", accountName: "", bankName: "" });
   const [saving, setSaving] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawNote, setWithdrawNote] = useState({ text: "", error: false });
 
   const load = useCallback(async () => {
     try {
@@ -58,8 +76,32 @@ export default function RiderMoneyCard({ refreshKey, onBankSaved }) {
     }
   }
 
+  async function withdraw(event) {
+    event.preventDefault();
+    const value = Number(amount || Math.floor(available));
+    setWithdrawing(true);
+    setWithdrawNote({ text: "", error: false });
+    try {
+      const { withdrawal } = await riderApiRequest("/api/rider/withdraw", {
+        method: "POST",
+        body: JSON.stringify({ amount: value }),
+      });
+      setAmount("");
+      setWithdrawNote({ text: WITHDRAWAL_DONE[withdrawal.status]?.(withdrawal) || "Done.", error: withdrawal.status === "failed" });
+      await load();
+    } catch (withdrawError) {
+      setWithdrawNote({ text: withdrawError.message, error: true });
+    } finally {
+      setWithdrawing(false);
+    }
+  }
+
   if (!money && !error) return null;
   const balance = money?.balance;
+  const available = Math.max(0, Math.floor(balance?.netToPay || 0));
+  const minimum = money?.minWithdrawal || 500;
+  const onItsWay = (money?.withdrawals || []).some((item) => item.status === "sending" || item.status === "review");
+  const bankReady = Boolean(money?.bank?.checked);
 
   return (
     <section className="rider-money-card">
@@ -67,11 +109,62 @@ export default function RiderMoneyCard({ refreshKey, onBankSaved }) {
         <Wallet size={20} />
         <div>
           <span className="rider-eyebrow">MY MONEY</span>
-          <h3>Payouts every Monday</h3>
+          <h3>Withdraw any time</h3>
         </div>
       </div>
 
       {error && !editing && <p className="rider-money-error">{error}</p>}
+
+      {balance && (
+        <form className="rider-withdraw" onSubmit={withdraw}>
+          <span>Ready to withdraw</span>
+          <strong>{formatNaira(available)}</strong>
+          {!bankReady ? (
+            <p className="rider-withdraw-help">Add your bank account below, then withdraw straight to it.</p>
+          ) : onItsWay ? (
+            <p className="rider-withdraw-help">Your last withdrawal is on its way. You can withdraw again when it arrives.</p>
+          ) : available < minimum ? (
+            <p className="rider-withdraw-help">You can withdraw once you have {formatNaira(minimum)} or more.</p>
+          ) : (
+            <>
+              <label className="rider-withdraw-amount">
+                <span>Amount (₦)</span>
+                <input
+                  inputMode="numeric"
+                  value={amount}
+                  placeholder={String(available)}
+                  onChange={(event) => setAmount(event.target.value.replace(/\D/g, "").slice(0, 7))}
+                  aria-label="Amount to withdraw in naira"
+                />
+              </label>
+              <button type="submit" className="rider-withdraw-button" disabled={withdrawing}>
+                <ArrowDownToLine size={18} />
+                {withdrawing ? "Sending…" : `Withdraw ${formatNaira(Number(amount || available))}`}
+              </button>
+              <small className="rider-withdraw-help">
+                To {money.bank.bankName} · {money.bank.accountNumber}. Free: HOKADA pays the bank charge.
+              </small>
+            </>
+          )}
+          {withdrawNote.text && (
+            <p className={withdrawNote.error ? "rider-money-error" : "rider-withdraw-ok"} role="status">
+              {withdrawNote.text}
+            </p>
+          )}
+          {money.withdrawals?.length > 0 && (
+            <ul className="rider-withdraw-list">
+              {money.withdrawals.slice(0, 5).map((item) => (
+                <li key={item.id} className={`is-${item.status}`}>
+                  <span>
+                    {formatNaira(item.amount)} · {new Date(item.createdAt).toLocaleDateString("en-NG", { day: "numeric", month: "short" })}
+                  </span>
+                  <em>{WITHDRAWAL_LABEL[item.status]}</em>
+                </li>
+              ))}
+            </ul>
+          )}
+        </form>
+      )}
 
       {balance && (
         <>
@@ -108,7 +201,7 @@ export default function RiderMoneyCard({ refreshKey, onBankSaved }) {
                 <dd>{formatNaira(balance.earned)}</dd>
               </div>
               <div>
-                <dt>Already paid to you</dt>
+                <dt>Already paid or withdrawn</dt>
                 <dd>{formatNaira(balance.paidOut)}</dd>
               </div>
             </dl>
@@ -174,8 +267,8 @@ export default function RiderMoneyCard({ refreshKey, onBankSaved }) {
             <div className="money-block-head">
               <span className="money-block-icon">📅</span>
               <div>
-                <strong>This Monday’s payout</strong>
-                <small>How we work out what you receive</small>
+                <strong>What you can withdraw</strong>
+                <small>How we work it out</small>
               </div>
             </div>
             <dl className="rider-money-lines">
@@ -196,7 +289,7 @@ export default function RiderMoneyCard({ refreshKey, onBankSaved }) {
                 </div>
               )}
               <div className="money-line-total">
-                <dt>{balance.netToPay >= 0 ? "You’ll receive" : "You owe HOKADA"}</dt>
+                <dt>{balance.netToPay >= 0 ? "Ready to withdraw" : "You owe HOKADA"}</dt>
                 <dd>{formatNaira(Math.abs(balance.netToPay))}</dd>
               </div>
             </dl>

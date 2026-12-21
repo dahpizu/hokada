@@ -39,6 +39,7 @@ import { registerPasskeyRoutes } from "./passkeys.js";
 import { createRewards, isTipReference, registerRewardRoutes } from "./rewards.js";
 import { browserFrom, deviceFrom, registerVisitRoutes } from "./visits.js";
 import { SHARE_STATUS_TEXT, createHandover } from "./handover.js";
+import { WITHDRAW_MIN, isWithdrawalReference, registerRiderWithdrawals, withdrawalsAsPayments } from "./riderWithdrawals.js";
 import { adminNewDeviceEmail, adminNewRiderEmail, createEmailService, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
 import { accountNameMatches } from "../shared/nameMatch.js";
 import {
@@ -833,6 +834,11 @@ app.post(
         return res.sendStatus(200);
       }
 
+      if (/^transfer\.(success|failed|reversed)$/.test(event.event) && isWithdrawalReference(event.data?.reference)) {
+        await riderWithdrawals.handleTransferEvent(event);
+        return res.sendStatus(200);
+      }
+
       if (event.event === "charge.success" && isTipReference(event.data?.reference)) {
         const tip = await rewards.recordTip(event.data.reference);
         if (!tip.verified) console.error("Tip webhook not matched:", event.data.reference);
@@ -959,7 +965,7 @@ const ACTIVITY_PUSH_EMOJI = {
   withdrawal_settled: "💸",
   account_deleted: "🗑️",
 };
-const ACTIVITY_ALREADY_ALERTED = new Set(["id_form_sent", "withdrawal_requested"]);
+const ACTIVITY_ALREADY_ALERTED = new Set(["id_form_sent", "withdrawal_requested", "rider_withdrawal"]);
 let lastRelayedActivityId = null;
 
 async function relayActivityToAdmins() {
@@ -5331,7 +5337,7 @@ app.get("/api/admin/badges", ...admin, async (req, res) => {
   try {
     const { riderVerificationRequired } = await refreshSettings();
     const activitySince = Number(req.query.activitySince);
-    const [active, refunds, toReview, waiting, withdrawals, riderWithdrawals, latest, newer] = await Promise.all([
+    const [active, refunds, toReview, waiting, withdrawals, riderWithdrawals, earningsWithdrawals, latest, newer] = await Promise.all([
       supabase.from("deliveries").select(ADMIN_DELIVERY_COLUMNS).in("status", ACTIVE_DELIVERY_STATUSES),
       supabase.from("deliveries").select("id", { count: "exact", head: true }).in("refund_status", ["failed", "pending"]),
       supabase.from("rider_kyc").select("rider_id", { count: "exact", head: true }).eq("status", "submitted"),
@@ -5340,18 +5346,19 @@ app.get("/api/admin/badges", ...admin, async (req, res) => {
         : supabase.from("rider_profiles").select("id", { count: "exact", head: true }).eq("approval_status", "pending"),
       supabase.from("wallet_withdrawals").select("id", { count: "exact", head: true }).eq("status", "requested"),
       supabase.from("rider_bonus_withdrawals").select("id", { count: "exact", head: true }).eq("status", "requested"),
+      supabase.from("rider_withdrawals").select("id", { count: "exact", head: true }).eq("status", "review"),
       supabase.from("activity_log").select("id").order("id", { ascending: false }).limit(1).maybeSingle(),
       Number.isInteger(activitySince) && activitySince > 0
         ? supabase.from("activity_log").select("id", { count: "exact", head: true }).gt("id", activitySince).eq("by_admin", false)
         : Promise.resolve({ count: 0 }),
     ]);
-    for (const result of [active, refunds, toReview, waiting, withdrawals, riderWithdrawals, latest, newer]) {
+    for (const result of [active, refunds, toReview, waiting, withdrawals, riderWithdrawals, earningsWithdrawals, latest, newer]) {
       if (result.error) throw result.error;
     }
     res.json({
       orders: (active.data || []).filter((d) => adminAttentionReason(d)).length + (refunds.count || 0),
       riders: (toReview.count || 0) + (waiting.count || 0),
-      money: (withdrawals.count || 0) + (riderWithdrawals.count || 0),
+      money: (withdrawals.count || 0) + (riderWithdrawals.count || 0) + (earningsWithdrawals.count || 0),
       activity: newer.count || 0,
       latestActivityId: latest.data?.id || 0,
     });
@@ -6089,14 +6096,22 @@ async function loadRiderMoney(riderIds) {
     .select("id, rider_id, kind, amount, note, created_at")
     .order("created_at", { ascending: false })
     .limit(10000);
+  // Instant withdrawals count like payouts (see riderWithdrawals.js).
+  let withdrawalsQuery = supabase
+    .from("rider_withdrawals")
+    .select("id, rider_id, amount, status, created_at")
+    .in("status", ["sending", "paid", "review"])
+    .limit(10000);
   if (riderIds) {
     deliveriesQuery = deliveriesQuery.in("rider_id", riderIds);
     paymentsQuery = paymentsQuery.in("rider_id", riderIds);
+    withdrawalsQuery = withdrawalsQuery.in("rider_id", riderIds);
   }
 
-  const [deliveries, payments] = await Promise.all([deliveriesQuery, paymentsQuery]);
+  const [deliveries, payments, withdrawals] = await Promise.all([deliveriesQuery, paymentsQuery, withdrawalsQuery]);
   if (deliveries.error) throw deliveries.error;
   if (payments.error) throw payments.error;
+  if (withdrawals.error) throw withdrawals.error;
 
   const byRider = new Map();
   const entry = (id) => {
@@ -6104,7 +6119,10 @@ async function loadRiderMoney(riderIds) {
     return byRider.get(id);
   };
   for (const delivery of deliveries.data || []) entry(delivery.rider_id).deliveries.push(delivery);
-  for (const payment of payments.data || []) entry(payment.rider_id).payments.push(payment);
+  for (const payment of [...(payments.data || []), ...withdrawalsAsPayments(withdrawals.data)]) {
+    entry(payment.rider_id).payments.push(payment);
+  }
+  for (const records of byRider.values()) records.payments.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   return byRider;
 }
 
@@ -6114,15 +6132,22 @@ function cleanText(value, max) {
 
 app.get("/api/rider/money", requireRider, async (req, res) => {
   try {
-    const [money, bank] = await Promise.all([
+    const [money, bank, withdrawals] = await Promise.all([
       loadRiderMoney([req.rider.id]),
       supabase
         .from("rider_profiles")
         .select("bank_name, account_number, account_name, bank_checked_at")
         .eq("id", req.rider.id)
         .maybeSingle(),
+      supabase
+        .from("rider_withdrawals")
+        .select("id, amount, status, bank_name, created_at, paid_at")
+        .eq("rider_id", req.rider.id)
+        .order("created_at", { ascending: false })
+        .limit(10),
     ]);
     if (bank.error) throw bank.error;
+    if (withdrawals.error) throw withdrawals.error;
     const records = money.get(req.rider.id) || { deliveries: [], payments: [] };
 
     res.json({
@@ -6135,7 +6160,16 @@ app.get("/api/rider/money", requireRider, async (req, res) => {
             checked: Boolean(bank.data.bank_checked_at),
           }
         : null,
-      payments: records.payments.slice(0, 10),
+      payments: records.payments.filter((payment) => !payment.withdrawal_status).slice(0, 10),
+      withdrawals: withdrawals.data.map((row) => ({
+        id: row.id,
+        amount: row.amount,
+        status: row.status,
+        bankName: row.bank_name,
+        createdAt: row.created_at,
+        paidAt: row.paid_at,
+      })),
+      minWithdrawal: WITHDRAW_MIN,
     });
   } catch (error) {
     console.error("Could not load rider money:", error.message);
@@ -6153,7 +6187,7 @@ const CLOSED_RIDER_RECORD_FIELDS = "rider_id, document_paths";
 
 // Why this account can't be deleted yet, or null.
 async function accountDeletionBlock(userId) {
-  const [asCustomer, asRider, wallet, withdrawal, riderProfile] = await Promise.all([
+  const [asCustomer, asRider, wallet, withdrawal, riderProfile, riderWithdrawal] = await Promise.all([
     supabase.from("deliveries").select("id", { count: "exact", head: true })
       .eq("customer_id", userId).in("status", CUSTOMER_OPEN_STATUSES),
     supabase.from("deliveries").select("id", { count: "exact", head: true })
@@ -6162,12 +6196,14 @@ async function accountDeletionBlock(userId) {
     supabase.from("wallet_withdrawals").select("id", { count: "exact", head: true })
       .eq("customer_id", userId).eq("status", "requested"),
     supabase.from("rider_profiles").select("id").eq("id", userId).maybeSingle(),
+    supabase.from("rider_withdrawals").select("id", { count: "exact", head: true })
+      .eq("rider_id", userId).in("status", ["sending", "review"]),
   ]);
-  for (const result of [asCustomer, asRider, wallet, withdrawal, riderProfile]) if (result.error) throw result.error;
+  for (const result of [asCustomer, asRider, wallet, withdrawal, riderProfile, riderWithdrawal]) if (result.error) throw result.error;
 
   if (asCustomer.count) return "You have an order that isn't finished. Cancel it or wait for it to be delivered first.";
   if (asRider.count) return "You have a delivery or booked job. Finish or drop it first.";
-  if (withdrawal.count) return "Your withdrawal to the bank is still being processed. Try again once it's paid.";
+  if (withdrawal.count || riderWithdrawal.count) return "Your withdrawal to the bank is still being processed. Try again once it's paid.";
   const balanceKobo = Number(wallet.data?.balance_kobo) || 0;
   if (balanceKobo >= 50000) {
     return `You still have ${nairaText(balanceKobo / 100)} Hokada Change. Withdraw it to your bank first.`;
@@ -6293,6 +6329,7 @@ app.post("/api/rider/bank-details", bankLookupLimiter, requireRider, async (req,
       .from("rider_profiles")
       .update({
         bank_name: bankName,
+        bank_code: resolved.bankCode,
         account_number: accountNumber,
         account_name: accountName,
         bank_checked_at: new Date().toISOString(),
@@ -6550,7 +6587,11 @@ app.post("/api/admin/riders/:riderId/payments", ...admin, async (req, res) => {
     }
     const twoMinutesAgo = Date.now() - 2 * 60 * 1000;
     const repeat = (records.payments || []).find(
-      (payment) => payment.kind === kind && Number(payment.amount) === amount && Date.parse(payment.created_at) > twoMinutesAgo
+      (payment) =>
+        !payment.withdrawal_status &&
+        payment.kind === kind &&
+        Number(payment.amount) === amount &&
+        Date.parse(payment.created_at) > twoMinutesAgo
     );
     if (repeat) {
       return res.status(409).json({
@@ -7251,6 +7292,29 @@ registerRewardRoutes(app, {
   limiter: rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 40,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { error: "Too many tries. Wait a few minutes and try again." },
+  }),
+});
+
+const riderWithdrawals = registerRiderWithdrawals(app, {
+  supabase,
+  paystackRequest,
+  push,
+  requireRider,
+  admin,
+  isUuid,
+  lockRider,
+  loadRiderMoney,
+  computeRiderBalance,
+  nigerianBanks,
+  logActivity,
+  riderAppUrl: RIDER_APP_URL,
+  adminMoneyUrl: ADMIN_MONEY_URL,
+  limiter: rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 20,
     standardHeaders: "draft-8",
     legacyHeaders: false,
     message: { error: "Too many tries. Wait a few minutes and try again." },

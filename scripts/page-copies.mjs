@@ -39,7 +39,7 @@ const pages = {
   }),
   "rider/index.html": withPreview(page, {
     title: "HOKADA Rider — Deliver. Earn. Grow.",
-    description: "Deliver parcels and shopping across Lagos and get paid every week.",
+    description: "Deliver parcels and shopping across Lagos. Withdraw your earnings any time.",
     url: `${SITE}/rider/`,
     image: `${SITE}/hokada-rider-share.png`,
     icon: "/hokada/hokada-rider-icon.svg",

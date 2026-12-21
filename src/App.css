@@ -8997,6 +8997,7 @@ textarea {
 .tone-orange { --tone-bg: #fff1e6; --tone-fg: #c2410c; }
 .tone-amber { --tone-bg: #fef3c7; --tone-fg: #92400e; }
 .tone-grey { --tone-bg: #f1f1ef; --tone-fg: #6b7280; }
+.tone-red { --tone-bg: #fee2e2; --tone-fg: #b91c1c; }
 
 .order-status {
   background: var(--tone-bg);
@@ -15004,4 +15005,116 @@ html.rider-offline body {
   font-size: 14px;
   font-weight: 700;
   text-decoration: underline;
+}
+
+/* Rider: Withdraw any time */
+.rider-withdraw {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 14px;
+  padding: 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  color: #fff;
+}
+
+.rider-withdraw > span {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.9;
+}
+
+.rider-withdraw > strong {
+  font-size: 32px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.rider-withdraw-help {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #fff7ed;
+}
+
+.rider-withdraw-amount {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.rider-withdraw-amount input {
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  color: #14213d;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.rider-withdraw-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #14213d;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.rider-withdraw-button:disabled {
+  opacity: 0.7;
+}
+
+.rider-withdraw-ok {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff;
+  color: #166534;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.rider-withdraw .rider-money-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.rider-withdraw-list {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.16);
+  list-style: none;
+  font-size: 13.5px;
+}
+
+.rider-withdraw-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rider-withdraw-list em {
+  font-style: normal;
+  font-weight: 800;
+}
+
+.rider-withdraw-list li.is-failed em {
+  color: #fee2e2;
 }

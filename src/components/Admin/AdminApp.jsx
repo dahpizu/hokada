@@ -416,6 +416,7 @@ export default function AdminApp() {
           <div className="admin-money-page">
             <h1 className="admin-page-title">Money</h1>
             <Money />
+            <RiderEarningsWithdrawals />
             <RiderChangeWithdrawals />
             <CustomerWithdrawals />
           </div>
@@ -2848,6 +2849,140 @@ function CustomerWithdrawals() {
 }
 
 // Riders' Rider Change (invite rewards). HOKADA approves each one by paying it.
+const RIDER_WITHDRAWAL_LOOK = {
+  sending: { label: "Sending", tone: "tone-blue" },
+  paid: { label: "Paid", tone: "tone-green" },
+  failed: { label: "Failed · money back", tone: "tone-red" },
+  review: { label: "Needs you", tone: "tone-orange" },
+};
+
+// Riders' instant earnings withdrawals (sent by Paystack). Shows the ones that
+// need an admin: over the daily automatic amount, or Paystack refused.
+function RiderEarningsWithdrawals() {
+  const { data, error, loading, reload } = useAdminData("/api/admin/rider-withdrawals");
+  const [busy, setBusy] = useState(null);
+  const [notice, setNotice] = useState({ error: "", message: "" });
+  const rows = data?.withdrawals || [];
+  const waiting = rows.filter((row) => row.status === "review");
+  const sending = rows.filter((row) => row.status === "sending");
+  const done = rows.filter((row) => row.status === "paid" || row.status === "failed").slice(0, 10);
+
+  async function act(row, action) {
+    let note = null;
+    if (action === "send" && !window.confirm(`Send ${formatNaira(row.amount)} to ${row.accountName} through Paystack now?`)) return;
+    if (action === "paid" && !window.confirm(`Have you already sent ${formatNaira(row.amount)} to ${row.accountName} yourself?`)) return;
+    if (action === "reject") {
+      note = window.prompt("Why not? The money goes back to the rider's earnings.", "");
+      if (note === null) return;
+    }
+    setBusy(row.id);
+    setNotice({ error: "", message: "" });
+    try {
+      const result = await customerApiRequest(`/api/admin/rider-withdrawals/${row.id}`, {
+        method: "POST",
+        body: JSON.stringify({ action, note }),
+      });
+      const status = result.withdrawal?.status;
+      setNotice({
+        error: "",
+        message:
+          result.note ||
+          (status === "paid"
+            ? `${formatNaira(row.amount)} to ${row.riderName} is paid. They've been told.`
+            : status === "sending"
+              ? `Paystack is sending ${formatNaira(row.amount)} to ${row.riderName}.`
+              : status === "failed"
+                ? `Not sent. ${formatNaira(row.amount)} is back in ${row.riderName}'s earnings.`
+                : "Paystack still couldn't send it. See the reason on the card."),
+      });
+      await reload();
+    } catch (actError) {
+      setNotice({ error: actError.message, message: "" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section>
+      <SectionHeader title="Rider earnings withdrawals" loading={loading} onReload={reload} />
+      <Notice error={error || notice.error} message={notice.message} />
+      <p className="admin-footnote">
+        Riders withdraw their earnings themselves and Paystack sends it in seconds (HOKADA pays the small Paystack fee).
+        Up to {formatNaira(50000)} a day per rider goes automatically; bigger amounts, or anything Paystack refuses,
+        wait here for you.
+      </p>
+      {loading && rows.length === 0 && <HokadaLoader compact message="Loading withdrawals…" />}
+      {!loading && waiting.length === 0 && <p className="admin-empty">No rider withdrawals waiting for you.</p>}
+
+      <div className="admin-list">
+        {waiting.map((row) => (
+          <article key={row.id} className="admin-card">
+            <div className="admin-card-top">
+              <strong className="admin-rider-name">{row.riderName}</strong>
+              <span className="admin-pill tone-orange">Send {formatNaira(row.amount)}</span>
+            </div>
+            {row.reason && (
+              <div className="admin-fraud-warning" role="note">
+                <strong>Why it's waiting</strong>
+                <span>{row.reason}</span>
+              </div>
+            )}
+            <dl className="admin-facts">
+              <div>
+                <dt>Asked</dt>
+                <dd>{whenLabel(row.createdAt)}</dd>
+              </div>
+              <div>
+                <dt>Bank</dt>
+                <dd>
+                  {row.bankName} ···{row.accountLast4} · {row.accountName}
+                </dd>
+              </div>
+              {row.riderPhone && (
+                <div>
+                  <dt>Phone</dt>
+                  <dd>
+                    <a href={`tel:${row.riderPhone}`} className="admin-call">
+                      <Phone size={13} /> {row.riderPhone}
+                    </a>
+                  </dd>
+                </div>
+              )}
+            </dl>
+            <div className="admin-actions">
+              <button type="button" className="primary-button" disabled={busy === row.id} onClick={() => act(row, "send")}>
+                Send via Paystack
+              </button>
+              <button type="button" className="secondary-button" disabled={busy === row.id} onClick={() => act(row, "paid")}>
+                I paid it myself
+              </button>
+              <button type="button" className="secondary-button" disabled={busy === row.id} onClick={() => act(row, "reject")}>
+                Reject
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+
+      {[...sending, ...done].length > 0 && (
+        <ul className="admin-payments">
+          {[...sending, ...done].map((row) => (
+            <li key={row.id}>
+              <span>
+                {row.riderName} · <span className={`admin-pill ${RIDER_WITHDRAWAL_LOOK[row.status]?.tone || ""}`}>{RIDER_WITHDRAWAL_LOOK[row.status]?.label || row.status}</span>
+              </span>
+              <span>
+                {formatNaira(row.amount)} · {whenLabel(row.paidAt || row.createdAt)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function RiderChangeWithdrawals() {
   const { data, error, loading, reload } = useAdminData("/api/admin/rider-bonus-withdrawals");
   const [busy, setBusy] = useState(null);
@@ -3016,8 +3151,9 @@ function Money() {
         </div>
       )}
       <p className="admin-footnote">
-        Riders keep 80% of each delivery fee. Pay them every Monday by bank transfer, then tap “Record payout”.
-        Unspent grocery money is taken off their payout automatically.
+        Riders keep 80% of each delivery fee and withdraw it themselves any time; HOKADA sends it through Paystack
+        straight away. If you pay a rider another way, tap “Record payout”. Unspent grocery money is taken off what
+        they can withdraw automatically.
       </p>
 
       {loading && riders.length === 0 && <HokadaLoader compact message="Loading riders…" />}

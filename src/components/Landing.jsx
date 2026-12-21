@@ -26,7 +26,7 @@ export default function Landing() {
             <img src={`${base}/hokada-rider-icon-192.png`} alt="" width="44" height="44" />
             <span>
               <strong>Download HOKADA Rider</strong>
-              <small>Deliver and earn every week</small>
+              <small>Deliver, earn and withdraw any time</small>
             </span>
           </a>
         </div>
@@ -52,7 +52,7 @@ export default function Landing() {
         <div>
           <Bike size={22} aria-hidden="true" />
           <strong>Ride with us</strong>
-          <span>Riders sign up in minutes and get paid weekly.</span>
+          <span>Riders sign up in minutes and withdraw earnings any time.</span>
         </div>
       </section>
 
