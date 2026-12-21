@@ -135,6 +135,14 @@ export function createPushService({ supabase, publicKey, privateKey, subject }) 
 }
 
 // A browser PushSubscription as JSON, checked before it is stored.
+// Chrome, Android, Samsung, Opera: Google. Safari/iPhone: Apple. Firefox: Mozilla. Edge: Microsoft.
+const PUSH_SERVICE_HOSTS = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /(^|\.)push\.apple\.com$/,
+  /(^|\.)push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
+
+export function isPushServiceHost(hostname) {
+  return PUSH_SERVICE_HOSTS.some((pattern) => pattern.test(String(hostname).toLowerCase()));
+}
+
 export function parseSubscription(value) {
   const endpoint = value?.endpoint;
   const p256dh = value?.keys?.p256dh;
@@ -143,7 +151,9 @@ export function parseSubscription(value) {
 
   if (typeof endpoint !== "string" || endpoint.length > 1000) return null;
   try {
-    if (new URL(endpoint).protocol !== "https:") return null;
+    const url = new URL(endpoint);
+    // Only real browser push services, so the server never posts to an address a user made up.
+    if (url.protocol !== "https:" || url.port || !isPushServiceHost(url.hostname)) return null;
   } catch {
     return null;
   }

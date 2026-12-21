@@ -1,3 +1,4 @@
+import { fetchAllResult } from "./fetchAll.js";
 // Who opened the customer and rider apps, for the admin "Visitors" list.
 // Signed-in people show by name; others are an anonymous id from their device.
 // No IP addresses or locations are kept, and rows go after 90 days.
@@ -220,12 +221,16 @@ export function registerVisitRoutes(app, { supabase, authClient, admin, limiter 
   app.get("/api/admin/visits", ...admin, async (req, res) => {
     const days = [1, 7, 30].includes(Number(req.query.days)) ? Number(req.query.days) : 7;
     try {
-      const { data: rows, error } = await supabase
-        .from("app_visits")
-        .select("app, visitor_id, user_id, page, device, browser, source, installed, created_at")
-        .gte("created_at", startOfLagosDay(days - 1).toISOString())
-        .order("created_at", { ascending: false })
-        .limit(5000);
+      const { data: rows, error } = await fetchAllResult(
+        () =>
+          supabase
+            .from("app_visits")
+            .select("app, visitor_id, user_id, page, device, browser, source, installed, created_at")
+            .gte("created_at", startOfLagosDay(days - 1).toISOString())
+            .order("created_at", { ascending: false })
+            .order("id"),
+        { max: 50000 }
+      );
       if (error) throw error;
       const summary = summariseVisits(rows, { days });
       const people = summary.people.slice(0, 150);
