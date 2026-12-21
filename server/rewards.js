@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { fetchAllResult } from "./fetchAll.js";
 import { REFERRAL_FRIEND, REFERRAL_REWARD, RIDER_REFER_CUSTOMER, RIDER_REFER_RIDER } from "../shared/pricing.js";
 
 /*
@@ -729,7 +730,7 @@ export function registerRewardRoutes(app, {
     const [customers, riders, visits] = await Promise.all([
       supabase.from("customer_profiles").select("id, full_name, phone").in("id", invitedIds),
       supabase.from("rider_profiles").select("id, full_name, phone").in("id", invitedIds),
-      supabase.from("app_visits").select("user_id, visitor_id").in("user_id", everyone).limit(5000),
+      fetchAllResult(() => supabase.from("app_visits").select("user_id, visitor_id").in("user_id", everyone).order("id")),
     ]);
     for (const result of [customers, riders, visits]) if (result.error) throw result.error;
     const people = new Map([...customers.data, ...riders.data].map((row) => [row.id, row]));
@@ -866,7 +867,7 @@ export function registerRewardRoutes(app, {
     try {
       const [codes, uses] = await Promise.all([
         supabase.from("promo_codes").select("*").order("created_at", { ascending: false }).limit(200),
-        supabase.from("promo_redemptions").select("promo_id").is("released_at", null).limit(10000),
+        fetchAllResult(() => supabase.from("promo_redemptions").select("promo_id").is("released_at", null).order("id")),
       ]);
       if (codes.error) throw codes.error;
       if (uses.error) throw uses.error;

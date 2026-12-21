@@ -34,6 +34,7 @@ import {
   slotOptions,
   slotWindow,
 } from "../shared/deliverySlots.js";
+import { fetchAllResult } from "./fetchAll.js";
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
 import { registerPasskeyRoutes } from "./passkeys.js";
 import { createRewards, isTipReference, registerRewardRoutes } from "./rewards.js";
@@ -5238,13 +5239,15 @@ async function usageFacts(userIds, appName) {
   for (let start = 0; start < ids.length; start += 150) {
     const batch = ids.slice(start, start + 150);
     const [visits, subs, keys] = await Promise.all([
-      supabase
-        .from("app_visits")
-        .select("user_id, installed, device, browser, created_at")
-        .eq("app", appName)
-        .in("user_id", batch)
-        .order("created_at", { ascending: false })
-        .limit(5000),
+      fetchAllResult(() =>
+        supabase
+          .from("app_visits")
+          .select("user_id, installed, device, browser, created_at")
+          .eq("app", appName)
+          .in("user_id", batch)
+          .order("created_at", { ascending: false })
+          .order("id")
+      ),
       supabase.from("push_subscriptions").select("user_id").eq("app", appName).in("user_id", batch),
       supabase.from("passkeys").select("user_id").in("user_id", batch),
     ]);
@@ -5277,14 +5280,16 @@ app.get("/api/admin/customers", ...admin, async (_req, res) => {
   try {
     const [users, profiles, riders, wallets, orders] = await Promise.all([
       listAllAuthUsers(),
-      supabase.from("customer_profiles").select("id, full_name, phone"),
-      supabase.from("rider_profiles").select("id"),
-      supabase.from("wallets").select("customer_id, balance_kobo"),
-      supabase
-        .from("deliveries")
-        .select("customer_id, created_at, payment_status")
-        .order("created_at", { ascending: false })
-        .limit(10000),
+      fetchAllResult(() => supabase.from("customer_profiles").select("id, full_name, phone").order("id")),
+      fetchAllResult(() => supabase.from("rider_profiles").select("id").order("id")),
+      fetchAllResult(() => supabase.from("wallets").select("customer_id, balance_kobo").order("customer_id")),
+      fetchAllResult(() =>
+        supabase
+          .from("deliveries")
+          .select("customer_id, created_at, payment_status")
+          .order("created_at", { ascending: false })
+          .order("id")
+      ),
     ]);
     for (const result of [profiles, riders, wallets, orders]) if (result.error) throw result.error;
 
@@ -5463,11 +5468,9 @@ app.get("/api/admin/overview", ...admin, async (_req, res) => {
     if (pendingRefunds.error) throw pendingRefunds.error;
     const customerCount = await supabase.from("customer_profiles").select("id", { count: "exact", head: true });
     if (customerCount.error) throw customerCount.error;
-    const visitsToday = await supabase
-      .from("app_visits")
-      .select("visitor_id, user_id")
-      .gte("created_at", startOfLagosDay().toISOString())
-      .limit(5000);
+    const visitsToday = await fetchAllResult(() =>
+      supabase.from("app_visits").select("visitor_id, user_id").gte("created_at", startOfLagosDay().toISOString()).order("id")
+    );
     if (visitsToday.error) throw visitsToday.error;
 
     const attention = new Set([
@@ -6166,29 +6169,24 @@ const RIDER_MONEY_DELIVERY_COLUMNS =
   "id, rider_id, status, delivery_kind, rider_earnings, float_sent, goods_spent, goods_budget, updated_at, pickup_address, tip_amount, tip_status";
 
 async function loadRiderMoney(riderIds) {
-  let deliveriesQuery = supabase
-    .from("deliveries")
-    .select(RIDER_MONEY_DELIVERY_COLUMNS)
-    .not("rider_id", "is", null)
-    .limit(10000);
-  let paymentsQuery = supabase
-    .from("rider_payments")
-    .select("id, rider_id, kind, amount, note, created_at")
-    .order("created_at", { ascending: false })
-    .limit(10000);
-  // Instant withdrawals count like payouts (see riderWithdrawals.js).
-  let withdrawalsQuery = supabase
-    .from("rider_withdrawals")
-    .select("id, rider_id, amount, status, created_at")
-    .in("status", ["sending", "paid", "review"])
-    .limit(10000);
-  if (riderIds) {
-    deliveriesQuery = deliveriesQuery.in("rider_id", riderIds);
-    paymentsQuery = paymentsQuery.in("rider_id", riderIds);
-    withdrawalsQuery = withdrawalsQuery.in("rider_id", riderIds);
-  }
-
-  const [deliveries, payments, withdrawals] = await Promise.all([deliveriesQuery, paymentsQuery, withdrawalsQuery]);
+  const forRiders = (query) => (riderIds ? query.in("rider_id", riderIds) : query);
+  // Every row, not just the first 1000: balances depend on all of them.
+  const [deliveries, payments, withdrawals] = await Promise.all([
+    fetchAllResult(() =>
+      forRiders(supabase.from("deliveries").select(RIDER_MONEY_DELIVERY_COLUMNS).not("rider_id", "is", null)).order("id")
+    ),
+    fetchAllResult(() =>
+      forRiders(supabase.from("rider_payments").select("id, rider_id, kind, amount, note, created_at"))
+        .order("created_at", { ascending: false })
+        .order("id")
+    ),
+    // Instant withdrawals count like payouts (see riderWithdrawals.js).
+    fetchAllResult(() =>
+      forRiders(
+        supabase.from("rider_withdrawals").select("id, rider_id, amount, status, created_at").in("status", ["sending", "paid", "review"])
+      ).order("id")
+    ),
+  ]);
   if (deliveries.error) throw deliveries.error;
   if (payments.error) throw payments.error;
   if (withdrawals.error) throw withdrawals.error;
