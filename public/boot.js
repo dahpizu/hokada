@@ -2,6 +2,11 @@
 // right icon/manifest. Kept as a file (not inline) so the page's security
 // policy can block all inline scripts.
 (() => {
+  // Plain http on hokada.ng (before GitHub enforces HTTPS): move to https.
+  if (window.location.protocol === "http:" && /(^|\.)hokada\.ng$/.test(window.location.hostname)) {
+    window.location.replace("https://" + window.location.host + window.location.pathname + window.location.search + window.location.hash);
+    return;
+  }
   // Old-style addresses (…/hokada/rider/) on the new domain: drop "/hokada".
   if (window.location.hostname !== "dahpizu.github.io" && /^\/hokada(\/|$)/.test(window.location.pathname)) {
     window.location.replace(

@@ -83,6 +83,7 @@
   <p class="foot" id="foot">This page updates by itself. Powered by HOKADA, Lagos.</p>
 </main>
 <script>
+if (location.protocol === "http:" && /(^|\.)hokada\.ng$/.test(location.hostname)) location.replace("https://" + location.host + location.pathname + location.search + location.hash);
 (function () {
   var API = "https://hokada-payments-api.onrender.com";
   var token = new URLSearchParams(location.search).get("t") || "";
