@@ -2118,3 +2118,86 @@
   font-weight: 700;
   line-height: 1.4;
 }
+
+/* Overview: three numbers at a glance */
+.admin-glance {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 14px 0 8px;
+}
+.admin-glance button {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 14px 12px;
+  border: 0;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(10, 15, 26, 0.06);
+  color: #14213d;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.admin-glance strong {
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+.admin-glance strong small {
+  color: #9ca3af;
+  font-size: 15px;
+  font-weight: 800;
+}
+.admin-glance button > span:last-child {
+  color: #6b7280;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.admin-glance-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 4px;
+  border-radius: 11px;
+  background: var(--tone-bg);
+  color: var(--tone-fg);
+}
+.admin-glance-icon.tone-violet {
+  --tone-bg: #ede9fe;
+  --tone-fg: #6d28d9;
+}
+
+/* Money: one page title, each part a clear sub-section */
+.admin-page-title {
+  margin: 0 0 6px;
+  font-size: 24px;
+}
+.admin-money-page > section {
+  margin-top: 26px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(20, 33, 61, 0.08);
+}
+.admin-money-page > section:first-of-type {
+  margin-top: 8px;
+  padding-top: 0;
+  border-top: 0;
+}
+.admin-money-page .admin-section-header {
+  margin-bottom: 6px;
+}
+.admin-money-page .admin-section-header h1 {
+  font-size: 18px;
+  line-height: 1.25;
+}
+.admin-money-page .admin-section-header .admin-icon-button {
+  width: 34px;
+  height: 34px;
+}
+.admin-money-page .admin-card + .admin-card {
+  margin-top: 0;
+}

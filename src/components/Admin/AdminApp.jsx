@@ -413,11 +413,12 @@ export default function AdminApp() {
         {tab === "activity" && <ActivityPage />}
         {tab === "customers" && <Customers />}
         {tab === "money" && (
-          <>
-            <CustomerWithdrawals />
-            <RiderChangeWithdrawals />
+          <div className="admin-money-page">
+            <h1 className="admin-page-title">Money</h1>
             <Money />
-          </>
+            <RiderChangeWithdrawals />
+            <CustomerWithdrawals />
+          </div>
         )}
         {tab === "prices" && <Prices />}
       </main>
@@ -959,22 +960,31 @@ function Overview({ onOpen }) {
             </span>
           </button>
 
-          <div className="admin-stats">
-            <Stat
-              icon={Bike}
-              tone="green"
-              label="Riders online"
-              value={`${data.ridersOnline} / ${data.ridersApproved}`}
-              onClick={() => onOpen("riders")}
-            />
-            <Stat icon={Users} tone="blue" label="Customers" value={data.customers ?? "–"} onClick={() => onOpen("customers")} />
-            <Stat
-              icon={Eye}
-              label="Visitors today"
-              value={data.visitorsToday ?? "–"}
-              wide
-              onClick={() => onOpen("activity")}
-            />
+          <div className="admin-glance">
+            <button type="button" onClick={() => onOpen("riders")}>
+              <span className="admin-glance-icon tone-green">
+                <Bike size={18} />
+              </span>
+              <strong>
+                {data.ridersOnline}
+                <small>/{data.ridersApproved}</small>
+              </strong>
+              <span>Riders online</span>
+            </button>
+            <button type="button" onClick={() => onOpen("customers")}>
+              <span className="admin-glance-icon tone-blue">
+                <Users size={18} />
+              </span>
+              <strong>{data.customers ?? "–"}</strong>
+              <span>Customers</span>
+            </button>
+            <button type="button" onClick={() => onOpen("activity")}>
+              <span className="admin-glance-icon tone-violet">
+                <Eye size={18} />
+              </span>
+              <strong>{data.visitorsToday ?? "–"}</strong>
+              <span>Visitors today</span>
+            </button>
           </div>
 
           <h2 className="admin-subhead">Money today</h2>
