@@ -19,18 +19,18 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || "",
-      icon: data.icon || "/hokada/hokada-icon-192.png",
-      badge: "/hokada/hokada-icon-192.png",
+      icon: data.icon || "/hokada-icon-192.png",
+      badge: "/hokada-icon-192.png",
       tag: data.tag,
       renotify: Boolean(data.tag),
-      data: { url: data.url || "/hokada/app/" },
+      data: { url: data.url || "/app/" },
     })
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || "/hokada/app/", self.location.origin).href;
+  const target = new URL(event.notification.data?.url || "/app/", self.location.origin).href;
   const targetApp = appOf(target);
 
   event.waitUntil(

@@ -3,9 +3,10 @@
 // nothing, so the rest of the API keeps working before email is set up.
 // Each email goes to a person once: the sent time is kept in their auth
 // app_metadata.emails (only the server can change app_metadata).
+import { SITE_URL, currentUrl } from "./site.js";
 
 const BREVO_URL = "https://api.brevo.com/v3/smtp/email";
-const APP_URL = (process.env.PUBLIC_APP_URL || "https://dahpizu.github.io/hokada/").replace(/\/?$/, "/");
+const APP_URL = currentUrl(process.env.PUBLIC_APP_URL || `${SITE_URL}/`).replace(/\/?$/, "/");
 const LOGO_URL = `${APP_URL}hokada-icon-192.png`;
 const RIDER_LOGO_URL = `${APP_URL}hokada-rider-icon-192.png`;
 

@@ -1,13 +1,14 @@
 import webpush from "web-push";
+import { SITE_URL } from "./site.js";
 
 // Web push for the customer, rider and admin apps.
 // Without VAPID keys every function quietly does nothing, so the rest of the
 // API keeps working before notifications are set up.
 
 const APP_ICONS = {
-  customer: "/hokada/hokada-icon-192.png",
-  rider: "/hokada/hokada-rider-icon-192.png",
-  admin: "/hokada/hokada-admin-icon-192.png",
+  customer: `${SITE_URL}/hokada-icon-192.png`,
+  rider: `${SITE_URL}/hokada-rider-icon-192.png`,
+  admin: `${SITE_URL}/hokada-admin-icon-192.png`,
 };
 
 export const PUSH_APPS = Object.freeze(["customer", "rider", "admin"]);

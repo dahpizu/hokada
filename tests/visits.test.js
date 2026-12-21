@@ -49,3 +49,7 @@ test("summary groups visits by person and app and counts today", () => {
   assert.equal(summary.daily.length, 7);
   assert.deepEqual(summary.daily.at(-1), { day: "2026-12-21", customer: 1, rider: 1 });
 });
+
+test("visits: hokada.ng links count as direct", () => {
+  assert.equal(sourceFrom({ referrerHost: "hokada.ng" }), "Direct link");
+});

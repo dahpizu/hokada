@@ -43,7 +43,7 @@ export function sourceFrom({ from, referrerHost, userAgent = "" }) {
   if (/app$|WhatsApp/.test(inApp)) return inApp.replace(/ app$/, "");
   const host = typeof referrerHost === "string" ? referrerHost.trim().toLowerCase().replace(/^www\./, "") : "";
   if (!host || !/^[a-z0-9.-]{1,80}$/.test(host)) return "Direct link";
-  if (host.endsWith("dahpizu.github.io")) return "Direct link";
+  if (host.endsWith("dahpizu.github.io") || host === "hokada.ng" || host.endsWith(".hokada.ng")) return "Direct link";
   if (/(^|\.)google\./.test(host)) return "Google";
   if (/whatsapp/.test(host)) return "WhatsApp";
   if (/instagram/.test(host)) return "Instagram";

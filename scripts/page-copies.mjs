@@ -2,7 +2,7 @@
 // each with its own link preview (WhatsApp, Facebook, X) and title.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
-const SITE = "https://dahpizu.github.io/hokada";
+const SITE = "https://hokada.ng";
 const page = readFileSync("dist/index.html", "utf8");
 
 function swap(html, pattern, value) {
@@ -42,15 +42,15 @@ const pages = {
     description: "Deliver parcels and shopping across Lagos. Withdraw your earnings any time.",
     url: `${SITE}/rider/`,
     image: `${SITE}/hokada-rider-share.png`,
-    icon: "/hokada/hokada-rider-icon.svg",
-    touchIcon: "/hokada/hokada-rider-icon-180.png",
+    icon: "/hokada-rider-icon.svg",
+    touchIcon: "/hokada-rider-icon-180.png",
   }),
   "admin/index.html": withPreview(page, {
     title: "HOKADA Admin",
     description: "For HOKADA staff only.",
     url: `${SITE}/admin/`,
-    icon: "/hokada/hokada-admin-icon.svg",
-    touchIcon: "/hokada/hokada-admin-icon-180.png",
+    icon: "/hokada-admin-icon.svg",
+    touchIcon: "/hokada-admin-icon-180.png",
     noindex: true,
   }),
 };

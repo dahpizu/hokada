@@ -1,10 +1,10 @@
 {
-  "id": "/hokada/",
+  "id": "/",
   "name": "HOKADA",
   "short_name": "HOKADA",
   "description": "Fast and reliable dispatch delivery across Lagos.",
-  "start_url": "/hokada/app/",
-  "scope": "/hokada/app/",
+  "start_url": "/app/",
+  "scope": "/app/",
   "display": "standalone",
   "background_color": "#1d3564",
   "theme_color": "#1d3564",

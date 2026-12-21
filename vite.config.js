@@ -55,7 +55,7 @@ function securityPolicy(mode) {
 }
 
 export default defineConfig(({ mode }) => ({
-  base: "/hokada/",
+  base: "/",
   define: { __APP_BUILD__: JSON.stringify(BUILD_LABEL) },
   plugins: [
     securityPolicy(mode),

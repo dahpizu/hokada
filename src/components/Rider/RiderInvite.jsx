@@ -6,8 +6,8 @@ function formatNaira(amount) {
   return `₦${Number(amount || 0).toLocaleString("en-NG")}`;
 }
 
-const APP_LINK = "https://dahpizu.github.io/hokada/app/";
-const RIDER_LINK = "https://dahpizu.github.io/hokada/rider/";
+const APP_LINK = "https://hokada.ng/app/";
+const RIDER_LINK = "https://hokada.ng/rider/";
 
 async function shareText(text) {
   if (navigator.share) {

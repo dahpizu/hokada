@@ -1,10 +1,10 @@
 {
-  "id": "/hokada/admin/",
+  "id": "/admin/",
   "name": "HOKADA Admin",
   "short_name": "HOKADA Admin",
   "description": "Manage HOKADA orders, riders and grocery prices.",
-  "start_url": "/hokada/admin/",
-  "scope": "/hokada/admin/",
+  "start_url": "/admin/",
+  "scope": "/admin/",
   "display": "standalone",
   "background_color": "#14213d",
   "theme_color": "#1a2f58",

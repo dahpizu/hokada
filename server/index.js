@@ -87,6 +87,7 @@ import {
   priceErrand,
 } from "../shared/pricing.js";
 import { createRiderLocations, summarisePlaces, validPoint } from "./riderLocations.js";
+import { SITE_ORIGINS, SITE_URL, currentUrl } from "./site.js";
 import {
   DEFAULT_VEHICLE_TYPE,
   VEHICLE_TYPES,
@@ -110,9 +111,12 @@ const SUPABASE_PUBLISHABLE_KEY =
   process.env.SUPABASE_PUBLISHABLE_KEY ||
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
-const allowedOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:5173")
-  .split(",")
-  .map((origin) => origin.trim());
+const allowedOrigins = [
+  ...new Set([
+    ...SITE_ORIGINS,
+    ...(process.env.CLIENT_ORIGIN || "http://localhost:5173").split(",").map((origin) => origin.trim()).filter(Boolean),
+  ]),
+];
 
 const supabase =
   SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
@@ -142,7 +146,7 @@ const push = createPushService({
   supabase,
   publicKey: (process.env.VAPID_PUBLIC_KEY || "").trim(),
   privateKey: (process.env.VAPID_PRIVATE_KEY || "").trim(),
-  subject: (process.env.VAPID_SUBJECT || "https://dahpizu.github.io/hokada/").trim(),
+  subject: currentUrl((process.env.VAPID_SUBJECT || `${SITE_URL}/`).trim()),
 });
 
 // Where riders have been while working (see riderLocations.js).
@@ -150,7 +154,7 @@ const riderLocations = createRiderLocations({ supabase });
 
 // Delivery codes and share-tracking links (see handover.js).
 const handover = createHandover(process.env.HANDOVER_SECRET || SUPABASE_SERVICE_ROLE_KEY || "hokada-local-only");
-const SHARE_PAGE_URL = `${allowedOrigins[0]}/hokada/track.html`;
+const SHARE_PAGE_URL = `${SITE_URL}/track.html`;
 
 // Promo codes, refer-a-friend and tips (see rewards.js).
 const rewards = createRewards({ supabase, paystackRequest, push });
@@ -1001,7 +1005,7 @@ async function relayActivityToAdmins() {
       push.toAdmins({
         title: `${ACTIVITY_PUSH_EMOJI[row.kind] || "🔔"} ${who} (${row.user_role === "rider" ? "rider" : "customer"})`,
         body: row.summary,
-        url: "/hokada/admin/#/activity",
+        url: `${SITE_URL}/admin/#/activity`,
         tag: `activity-${row.id}`,
       });
     }
@@ -1009,7 +1013,7 @@ async function relayActivityToAdmins() {
       push.toAdmins({
         title: `🔔 ${fresh.length - 6} more changes`,
         body: "Open Activity in HOKADA Admin to see them all.",
-        url: "/hokada/admin/#/activity",
+        url: `${SITE_URL}/admin/#/activity`,
         tag: "activity-more",
       });
     }
@@ -1456,13 +1460,13 @@ function riderCanTake(riderProfile, delivery) {
  * NOTIFICATIONS
  * =========================================================
  */
-const RIDER_APP_URL = "/hokada/rider/";
-const ADMIN_ORDERS_URL = "/hokada/admin/#/orders";
-const ADMIN_MONEY_URL = "/hokada/admin/#/money";
-const ADMIN_RIDERS_URL = "/hokada/admin/#/riders";
+const RIDER_APP_URL = `${SITE_URL}/rider/`;
+const ADMIN_ORDERS_URL = `${SITE_URL}/admin/#/orders`;
+const ADMIN_MONEY_URL = `${SITE_URL}/admin/#/money`;
+const ADMIN_RIDERS_URL = `${SITE_URL}/admin/#/riders`;
 
 function customerOrderUrl(deliveryId) {
-  return `/hokada/app/#/orders/${deliveryId}`;
+  return `${SITE_URL}/app/#/orders/${deliveryId}`;
 }
 
 function shortPlace(address) {
@@ -4932,7 +4936,6 @@ app.post(
         });
       }
 
-      const callbackOrigin = allowedOrigins[0];
 
       const transaction = await paystackRequest("/transaction/initialize", {
         email: req.customer.email,
@@ -4945,7 +4948,7 @@ app.post(
         },
         callback_url:
           process.env.PAYSTACK_CALLBACK_URL ||
-          `${callbackOrigin}/hokada/app/payment-callback`,
+          `${SITE_URL}/app/payment-callback`,
       });
 
       return res.json({
@@ -6567,7 +6570,7 @@ app.post("/api/admin/withdrawals/:id/:action", ...admin, async (req, res) => {
         action === "paid"
           ? `${amount} has been sent to your ${row.bank_name} account.`
           : `We couldn't send ${amount} to your bank${row.admin_note ? `: ${row.admin_note}` : ""}. It's back in your Hokada Change.`,
-      url: "/hokada/app/#/wallet",
+      url: `${SITE_URL}/app/#/wallet`,
       tag: `withdrawal-${row.id}`,
     });
     logActivity({
@@ -7368,7 +7371,7 @@ registerRewardRoutes(app, {
   push,
   adminMoneyUrl: ADMIN_MONEY_URL,
   paystackRequest,
-  callbackUrl: () => process.env.PAYSTACK_CALLBACK_URL || `${allowedOrigins[0]}/hokada/app/payment-callback`,
+  callbackUrl: () => currentUrl(process.env.PAYSTACK_CALLBACK_URL) || `${SITE_URL}/app/payment-callback`,
   limiter: rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 40,
@@ -7600,7 +7603,7 @@ app.post("/api/admin/announcements", ...admin, async (req, res) => {
       const payload = { title, body, tag: `announcement-${saved.id}` };
       const apps = audience === "everyone" ? ["customer", "rider"] : [audience === "riders" ? "rider" : "customer"];
       for (const app of apps) {
-        pushed += await push.broadcast(app, { ...payload, url: app === "rider" ? RIDER_APP_URL : "/hokada/app/" });
+        pushed += await push.broadcast(app, { ...payload, url: app === "rider" ? RIDER_APP_URL : `${SITE_URL}/app/` });
       }
       await supabase.from("announcements").update({ pushed_count: pushed }).eq("id", saved.id);
     }

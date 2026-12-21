@@ -6,7 +6,7 @@ function formatNaira(amount) {
   return `₦${Number(amount || 0).toLocaleString("en-NG")}`;
 }
 
-const APP_LINK = "https://dahpizu.github.io/hokada/app/";
+const APP_LINK = "https://hokada.ng/app/";
 
 /*
  * Refer a friend: the customer's own code. A friend gets money off their

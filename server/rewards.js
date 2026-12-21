@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { REFERRAL_FRIEND, REFERRAL_REWARD, RIDER_REFER_CUSTOMER, RIDER_REFER_RIDER } from "../shared/pricing.js";
+import { SITE_URL } from "./site.js";
 
 /*
  * Promo codes, refer-a-friend and tips.
@@ -311,7 +312,7 @@ export function createRewards({ supabase, paystackRequest, push }) {
         push.toCustomer(referral.referrer_id, {
           title: "Your friend's order arrived 🎉",
           body: `You get ${naira(rewardKobo)} off your next HOKADA order. Thanks for sharing!`,
-          url: "/hokada/app/",
+          url: `${SITE_URL}/app/`,
           tag: `referral-${referral.id}`,
         });
       }
@@ -354,7 +355,7 @@ export function createRewards({ supabase, paystackRequest, push }) {
     push.toRiders([riderId], {
       title: `You earned ${naira(amountKobo)} 🎉`,
       body: `${reason} joined HOKADA. It's in your Rider Change, ready to withdraw.`,
-      url: "/hokada/rider/",
+      url: `${SITE_URL}/rider/`,
       tag: `rider-bonus-${referralId}`,
     });
   }
@@ -474,20 +475,20 @@ export function createRewards({ supabase, paystackRequest, push }) {
     push.toRiders([delivery.rider_id], {
       title: "You got a tip 🎉",
       body: `A customer tipped you ${naira(amountKobo)}. It's added to your earnings.`,
-      url: "/hokada/rider/",
+      url: `${SITE_URL}/rider/`,
       tag: `tip-${delivery.id}`,
     });
     push.toAdmins({
       title: "Tip paid 💛",
       body: `${delivery.customer_name || "A customer"} tipped ${delivery.rider_name || "their rider"} ${naira(amountKobo)}.`,
-      url: "/hokada/admin/#/orders",
+      url: `${SITE_URL}/admin/#/orders`,
       tag: `tip-${delivery.id}`,
     });
     if (delivery.customer_id) {
       push.toCustomer(delivery.customer_id, {
         title: "Tip sent 💛",
         body: `Thanks! ${delivery.rider_name || "Your rider"} got your ${naira(amountKobo)} tip.`,
-        url: `/hokada/app/#/orders/${delivery.id}`,
+        url: `${SITE_URL}/app/#/orders/${delivery.id}`,
         tag: `tip-${delivery.id}`,
       });
     }
@@ -699,7 +700,7 @@ export function registerRewardRoutes(app, {
           status === "paid"
             ? `HOKADA sent ₦${(Number(row.amount_kobo) / 100).toLocaleString("en-NG")} to your ${row.bank_name} account.`
             : "HOKADA couldn't send your Rider Change withdrawal. The money is back in your Rider Change.",
-        url: "/hokada/rider/",
+        url: `${SITE_URL}/rider/`,
         tag: `rider-bonus-withdrawal-${row.id}`,
       });
       return res.json({ ok: true });
