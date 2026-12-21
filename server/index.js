@@ -37,8 +37,9 @@ import {
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
 import { registerPasskeyRoutes } from "./passkeys.js";
 import { createRewards, isTipReference, registerRewardRoutes } from "./rewards.js";
-import { registerVisitRoutes } from "./visits.js";
-import { adminNewRiderEmail, createEmailService, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
+import { browserFrom, deviceFrom, registerVisitRoutes } from "./visits.js";
+import { SHARE_STATUS_TEXT, createHandover } from "./handover.js";
+import { adminNewDeviceEmail, adminNewRiderEmail, createEmailService, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
 import { accountNameMatches } from "../shared/nameMatch.js";
 import {
   currentStopIndex,
@@ -141,6 +142,10 @@ const push = createPushService({
   privateKey: (process.env.VAPID_PRIVATE_KEY || "").trim(),
   subject: (process.env.VAPID_SUBJECT || "https://dahpizu.github.io/hokada/").trim(),
 });
+
+// Delivery codes and share-tracking links (see handover.js).
+const handover = createHandover(process.env.HANDOVER_SECRET || SUPABASE_SERVICE_ROLE_KEY || "hokada-local-only");
+const SHARE_PAGE_URL = `${allowedOrigins[0]}/hokada/track.html`;
 
 // Promo codes, refer-a-friend and tips (see rewards.js).
 const rewards = createRewards({ supabase, paystackRequest, push });
@@ -1794,6 +1799,10 @@ function customerStatusMessage(delivery) {
 function notifyCustomerOfStatus(delivery) {
   const message = customerStatusMessage(delivery);
   if (!message || !delivery.customer_id) return;
+  // On the way and at the door: remind them of the delivery code.
+  if (["collected", "arrived_at_dropoff"].includes(delivery.status) && handover.needsCode(delivery)) {
+    message.body = `${message.body} Delivery code: ${handover.code(delivery.id)}. Give it to the rider when you get it.`;
+  }
   push.toCustomer(delivery.customer_id, {
     ...message,
     url: customerOrderUrl(delivery.id),
@@ -2528,6 +2537,10 @@ app.post("/api/rider/deliveries/:deliveryId/status", requireRider, async (req, r
     if (nextStatus === "delivered" && current.payment_status !== "paid") {
       return res.status(409).json({ error: "Payment must be confirmed before completing this delivery." });
     }
+    if (nextStatus === "delivered" && handover.needsCode(current)) {
+      const problem = handover.checkCode(current.id, req.body?.code);
+      if (problem) return res.status(409).json({ error: problem, needsCode: true });
+    }
     if (
       current.delivery_kind === "errand" &&
       nextStatus === "collected" &&
@@ -2565,6 +2578,110 @@ app.post("/api/rider/deliveries/:deliveryId/status", requireRider, async (req, r
   } catch (error) {
     console.error("Could not update delivery status:", error.message);
     return res.status(500).json({ error: "Could not update delivery status." });
+  }
+});
+
+// The customer's delivery code and a link the receiver can follow.
+app.get("/api/deliveries/:deliveryId/handover", requireCustomer, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery." });
+  try {
+    const { data: delivery, error } = await supabase
+      .from("deliveries")
+      .select("id, customer_id, status, created_at")
+      .eq("id", req.params.deliveryId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!delivery || delivery.customer_id !== req.customer.id) return res.status(404).json({ error: "Order not found." });
+    const finished = ["delivered", "cancelled"].includes(delivery.status);
+    return res.json({
+      code: handover.showCode(delivery) ? handover.code(delivery.id) : null,
+      shareUrl: finished ? null : `${SHARE_PAGE_URL}?t=${handover.shareToken(delivery.id)}`,
+    });
+  } catch (error) {
+    console.error("Could not load delivery code:", error.message);
+    return res.status(500).json({ error: "Could not load the delivery code." });
+  }
+});
+
+// Public: what the receiver sees from a shared link. Only what they need.
+const shareLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: "draft-8", legacyHeaders: false });
+app.get("/api/share/:token", shareLimiter, async (req, res) => {
+  const id = handover.readShareToken(req.params.token);
+  if (!id) return res.status(404).json({ error: "This tracking link isn't valid." });
+  try {
+    const { data: delivery, error } = await supabase
+      .from("deliveries")
+      .select("id, status, delivery_kind, dropoff_address, rider_id, rider_name, created_at, updated_at")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!delivery) return res.status(404).json({ error: "This delivery no longer exists." });
+    let rider = null;
+    let location = null;
+    if (delivery.rider_id) {
+      const [profile, live] = await Promise.all([
+        supabase.from("rider_profiles").select("full_name, vehicle_type, rating, rating_count").eq("id", delivery.rider_id).maybeSingle(),
+        ["collected", "going_to_dropoff", "arrived_at_dropoff"].includes(delivery.status)
+          ? supabase.from("delivery_live_locations").select("latitude, longitude, updated_at").eq("delivery_id", id).maybeSingle()
+          : { data: null, error: null },
+      ]);
+      if (profile.error) throw profile.error;
+      if (live.error) throw live.error;
+      const vehicle = VEHICLE_TYPES[profile.data?.vehicle_type];
+      const names = (profile.data?.full_name || delivery.rider_name || "").trim().split(/\s+/).filter(Boolean);
+      rider = {
+        name: names.length > 1 ? names[names.length - 1] : names[0] || "Your rider",
+        vehicle: vehicle?.label || null,
+        rating: profile.data?.rating_count > 0 ? Number(profile.data.rating).toFixed(1) : null,
+      };
+      if (live.data) location = { lat: live.data.latitude, lng: live.data.longitude, at: live.data.updated_at };
+    }
+    res.set("Cache-Control", "no-store");
+    return res.json({
+      status: delivery.status,
+      statusText: SHARE_STATUS_TEXT[delivery.status] || "In progress",
+      shopping: delivery.delivery_kind === "errand",
+      dropoff: delivery.dropoff_address,
+      rider,
+      location,
+      code: handover.showCode(delivery) && delivery.status !== "delivered" ? handover.code(delivery.id) : null,
+      updatedAt: delivery.updated_at,
+    });
+  } catch (error) {
+    console.error("Could not load shared tracking:", error.message);
+    return res.status(500).json({ error: "Could not load this delivery." });
+  }
+});
+
+// Rider at the door, receiver can't find the code: send it to the customer again.
+const codeResent = new Map();
+app.post("/api/rider/deliveries/:deliveryId/send-code", requireRider, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery." });
+  try {
+    const { data: delivery, error } = await supabase
+      .from("deliveries")
+      .select("id, customer_id, status, created_at")
+      .eq("id", req.params.deliveryId)
+      .eq("rider_id", req.rider.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!delivery) return res.status(404).json({ error: "Assigned delivery not found." });
+    if (delivery.status !== "arrived_at_dropoff") return res.status(409).json({ error: "Tap “I have arrived” first." });
+    const last = codeResent.get(delivery.id) || 0;
+    if (Date.now() - last < 2 * 60 * 1000) {
+      return res.status(429).json({ error: "Code already sent. Wait 2 minutes before sending it again." });
+    }
+    codeResent.set(delivery.id, Date.now());
+    push.toCustomer(delivery.customer_id, {
+      title: "Your rider is at the door 🔑",
+      body: `Give the rider this delivery code: ${handover.code(delivery.id)}`,
+      url: customerOrderUrl(delivery.id),
+      tag: `order-${delivery.id}`,
+    });
+    return res.json({ sent: true });
+  } catch (error) {
+    console.error("Could not resend delivery code:", error.message);
+    return res.status(500).json({ error: "Could not send the code." });
   }
 });
 
@@ -5020,7 +5137,40 @@ app.post("/api/admin/users/:userId/confirm-email", ...admin, async (req, res) =>
 });
 
 // Open before the 6-digit code, so the admin screen knows to ask for it.
+// An admin account opened on a device it hasn't used before: email the admin,
+// in case it isn't them. Devices are remembered (hashed) on the account.
+async function alertNewAdminDevice(req) {
+  const deviceId = typeof req.query.device === "string" ? req.query.device : "";
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(deviceId)) return;
+  const hash = crypto.createHash("sha256").update(`admin-device:${deviceId}`).digest("hex").slice(0, 24);
+  const user = req.customer;
+  const known = Array.isArray(user.app_metadata?.admin_devices) ? user.app_metadata.admin_devices : [];
+  if (known.includes(hash)) return;
+  const { error } = await supabase.auth.admin.updateUserById(user.id, {
+    app_metadata: { ...user.app_metadata, admin_devices: [hash, ...known].slice(0, 10) },
+  });
+  if (error) throw error;
+  if (known.length === 0) return; // The first device we see is the one they already use.
+  const userAgent = req.get("user-agent") || "";
+  const when = new Date().toLocaleString("en-GB", {
+    timeZone: "Africa/Lagos",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  await emails.sendTo(user.email, adminNewDeviceEmail({ device: deviceFrom(userAgent), browser: browserFrom(userAgent), when }));
+  logActivity({
+    userId: user.id,
+    role: "customer",
+    byAdmin: true,
+    kind: "admin_new_device",
+    summary: `HOKADA Admin was opened on a new device: ${deviceFrom(userAgent)}, ${browserFrom(userAgent)}`,
+  });
+}
+
 app.get("/api/admin/me", ...adminSignedIn, async (req, res) => {
+  alertNewAdminDevice(req).catch((error) => console.error("Admin device check failed:", error.message));
   try {
     const twoStepOn = await adminTwoStepOn(req.customer.id);
     res.json({
@@ -5199,6 +5349,46 @@ app.post("/api/admin/deliveries/:deliveryId/cancel", ...admin, async (req, res) 
   } catch (error) {
     console.error("Admin cancel failed:", error.message);
     res.status(500).json({ error: "Could not cancel this order." });
+  }
+});
+
+// HOKADA confirmed the handover another way (e.g. phoned the receiver).
+app.post("/api/admin/deliveries/:deliveryId/mark-delivered", ...admin, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) return res.status(400).json({ error: "Invalid delivery ID." });
+  try {
+    const { data, error } = await supabase
+      .from("deliveries")
+      .update({ status: "delivered", updated_at: new Date().toISOString() })
+      .eq("id", req.params.deliveryId)
+      .eq("status", "arrived_at_dropoff")
+      .eq("payment_status", "paid")
+      .select(DELIVERY_SELECT)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      return res.status(409).json({ error: "Only paid orders where the rider has arrived at the drop-off can be marked delivered." });
+    }
+    if (data.delivery_kind === "errand") await creditErrandChange(data.id);
+    notifyCustomerOfStatus(data);
+    if (data.rider_id) {
+      push.toRiders([data.rider_id], {
+        title: "Delivery confirmed ✅",
+        body: "HOKADA confirmed the handover. Well done!",
+        url: RIDER_APP_URL,
+        tag: `job-${data.id}`,
+      });
+    }
+    logActivity({
+      userId: data.customer_id,
+      role: "customer",
+      byAdmin: true,
+      kind: "order_marked_delivered",
+      summary: `HOKADA marked order ${data.id.slice(0, 8)} as delivered (without the delivery code)`,
+    });
+    res.json({ delivery: data });
+  } catch (error) {
+    console.error("Admin mark delivered failed:", error.message);
+    res.status(500).json({ error: "Could not mark this order delivered." });
   }
 });
 

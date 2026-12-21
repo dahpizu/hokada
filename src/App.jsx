@@ -56,6 +56,7 @@ import {
 } from "../shared/pricing.js";
 import AppUpdateButton from "./components/AppUpdateButton";
 import { trackVisit } from "./lib/visits";
+import HandoverCard from "./components/Orders/HandoverCard";
 import { addressProblem } from "../shared/addressCheck.js";
 
 import {
@@ -2795,6 +2796,8 @@ function TrackingPage({
         </div>
 
         {rider && <AssignedRiderCard rider={rider} chatAvailable={isChatAvailableStatus(status)} />}
+
+        {delivery?.id && <HandoverCard deliveryId={delivery.id} status={status} recipientName={booking?.recipientName} />}
 
         {isChatAvailableStatus(status) && (
           <div id="order-chat">

@@ -155,6 +155,24 @@ export const TEMPLATES = {
 };
 
 // For HOKADA staff: a rider sent their details and is waiting for review.
+// Sent to an admin when their account opens HOKADA Admin on a new device.
+export function adminNewDeviceEmail({ device, browser, when }) {
+  return {
+    subject: "New sign-in to HOKADA Admin",
+    html: layout({
+      logo: `${APP_URL}hokada-admin-icon-192.png`,
+      heading: "Your admin account was opened on a new device",
+      paragraphs: [
+        `<strong>Device:</strong> ${escapeHtml(device)} · ${escapeHtml(browser)}<br><strong>When:</strong> ${escapeHtml(when)} (Lagos time)`,
+        "If this was you, you don't need to do anything.",
+        "<strong>If it wasn't you:</strong> change your password straight away and turn on two-step login in HOKADA Admin.",
+      ],
+      button: { label: "Open HOKADA Admin", url: `${APP_URL}admin/` },
+      footer: "Security alert from HOKADA · Lagos, Nigeria",
+    }),
+  };
+}
+
 export function adminNewRiderEmail({ riderName, vehicle, phone, addedId }) {
   const name = escapeHtml(riderName || "A rider");
   const adminLogo = `${APP_URL}hokada-admin-icon-192.png`;

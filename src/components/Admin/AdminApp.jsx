@@ -86,7 +86,75 @@ function whenLabel(value) {
 
 /* ---------------------------------------------------------------- */
 
+// A random id for this device, so HOKADA can email when the admin account
+// opens on a device it hasn't seen before.
+function adminDeviceId() {
+  const key = "hokada-admin-device";
+  try {
+    let id = localStorage.getItem(key);
+    if (!id) {
+      id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+      localStorage.setItem(key, id);
+    }
+    return id;
+  } catch {
+    return "";
+  }
+}
+
+// Admin signs itself out after 30 minutes with no taps or typing, also when
+// the app was closed and opened again later.
+const ADMIN_IDLE_MS = 30 * 60 * 1000;
+const ADMIN_ACTIVE_KEY = "hokada-admin-last-active";
+const ADMIN_IDLE_NOTE = "hokada-admin-idle-signout";
+
+function useAdminIdleSignOut(active) {
+  useEffect(() => {
+    if (!active || !supabase) return undefined;
+    let last = Number(localStorage.getItem(ADMIN_ACTIVE_KEY)) || Date.now();
+    const signOut = () => {
+      localStorage.removeItem(ADMIN_ACTIVE_KEY);
+      sessionStorage.setItem(ADMIN_IDLE_NOTE, "1");
+      supabase.auth.signOut();
+    };
+    if (Date.now() - last > ADMIN_IDLE_MS) {
+      signOut();
+      return undefined;
+    }
+    let saved = 0;
+    const touch = () => {
+      last = Date.now();
+      if (last - saved > 15000) {
+        saved = last;
+        localStorage.setItem(ADMIN_ACTIVE_KEY, String(last));
+      }
+    };
+    const check = () => {
+      if (Date.now() - last > ADMIN_IDLE_MS) signOut();
+    };
+    touch();
+    const events = ["pointerdown", "keydown", "scroll", "touchstart"];
+    events.forEach((name) => window.addEventListener(name, touch, { passive: true }));
+    document.addEventListener("visibilitychange", check);
+    const timer = setInterval(check, 60000);
+    return () => {
+      events.forEach((name) => window.removeEventListener(name, touch));
+      document.removeEventListener("visibilitychange", check);
+      clearInterval(timer);
+    };
+  }, [active]);
+}
+
 function AdminSignIn() {
+  const [idleNote] = useState(() => {
+    try {
+      const shown = sessionStorage.getItem(ADMIN_IDLE_NOTE) === "1";
+      sessionStorage.removeItem(ADMIN_IDLE_NOTE);
+      return shown;
+    } catch {
+      return false;
+    }
+  });
   const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
   const turnstileRef = useRef(null);
   const [captchaToken, setCaptchaToken] = useState("");
@@ -119,6 +187,7 @@ function AdminSignIn() {
 
   return (
     <form className="admin-signin" onSubmit={signIn}>
+      {idleNote && <p className="admin-idle-note">You were signed out after 30 minutes without activity, to keep HOKADA safe.</p>}
       <label>
         Email
         <input
@@ -198,7 +267,7 @@ export default function AdminApp() {
 
   useEffect(() => {
     if (!session) return;
-    customerApiRequest("/api/admin/me")
+    customerApiRequest(`/api/admin/me?device=${encodeURIComponent(adminDeviceId())}`)
       .then((result) => {
         setTwoStepDone(Boolean(result.twoStepDone));
         setTwoStepOn(Boolean(result.twoStepOn));
@@ -213,6 +282,7 @@ export default function AdminApp() {
   }, [tab]);
 
   const badges = useAdminBadges(Boolean(session && isAdmin && twoStepDone), tab);
+  useAdminIdleSignOut(Boolean(session && isAdmin));
 
   if (session === undefined || (session && isAdmin === null)) {
     return (
@@ -478,6 +548,8 @@ const ACTIVITY_LOOKS = {
   withdrawal_settled: { icon: Banknote, tone: "green" },
   rider_paid: { icon: Wallet, tone: "green" },
   reminder_sent: { icon: Mail, tone: "violet" },
+  order_marked_delivered: { icon: BadgeCheck, tone: "green" },
+  admin_new_device: { icon: ShieldCheck, tone: "red" },
   prices_changed: { icon: Tag, tone: "violet" },
   pets_setting: { icon: Settings2, tone: "violet" },
   account_deleted: { icon: Trash2, tone: "red" },
@@ -1337,6 +1409,14 @@ function Orders() {
 
   async function act(delivery, action) {
     if (
+      action === "mark-delivered" &&
+      !window.confirm(
+        `Mark order ${shortId(delivery.id)} as delivered without the delivery code? Only do this if you've confirmed with the receiver (e.g. by phone) that they have it.`
+      )
+    ) {
+      return;
+    }
+    if (
       action === "cancel" &&
       !window.confirm(
         `Cancel order ${shortId(delivery.id)}?` +
@@ -1359,6 +1439,8 @@ function Orders() {
           ? result.message || `Payment is now: ${PAYMENT_LABELS[result.paymentStatus] || result.paymentStatus}.`
           : action === "retry-refund"
             ? `Refund ${result.refundStatus}.`
+            : action === "mark-delivered"
+              ? `Order ${shortId(delivery.id)} marked delivered. The customer and rider were told.`
             : `Order ${shortId(delivery.id)} cancelled${result.refundStatus ? `, refund ${result.refundStatus}` : ""}.`;
       setNotice({ error: "", message });
       await reload();
@@ -1410,6 +1492,8 @@ function OrderRow({ delivery, busy, onAct, onFloat }) {
   const status = describeOrder(delivery);
   const errand = delivery.delivery_kind === "errand";
   const isBusy = (action) => busy === `${delivery.id}:${action}`;
+  // The rider is at the door but the receiver can't give the code: HOKADA can confirm it.
+  const canMarkDelivered = delivery.status === "arrived_at_dropoff" && delivery.payment_status === "paid";
   const canCancel =
     delivery.status !== "cancelled" &&
     delivery.status !== "delivered" &&
@@ -1540,8 +1624,14 @@ function OrderRow({ delivery, busy, onAct, onFloat }) {
 
       {(delivery.payment_status === "pending" ||
         ["failed", "pending"].includes(delivery.refund_status) ||
+        canMarkDelivered ||
         canCancel) && (
         <div className="admin-actions">
+          {canMarkDelivered && (
+            <button type="button" className="primary-button" disabled={!!busy} onClick={() => onAct(delivery, "mark-delivered")}>
+              {isBusy("mark-delivered") ? "Saving…" : "Mark delivered"}
+            </button>
+          )}
           {delivery.payment_status === "pending" && (
             <button type="button" className="secondary-button" disabled={!!busy} onClick={() => onAct(delivery, "check-payment")}>
               {isBusy("check-payment") ? "Checking…" : "Check with Paystack"}

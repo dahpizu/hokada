@@ -13,6 +13,8 @@ import { ErrandJobDetails, ReceiptCapture } from "./ErrandRiderPanel";
 import { pickupLabel } from "../../../shared/errandStops.js";
 import RiderMoneyCard from "./RiderMoneyCard";
 import RiderInvite from "./RiderInvite";
+import RiderHandover from "./RiderHandover";
+import { orderNeedsCode } from "../../../shared/handover.js";
 import { trackVisit } from "../../lib/visits";
 import RiderProfilePage from "./RiderProfilePage";
 import RiderVerification from "./RiderVerification";
@@ -532,7 +534,7 @@ export default function RiderApp() {
    * =========================================
    */
 
-  async function updateDeliveryStatus(status) {
+  async function updateDeliveryStatus(status, code) {
     if (!activeDelivery || !supabase || !session?.user?.id) {
       return;
     }
@@ -554,7 +556,7 @@ export default function RiderApp() {
 
       const { delivery } = await riderApiRequest(
         `/api/rider/deliveries/${encodeURIComponent(activeDelivery.id)}/status`,
-        { method: "POST", body: JSON.stringify({ status }) }
+        { method: "POST", body: JSON.stringify(code ? { status, code } : { status }) }
       );
 
       setActiveDelivery(delivery);
@@ -1286,14 +1288,23 @@ export default function RiderApp() {
                           </span>
                         </div>
 
-                        <button
-                          className="rider-pickup-button"
-                          onClick={() => updateDeliveryStatus("delivered")}
-                          disabled={actionLoading}
-                        >
-                          <CheckCircle2 size={18} />
-                          Groceries handed over
-                        </button>
+                        {orderNeedsCode(activeDelivery) ? (
+                          <RiderHandover
+                            deliveryId={activeDelivery.id}
+                            label="Groceries handed over"
+                            busy={actionLoading}
+                            onConfirm={(code) => updateDeliveryStatus("delivered", code)}
+                          />
+                        ) : (
+                          <button
+                            className="rider-pickup-button"
+                            onClick={() => updateDeliveryStatus("delivered")}
+                            disabled={actionLoading}
+                          >
+                            <CheckCircle2 size={18} />
+                            Groceries handed over
+                          </button>
+                        )}
                       </>
                     )}
 
@@ -1312,14 +1323,23 @@ export default function RiderApp() {
                           </span>
                         </div>
 
-                        <button
-                          className="rider-pickup-button"
-                          onClick={() => updateDeliveryStatus("delivered")}
-                          disabled={actionLoading}
-                        >
-                          <CheckCircle2 size={18} />
-                          Package handed over
-                        </button>
+                        {orderNeedsCode(activeDelivery) ? (
+                          <RiderHandover
+                            deliveryId={activeDelivery.id}
+                            label="Package handed over"
+                            busy={actionLoading}
+                            onConfirm={(code) => updateDeliveryStatus("delivered", code)}
+                          />
+                        ) : (
+                          <button
+                            className="rider-pickup-button"
+                            onClick={() => updateDeliveryStatus("delivered")}
+                            disabled={actionLoading}
+                          >
+                            <CheckCircle2 size={18} />
+                            Package handed over
+                          </button>
+                        )}
                       </>
                     )}
 

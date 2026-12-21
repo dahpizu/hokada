@@ -14576,3 +14576,169 @@ html.rider-offline body {
   cursor: default;
   text-align: center;
 }
+
+/* Delivery code and share tracking (customer tracking page) */
+.handover-card {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0;
+}
+.handover-code {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 20px;
+  background: #14213d;
+  color: #fff;
+}
+.handover-code-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: #f97316;
+}
+.handover-code > div {
+  display: grid;
+  gap: 2px;
+}
+.handover-code span {
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.handover-code strong {
+  font-size: 34px;
+  font-weight: 900;
+  letter-spacing: 0.28em;
+  line-height: 1.1;
+}
+.handover-code small {
+  color: #cbd5e1;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.handover-share {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: #fff;
+  border: 1px solid rgba(20, 33, 61, 0.08);
+}
+.handover-share > span {
+  color: #44403c;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.handover-share > div {
+  display: flex;
+  gap: 8px;
+}
+.handover-share button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.handover-share-button {
+  flex: 1;
+  border: 0;
+  background: #f97316;
+  color: #fff;
+}
+.handover-copy-button {
+  padding: 0 16px;
+  border: 1px solid rgba(20, 33, 61, 0.12);
+  background: #fff;
+  color: #14213d;
+}
+
+/* Rider: delivery code at the drop-off */
+.rider-handover {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+}
+.rider-handover label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #14213d;
+  font-size: 14px;
+  font-weight: 800;
+}
+.rider-handover input {
+  width: 100%;
+  min-height: 60px;
+  border: 2px solid #fdba74;
+  border-radius: 16px;
+  background: #fff;
+  color: #14213d;
+  font: inherit;
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+.rider-handover input:focus {
+  border-color: #f97316;
+  outline: none;
+}
+.rider-handover .rider-pickup-button:disabled {
+  opacity: 0.55;
+}
+.rider-handover-resend {
+  border: 0;
+  background: none;
+  color: #c2410c;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.rider-handover-note,
+.rider-handover-error {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+.rider-handover-note {
+  color: #15803d;
+}
+.rider-handover-error {
+  color: #b91c1c;
+}
+.rider-dropoff-action:has(.rider-handover) {
+  flex-wrap: wrap;
+}
+.rider-dropoff-action .rider-handover {
+  flex: 1 1 100%;
+}
+.rider-dropoff-action .rider-handover label {
+  color: #fff;
+}
+.rider-dropoff-action .rider-handover-resend {
+  color: #fdba74;
+}
+.rider-dropoff-action .rider-handover-note {
+  color: #86efac;
+}
+.rider-dropoff-action .rider-handover-error {
+  color: #fca5a5;
+}
