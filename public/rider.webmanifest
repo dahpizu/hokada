@@ -1,7 +1,7 @@
 {
   "id": "/rider/",
   "name": "HOKADA Rider",
-  "short_name": "HOKADA Rider",
+  "short_name": "HOKADA",
   "description": "Manage delivery jobs and track rider earnings with HOKADA.",
   "start_url": "/rider/",
   "scope": "/rider/",
