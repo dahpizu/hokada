@@ -320,13 +320,13 @@ function PhoneMock() {
           </div>
           <ul>
             <li style={{ "--i": 0 }}>
-              <span>🍚</span> Rice, 10kg <CheckCircle2 size={16} />
+              <span>🥫</span> Tin tomatoes ×3 <CheckCircle2 size={16} />
             </li>
             <li style={{ "--i": 1 }}>
-              <span>🍗</span> Frozen chicken <CheckCircle2 size={16} />
+              <span>🪥</span> Toothpaste <CheckCircle2 size={16} />
             </li>
             <li style={{ "--i": 2 }}>
-              <span>🥤</span> Drinks <CheckCircle2 size={16} />
+              <span>🧼</span> Detergent, 1kg <CheckCircle2 size={16} />
             </li>
           </ul>
           <div className="hk-code">
@@ -339,7 +339,7 @@ function PhoneMock() {
   );
 }
 
-const MARQUEE = ["🍚 Rice", "🍗 Frozen chicken", "📦 Parcels", "🥤 Drinks", "🧴 Toiletries", "📄 Documents", "🐶 Pets", "🍅 Foodstuff", "🛍️ Online orders", "🧃 Snacks"];
+const MARQUEE = ["🥫 Tin tomatoes", "🪥 Toothpaste", "📦 Parcels", "🧼 Detergent", "🧻 Tissue paper", "📄 Documents", "🐶 Pets", "🧴 Body cream", "🛍️ Online orders", "🛒 Supermarket lists"];
 
 /* ---------- Page ---------- */
 export default function Landing() {
@@ -441,7 +441,7 @@ export default function Landing() {
           <div className="hk-hero-art">
             <PhoneMock />
             <span className="hk-chip hk-chip-a">🛵 Rider 3 min away</span>
-            <span className="hk-chip hk-chip-b">🍚 Rice added</span>
+            <span className="hk-chip hk-chip-b">🥫 Tin tomatoes added</span>
             <span className="hk-chip hk-chip-c">🔑 Code 4827</span>
           </div>
         </div>
@@ -490,7 +490,7 @@ export default function Landing() {
           <article className="hk-card hk-card-orange" data-reveal>
             <ShoppingBasket size={30} />
             <h3>We shop for you</h3>
-            <p>Rice, frozen chicken, foodstuff, drinks, toiletries. Send the list, your rider buys it and brings it.</p>
+            <p>Tin tomatoes, toothpaste, detergent, tissue paper, body cream. Send your supermarket list, your rider buys it and brings it.</p>
           </article>
           <article className="hk-card hk-card-navy" data-reveal style={{ "--d": "120ms" }}>
             <Package size={30} />
