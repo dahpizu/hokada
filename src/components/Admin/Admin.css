@@ -2201,3 +2201,17 @@
 .admin-money-page .admin-card + .admin-card {
   margin-top: 0;
 }
+
+/* Visitors: opened as an installed app (Home Screen) or in the browser */
+.act-summary.act-summary-two {
+  grid-template-columns: repeat(2, 1fr);
+  margin-top: 10px;
+}
+.act-tag.mode-app {
+  background: #dcfce7;
+  color: #15803d;
+}
+.act-tag.mode-web {
+  background: #f1f5f9;
+  color: #475569;
+}

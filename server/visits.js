@@ -98,11 +98,14 @@ export function summariseVisits(rows, { now = Date.now(), days = 7 } = {}) {
         browser: row.browser,
         source: row.source,
         installed: row.installed,
+        // Opened it from the Home Screen at least once in this period.
+        usedApp: row.installed === true,
         page: row.page,
         today: day === todayKey,
       });
     } else {
       person.visits += 1;
+      if (row.installed === true) person.usedApp = true;
       if (row.created_at > person.lastSeen) {
         Object.assign(person, {
           lastSeen: row.created_at,
@@ -132,6 +135,8 @@ export function summariseVisits(rows, { now = Date.now(), days = 7 } = {}) {
       rider: today.filter((person) => person.app === "rider").length,
       signedIn: today.filter((person) => person.userId).length,
       notSignedIn: today.filter((person) => !person.userId).length,
+      app: today.filter((person) => person.installed).length,
+      browser: today.filter((person) => !person.installed).length,
     },
     daily,
     people: list,
@@ -260,6 +265,7 @@ export function registerVisitRoutes(app, { supabase, authClient, admin, limiter 
             browser: person.browser,
             source: person.source,
             installed: person.installed,
+            usedApp: person.usedApp,
             page: person.page,
           };
         }),

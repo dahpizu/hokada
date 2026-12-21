@@ -626,6 +626,8 @@ const VISITOR_FILTERS = [
   { id: "customer", label: "Customers" },
   { id: "rider", label: "Riders" },
   { id: "anonymous", label: "Guests" },
+  { id: "app", label: "📱 App" },
+  { id: "browser", label: "🌐 Browser" },
 ];
 
 function initials(name) {
@@ -657,9 +659,19 @@ function Visitors({ reloadKey }) {
     customer: all.filter((person) => person.app === "customer").length,
     rider: all.filter((person) => person.app === "rider").length,
     anonymous: all.filter((person) => !person.signedIn).length,
+    app: all.filter((person) => person.installed).length,
+    browser: all.filter((person) => !person.installed).length,
   };
   const people = all.filter((person) =>
-    filter === "all" ? true : filter === "anonymous" ? !person.signedIn : person.app === filter
+    filter === "all"
+      ? true
+      : filter === "anonymous"
+        ? !person.signedIn
+        : filter === "app"
+          ? person.installed
+          : filter === "browser"
+            ? !person.installed
+            : person.app === filter
   );
   const busiest = Math.max(1, ...(data?.daily || []).map((day) => day.customer + day.rider));
   const groups = groupByDay(people, (person) => person.lastSeen);
@@ -687,6 +699,18 @@ function Visitors({ reloadKey }) {
           <span>Not signed in</span>
         </div>
         <small>Today</small>
+      </div>
+
+      <div className="act-summary act-summary-two" aria-label="How they opened it today">
+        <div>
+          <strong>{data ? data.today.app ?? "–" : "–"}</strong>
+          <span>📱 Using the app</span>
+        </div>
+        <div>
+          <strong>{data ? data.today.browser ?? "–" : "–"}</strong>
+          <span>🌐 In the browser</span>
+        </div>
+        <small>How they opened it · today</small>
       </div>
 
       <Segmented options={VISITOR_PERIODS} value={days} onChange={setDays} label="Period" />
@@ -749,10 +773,12 @@ function Visitors({ reloadKey }) {
                   <div className="act-line">
                     <strong>{person.name || "Visitor"}</strong>
                     <span className={`act-tag ${person.app}`}>{person.app === "rider" ? "Rider app" : "Customer app"}</span>
+                    <span className={`act-tag ${person.installed ? "mode-app" : "mode-web"}`}>
+                      {person.installed ? "📱 App" : person.usedApp ? "🌐 Browser (has app)" : "🌐 Browser"}
+                    </span>
                   </div>
                   <span className="act-meta">
                     <DeviceIcon device={person.device} /> {person.device} · {person.browser}
-                    {person.installed ? " · Home screen" : ""}
                   </span>
                   <span className="act-meta">
                     From {person.source || "a direct link"}
