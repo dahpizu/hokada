@@ -59,6 +59,99 @@ export function summarisePlaces(pings, { limit = 10 } = {}) {
     }));
 }
 
+// Distance in metres between two points (close enough for a city).
+export function metresBetween(a, b) {
+  const toRad = Math.PI / 180;
+  const x = (b.lng - a.lng) * toRad * Math.cos(((a.lat + b.lat) / 2) * toRad);
+  const y = (b.lat - a.lat) * toRad;
+  return Math.sqrt(x * x + y * y) * 6371000;
+}
+
+// A stay: the rider kept within STAY_RADIUS_M of one spot for at least STAY_MIN_MINUTES.
+export const STAY_MIN_MINUTES = 60;
+const STAY_RADIUS_M = 150;
+// Phones sometimes skip a few points; a gap longer than this ends the stay.
+const STAY_MAX_GAP_MS = 30 * 60 * 1000;
+// Stays this close together count as the same place.
+const SAME_PLACE_M = 250;
+
+// Every time the rider stayed in one spot an hour or more, oldest first.
+export function findStays(pings, { minMinutes = STAY_MIN_MINUTES } = {}) {
+  const sorted = [...pings]
+    .filter((ping) => Number.isFinite(ping.latitude) && Number.isFinite(ping.longitude))
+    .sort((a, b) => Date.parse(a.recorded_at) - Date.parse(b.recorded_at));
+  const stays = [];
+  let current = null;
+  const close = () => {
+    if (!current) return;
+    // The last point stands for a few more minutes spent there.
+    const minutes = Math.round((Date.parse(current.end) - Date.parse(current.start) + PING_EVERY_MS) / 60000);
+    if (minutes >= minMinutes) {
+      stays.push({
+        lat: Number((current.lat / current.count).toFixed(5)),
+        lng: Number((current.lng / current.count).toFixed(5)),
+        start: current.start,
+        end: current.end,
+        minutes,
+        onJob: current.onJob * 2 >= current.count,
+      });
+    }
+    current = null;
+  };
+  for (const ping of sorted) {
+    const point = { lat: ping.latitude, lng: ping.longitude };
+    if (current) {
+      const centre = { lat: current.lat / current.count, lng: current.lng / current.count };
+      const gap = Date.parse(ping.recorded_at) - Date.parse(current.end);
+      if (gap <= STAY_MAX_GAP_MS && metresBetween(centre, point) <= STAY_RADIUS_M) {
+        current.count += 1;
+        current.lat += point.lat;
+        current.lng += point.lng;
+        current.end = ping.recorded_at;
+        if (ping.on_job) current.onJob += 1;
+        continue;
+      }
+      close();
+    }
+    current = { count: 1, lat: point.lat, lng: point.lng, start: ping.recorded_at, end: ping.recorded_at, onJob: ping.on_job ? 1 : 0 };
+  }
+  close();
+  return stays;
+}
+
+// Places where the rider stayed an hour or more, most total time first.
+export function summariseStays(stays, { limit = 10 } = {}) {
+  const places = [];
+  for (const stay of stays) {
+    let place = places.find((p) => metresBetween(p, stay) <= SAME_PLACE_M);
+    if (!place) {
+      place = { lat: stay.lat, lng: stay.lng, stays: [], days: new Set(), parts: {} };
+      places.push(place);
+    }
+    place.stays.push(stay);
+    place.days.add(lagosDay(stay.start));
+    const part = partOfDay(stay.start);
+    place.parts[part] = (place.parts[part] || 0) + stay.minutes;
+  }
+  return places
+    .map((place) => {
+      const total = place.stays.reduce((sum, stay) => sum + stay.minutes, 0);
+      const latest = place.stays[place.stays.length - 1];
+      return {
+        lat: place.stays[0].lat,
+        lng: place.stays[0].lng,
+        times: place.stays.length,
+        days: place.days.size,
+        totalMinutes: total,
+        longestMinutes: Math.max(...place.stays.map((stay) => stay.minutes)),
+        mostly: Object.entries(place.parts).sort((a, b) => b[1] - a[1])[0][0],
+        lastStay: { start: latest.start, end: latest.end, minutes: latest.minutes },
+      };
+    })
+    .sort((a, b) => b.totalMinutes - a.totalMinutes || b.times - a.times)
+    .slice(0, limit);
+}
+
 export function validPoint(body) {
   const { latitude, longitude, accuracy } = body || {};
   if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) return null;

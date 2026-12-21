@@ -1831,6 +1831,15 @@ function hoursLabel(minutes) {
   return `about ${hours} hour${hours === 1 ? "" : "s"}`;
 }
 
+// "Sun 21 Dec, 2:10 pm – 4:05 pm" in Lagos time.
+function stayTimeLabel(start, end) {
+  const zone = { timeZone: "Africa/Lagos" };
+  const day = new Date(start).toLocaleDateString("en-GB", { ...zone, weekday: "short", day: "numeric", month: "short" });
+  const time = (value) =>
+    new Date(value).toLocaleTimeString("en-US", { ...zone, hour: "numeric", minute: "2-digit" }).toLowerCase();
+  return `${day}, ${time(start)} – ${time(end)}`;
+}
+
 // Where a rider has been while online or on a job (last 90 days).
 function RiderLocations({ rider }) {
   const [data, setData] = useState(null);
@@ -1864,6 +1873,43 @@ function RiderLocations({ rider }) {
               <small>{data.last.onJob ? "On a job" : "Online"} · Open in Google Maps</small>
             </span>
           </a>
+          <h4>Places they stayed 1 hour or more</h4>
+          {!data.stayPlaces?.length ? (
+            <p className="rider-locations-muted">None yet. A place shows here once the rider stays in one spot for an hour or more.</p>
+          ) : (
+            <ol className="rider-location-places">
+              {data.stayPlaces.map((place, index) => (
+                <li key={`stay-${place.lat},${place.lng}`}>
+                  <a href={mapsLink(place.lat, place.lng)} target="_blank" rel="noopener noreferrer">
+                    <strong>
+                      {index + 1}. {hoursLabel(place.totalMinutes)} in total · {place.times} time{place.times === 1 ? "" : "s"}
+                    </strong>
+                    <small>
+                      Longest {hoursLabel(place.longestMinutes)} · {PART_OF_DAY[place.mostly]}
+                    </small>
+                    <small>Last stay: {stayTimeLabel(place.lastStay.start, place.lastStay.end)}</small>
+                    <small className="rider-location-open">Open in Google Maps</small>
+                  </a>
+                </li>
+              ))}
+            </ol>
+          )}
+          {data.recentStays?.length > 0 && (
+            <details>
+              <summary>Latest long stays ({data.recentStays.length})</summary>
+              <ul className="rider-location-recent">
+                {data.recentStays.map((stay) => (
+                  <li key={stay.start}>
+                    <a href={mapsLink(stay.lat, stay.lng)} target="_blank" rel="noopener noreferrer">
+                      {stayTimeLabel(stay.start, stay.end)}
+                    </a>{" "}
+                    · {hoursLabel(stay.minutes)}
+                    {stay.onJob ? " · on a job" : ""}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           <h4>Where they spend most time</h4>
           <ol className="rider-location-places">
             {data.places.map((place, index) => (

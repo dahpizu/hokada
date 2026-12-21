@@ -87,7 +87,7 @@ import {
   priceBasket,
   priceErrand,
 } from "../shared/pricing.js";
-import { createRiderLocations, summarisePlaces, validPoint } from "./riderLocations.js";
+import { createRiderLocations, findStays, summarisePlaces, summariseStays, validPoint } from "./riderLocations.js";
 import { SITE_ORIGINS, SITE_URL, currentUrl } from "./site.js";
 import {
   DEFAULT_VEHICLE_TYPE,
@@ -7682,6 +7682,14 @@ app.get("/api/admin/riders/:riderId/locations", ...admin, async (req, res) => {
         ? { lat: latest.latitude, lng: latest.longitude, at: latest.recorded_at, onJob: latest.on_job, accuracy: latest.accuracy }
         : null,
       places: summarisePlaces(pings),
+      // Spots where the rider stayed an hour or more (for emergencies).
+      ...(() => {
+        const stays = findStays(pings);
+        return {
+          stayPlaces: summariseStays(stays),
+          recentStays: stays.slice(-10).reverse(),
+        };
+      })(),
       recent: pings.slice(0, 15).map((ping) => ({ lat: ping.latitude, lng: ping.longitude, at: ping.recorded_at, onJob: ping.on_job })),
     });
   } catch (error) {
