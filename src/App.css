@@ -14742,3 +14742,266 @@ html.rider-offline body {
 .rider-dropoff-action .rider-handover-error {
   color: #fca5a5;
 }
+
+/* Front page (root address): Download HOKADA / HOKADA Rider */
+.landing {
+  min-height: 100vh;
+  display: grid;
+  align-content: start;
+  gap: 28px;
+  padding: 48px 20px 24px;
+  background: linear-gradient(180deg, #14213d 0%, #1d3564 58%, #f6f7fb 58%);
+  color: #172a4f;
+}
+
+.landing-hero {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 460px;
+  width: 100%;
+  margin: 0 auto;
+  text-align: center;
+  color: #fff;
+}
+
+.landing-logo {
+  border-radius: 24px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+
+.landing-hero h1 {
+  margin: 10px 0 0;
+  font-size: 34px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.landing-tagline {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #fdba74;
+}
+
+.landing-lead {
+  margin: 0 0 14px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #dbe3f3;
+}
+
+.landing-buttons {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+}
+
+.landing-button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  text-align: left;
+  text-decoration: none;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.22);
+  transition: transform 0.15s ease;
+}
+
+.landing-button:active {
+  transform: scale(0.98);
+}
+
+.landing-button img {
+  flex: none;
+  border-radius: 12px;
+}
+
+.landing-button span {
+  display: grid;
+  gap: 2px;
+}
+
+.landing-button strong {
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.landing-button small {
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+.landing-button-customer {
+  background: #f97316;
+  color: #fff;
+}
+
+.landing-button-rider {
+  background: #fff;
+  color: #14213d;
+}
+
+.landing-note {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: #c7d2e8;
+}
+
+.landing-points {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  max-width: 460px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.landing-points div {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+.landing-points svg {
+  color: #f97316;
+}
+
+.landing-points strong {
+  font-size: 14.5px;
+  font-weight: 900;
+}
+
+.landing-points span {
+  font-size: 13px;
+  line-height: 1.4;
+  color: #4b5563;
+}
+
+.landing-links {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  font-size: 13px;
+}
+
+.landing-links a {
+  color: #1d3564;
+  font-weight: 700;
+}
+
+/* "Get HOKADA" install sheet, opened from the front page */
+.getapp-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.getapp-sheet {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 480px;
+  padding: 28px 22px calc(22px + env(safe-area-inset-bottom));
+  border-radius: 24px 24px 0 0;
+  background: #fff;
+  color: #172a4f;
+  text-align: center;
+  animation: getapp-up 0.25s ease-out;
+}
+
+@keyframes getapp-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+
+.getapp-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.getapp-icon {
+  border-radius: 18px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);
+}
+
+.getapp-sheet h2 {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.getapp-sheet p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #374151;
+}
+
+.getapp-steps {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0;
+  padding: 14px 14px 14px 34px;
+  border-radius: 14px;
+  background: #fff7ed;
+  text-align: left;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.getapp-small {
+  font-size: 13.5px !important;
+  color: #6b7280 !important;
+}
+
+.getapp-install {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 15px;
+  border: 0;
+  border-radius: 14px;
+  background: #f97316;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.getapp-install:disabled {
+  opacity: 0.7;
+}
+
+.getapp-later {
+  margin-top: 4px;
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: #1d3564;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+}

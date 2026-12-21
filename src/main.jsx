@@ -20,6 +20,8 @@ loadPrices();
 const App = lazy(() => import("./App.jsx"));
 const RiderApp = lazy(() => import("./components/Rider/RiderApp.jsx"));
 const AdminApp = lazy(() => import("./components/Admin/AdminApp.jsx"));
+const Landing = lazy(() => import("./components/Landing.jsx"));
+const GetAppSheet = lazy(() => import("./components/GetAppSheet.jsx"));
 
 const appBasePath = import.meta.env.BASE_URL.replace(/\/+$/, "");
 const currentPath = window.location.pathname;
@@ -37,13 +39,30 @@ const isAdminApp = params.get("app") === "admin" || path.startsWith("/admin");
 
 const RootApp = isAdminApp ? AdminApp : isRiderApp ? RiderApp : App;
 
-createRoot(document.getElementById("root")).render(
+// The plain root address shows the Download front page. Links with details
+// (sign-in, invites) are sent on to the app by boot.js before this runs.
+const installedApp =
+  window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
+const isLanding =
+  (path === "/" || path === "/index.html") && !window.location.search && !window.location.hash && !installedApp;
+
+if (isLanding) {
+  createRoot(document.getElementById("root")).render(
+    <StrictMode>
+      <Suspense fallback={<HokadaLoader full />}>
+        <Landing />
+        <AppFooter />
+      </Suspense>
+    </StrictMode>
+  );
+} else createRoot(document.getElementById("root")).render(
   <StrictMode>
     <PullToRefresh />
     <SplashScreen />
     <EmailConfirmedNotice />
     <Suspense fallback={<HokadaLoader full />}>
       <RootApp />
+      {!isAdminApp && <GetAppSheet app={isRiderApp ? "rider" : "customer"} />}
       <AppFooter />
     </Suspense>
   </StrictMode>

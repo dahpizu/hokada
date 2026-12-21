@@ -26,6 +26,12 @@ function withPreview(html, { title, description, url, image, icon, touchIcon, no
 
 const pages = {
   "404.html": page,
+  // Root address: the Download front page.
+  "index.html": withPreview(page, {
+    title: "Download HOKADA — Delivery across Lagos",
+    description: "Get HOKADA to send parcels and shopping across Lagos, or HOKADA Rider to deliver and earn.",
+    url: `${SITE}/`,
+  }),
   "app/index.html": withPreview(page, {
     title: "HOKADA — Fast. Safe. Delivered.",
     description: "Parcels and supermarket shopping delivered across Lagos.",
@@ -54,4 +60,4 @@ for (const [path, html] of Object.entries(pages)) {
   if (dir) mkdirSync(dir, { recursive: true });
   writeFileSync(`dist/${path}`, html);
 }
-console.log("page-copies: app, rider, admin and 404 pages written");
+console.log("page-copies: front, app, rider, admin and 404 pages written");
