@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Download, MoreVertical, Share, SquarePlus, X } from "lucide-react";
+import { Download, MoreHorizontal, MoreVertical, Share, SquarePlus, X } from "lucide-react";
 import { canInstall, onInstallAvailable, promptInstall } from "../lib/install";
 import { isInstalled, isIos } from "../lib/push";
 
@@ -46,7 +46,7 @@ export default function GetAppSheet({ app = "customer" }) {
   }
 
   return (
-    <div className="getapp-backdrop" role="dialog" aria-modal="true" aria-labelledby="getapp-title">
+    <div className={`getapp-backdrop getapp-page getapp-page-${app}`} role="dialog" aria-modal="true" aria-labelledby="getapp-title">
       <section className="getapp-sheet">
         <button type="button" className="getapp-close" onClick={() => setOpen(false)} aria-label="Close">
           <X size={18} />
@@ -59,17 +59,22 @@ export default function GetAppSheet({ app = "customer" }) {
           height="72"
         />
         <h2 id="getapp-title">Get {name}</h2>
+        <p className="getapp-free">Free · takes 10 seconds · no app store needed</p>
 
         {ios ? (
           <>
-            <p>Add {name} to your Home Screen in 2 taps:</p>
+            <p>Add {name} to your Home Screen:</p>
             <ol className="getapp-steps">
               <li>
                 Tap{" "}
                 <b className="ios-share-chip">
                   <Share size={15} aria-hidden="true" /> Share
                 </b>{" "}
-                at the bottom of Safari.
+                at the bottom of Safari. On newer iPhones, tap{" "}
+                <b className="ios-share-chip">
+                  <MoreHorizontal size={15} aria-hidden="true" />
+                </b>{" "}
+                first, then <b>Share</b>.
               </li>
               <li>
                 Scroll down and tap{" "}
@@ -78,8 +83,8 @@ export default function GetAppSheet({ app = "customer" }) {
                 </b>
                 , then <b>Add</b>.
               </li>
+              <li>Open {name} from your Home Screen and sign in.</li>
             </ol>
-            <p className="getapp-small">Then open {name} from your Home Screen, like any other app.</p>
           </>
         ) : available ? (
           <>
@@ -111,7 +116,7 @@ export default function GetAppSheet({ app = "customer" }) {
         )}
 
         <button type="button" className="getapp-later" onClick={() => setOpen(false)}>
-          Use it in the browser for now
+          Skip, use it in the browser
         </button>
       </section>
     </div>

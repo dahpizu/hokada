@@ -68,7 +68,7 @@ function IosSteps({ name }) {
         <b className="ios-share-chip">
           <Share size={15} aria-hidden="true" /> Share
         </b>{" "}
-        at the bottom of Safari.
+        at the bottom of Safari (on newer iPhones, tap <b>⋯</b> first, then <b>Share</b>).
       </li>
       <li>
         Scroll down, tap{" "}
