@@ -60,6 +60,6 @@
     document.querySelector('link[rel="apple-touch-icon"]').href =
       "/hokada/hokada-rider-icon-180.png";
     document.querySelector('link[rel="icon"]').href = "/hokada/hokada-rider-icon.svg";
-    document.title = "HOKADA Rider";
+    document.title = "HOKADA";
   }
 })();
