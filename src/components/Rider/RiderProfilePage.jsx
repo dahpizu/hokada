@@ -8,6 +8,8 @@ import NotificationPrompt from "../NotificationPrompt";
 import DeleteAccount from "../DeleteAccount";
 import VerificationLevel from "./VerificationLevel";
 import { APP_VERSION } from "../../lib/appVersion";
+import { PasskeySettings } from "../PasskeyButtons";
+import { riderSupabase } from "../../lib/supabase";
 
 // "I carry pets": only riders who switch it on get pet deliveries.
 function PetSwitch({ profile, onSaved }) {
@@ -264,6 +266,9 @@ export default function RiderProfilePage({
       <RiderReviews />
 
       <NotificationPrompt app="rider" apiRequest={riderApiRequest} />
+
+      {/* Face ID / fingerprint sign-in: turn on, see devices, remove */}
+      <PasskeySettings client={riderSupabase} app="rider" />
 
       <section className="rider-panel rider-links">
         <a href={supportWhatsAppLink("Hello HOKADA, I'm a rider and I need help.")} target="_blank" rel="noopener noreferrer">
