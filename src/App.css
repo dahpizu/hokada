@@ -15035,6 +15035,27 @@ html.rider-offline body {
   opacity: 0.7;
 }
 
+/* On the app page (?get=1): a full HOKADA page, not a box over sign-in */
+.getapp-page {
+  align-items: center;
+  overflow-y: auto;
+  padding: calc(env(safe-area-inset-top, 0px) + 24px) 16px calc(env(safe-area-inset-bottom, 0px) + 24px);
+  background: linear-gradient(180deg, #14213d 0%, #1d3564 100%);
+}
+.getapp-page-rider {
+  background: linear-gradient(180deg, #fb923c 0%, #ea580c 100%);
+}
+.getapp-page .getapp-sheet {
+  padding-bottom: 22px;
+  border-radius: 26px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+}
+.getapp-sheet .getapp-free {
+  margin-top: -4px;
+  color: #ea580c;
+  font-size: 13px;
+  font-weight: 800;
+}
 .getapp-later {
   margin-top: 4px;
   padding: 8px;
