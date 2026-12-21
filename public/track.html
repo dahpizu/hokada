@@ -54,7 +54,7 @@
     <h1 id="status">Loading…</h1>
     <p class="muted" id="note"></p>
     <div class="steps" id="steps"><span></span><span></span><span></span><span></span></div>
-    <div class="steps-labels"><span>Rider found</span><span>Picked up</span><span>On the way</span><span>Delivered</span></div>
+    <div class="steps-labels" id="stepLabels"><span>Rider found</span><span>Picked up</span><span>On the way</span><span>Delivered</span></div>
   </section>
 
   <section class="code hidden" id="codeCard">
@@ -76,7 +76,7 @@
     <div class="row"><b>Delivering to</b><span id="dropoff"></span></div>
   </section>
 
-  <p class="foot">This page updates by itself. Powered by HOKADA, Lagos.</p>
+  <p class="foot" id="foot">This page updates by itself. Powered by HOKADA, Lagos.</p>
 </main>
 <script>
 (function () {
@@ -118,13 +118,14 @@
   }
   function load() {
     fetch(API + "/api/share/" + encodeURIComponent(token), { cache: "no-store" })
-      .then(function (r) { return r.json().then(function (body) { return { ok: r.ok, body: body }; }); })
+      .then(function (r) { return r.json().then(function (body) { return { ok: r.ok, status: r.status, body: body }; }); })
       .then(function (res) {
-        if (!res.ok) {
-          $("status").textContent = "Link not found";
-          $("note").textContent = res.body.error || "Ask the sender to share the tracking link again.";
+        if (!res.ok && res.status >= 500) {
+          $("note").textContent = "Couldn't load this delivery. Trying again…";
+          setTimeout(load, 20000);
           return;
         }
+        if (!res.ok) return notFound(res.body.error);
         render(res.body);
         if (!["delivered", "cancelled"].includes(res.body.status)) setTimeout(load, 20000);
       })
@@ -133,7 +134,14 @@
         setTimeout(load, 20000);
       });
   }
-  if (!token) { $("status").textContent = "Link not found"; $("note").textContent = "Ask the sender to share the tracking link again."; }
+  function notFound(message) {
+    $("status").textContent = "Link not found";
+    $("note").textContent = message || "Ask the sender to share the tracking link again.";
+    show("steps", false);
+    show("stepLabels", false);
+    $("foot").textContent = "Powered by HOKADA, Lagos.";
+  }
+  if (!token) notFound();
   else load();
 })();
 </script>
