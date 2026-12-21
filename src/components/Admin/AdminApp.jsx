@@ -1268,6 +1268,32 @@ const CUSTOMER_FILTERS = [
   { id: "unconfirmed", label: "Not confirmed" },
 ];
 
+// How someone uses HOKADA: installed app or browser, notifications, Face ID, last seen.
+function UsageChips({ usage }) {
+  if (!usage) return null;
+  const mode =
+    usage.mode === "app"
+      ? { label: "📱 App", tone: "mode-app" }
+      : usage.mode === "browser"
+        ? { label: usage.usedApp ? "🌐 Browser (has app)" : "🌐 Browser", tone: "mode-web" }
+        : { label: "Not seen yet", tone: "mode-none" };
+  return (
+    <div className="usage-chips">
+      <span className={`act-tag ${mode.tone}`}>{mode.label}</span>
+      <span className={`act-tag ${usage.notifications ? "mode-app" : "mode-off"}`}>
+        {usage.notifications ? "🔔 Notifications on" : "🔕 Notifications off"}
+      </span>
+      {usage.faceId && <span className="act-tag mode-app">🙂 Face ID on</span>}
+      {usage.lastSeen && (
+        <small>
+          Last seen {whenLabel(usage.lastSeen)} · {usage.device}
+          {usage.browser ? ` · ${usage.browser}` : ""}
+        </small>
+      )}
+    </div>
+  );
+}
+
 function Customers() {
   const { data, setData, error, loading, reload } = useAdminData("/api/admin/customers");
   const [query, setQuery] = useState("");
@@ -1347,6 +1373,7 @@ function Customers() {
                 {customer.emailConfirmed ? "Confirmed" : "Email not confirmed"}
               </span>
             </div>
+            <UsageChips usage={customer.usage} />
             <dl className="admin-facts">
               <div>
                 <dt>Phone</dt>
@@ -2146,6 +2173,7 @@ function Riders() {
                         ? "Basic check ✓"
                         : KYC_LABELS[rider.kyc_status] || rider.kyc_status}
                     </span>
+                    <UsageChips usage={rider.usage} />
                     <dl className="admin-facts">
                       <div>
                         <dt>Phone</dt>

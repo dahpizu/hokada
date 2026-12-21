@@ -5196,6 +5196,54 @@ function nigerianWhatsApp(phone) {
   return null;
 }
 
+// For the admin lists: how each person uses HOKADA on their phone. Installed
+// app or browser (from visits, kept 90 days), notifications on, Face ID on.
+async function usageFacts(userIds, appName) {
+  const facts = new Map();
+  if (!userIds.length) return facts;
+  const ids = [...new Set(userIds)];
+  const visitRows = [];
+  const notified = new Set();
+  const faceId = new Set();
+  // In batches, so the request stays short however many people there are.
+  for (let start = 0; start < ids.length; start += 150) {
+    const batch = ids.slice(start, start + 150);
+    const [visits, subs, keys] = await Promise.all([
+      supabase
+        .from("app_visits")
+        .select("user_id, installed, device, browser, created_at")
+        .eq("app", appName)
+        .in("user_id", batch)
+        .order("created_at", { ascending: false })
+        .limit(5000),
+      supabase.from("push_subscriptions").select("user_id").eq("app", appName).in("user_id", batch),
+      supabase.from("passkeys").select("user_id").in("user_id", batch),
+    ]);
+    for (const result of [visits, subs, keys]) if (result.error) throw result.error;
+    visitRows.push(...visits.data);
+    for (const row of subs.data) notified.add(row.user_id);
+    for (const row of keys.data) faceId.add(row.user_id);
+  }
+  visitRows.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  for (const id of ids) {
+    facts.set(id, { mode: null, usedApp: false, device: null, browser: null, lastSeen: null, notifications: notified.has(id), faceId: faceId.has(id) });
+  }
+  for (const visit of visitRows) {
+    const fact = facts.get(visit.user_id);
+    if (!fact) continue;
+    if (visit.installed) fact.usedApp = true;
+    if (!fact.lastSeen) {
+      Object.assign(fact, {
+        mode: visit.installed ? "app" : "browser",
+        device: visit.device,
+        browser: visit.browser,
+        lastSeen: visit.created_at,
+      });
+    }
+  }
+  return facts;
+}
+
 app.get("/api/admin/customers", ...admin, async (_req, res) => {
   try {
     const [users, profiles, riders, wallets, orders] = await Promise.all([
@@ -5224,6 +5272,10 @@ app.get("/api/admin/customers", ...admin, async (_req, res) => {
     }
 
     const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const usage = await usageFacts(
+      users.filter((user) => !riderIds.has(user.id)).map((user) => user.id),
+      "customer"
+    );
     const customers = users
       .filter((user) => !riderIds.has(user.id) && user.user_metadata?.role !== "rider")
       .map((user) => {
@@ -5244,6 +5296,7 @@ app.get("/api/admin/customers", ...admin, async (_req, res) => {
           paidOrders: stats.paid,
           lastOrderAt: stats.last,
           walletKobo: Number(walletById.get(user.id) || 0),
+          usage: usage.get(user.id) || null,
         };
       })
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
@@ -5610,7 +5663,10 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
     const nameSetAt = new Map();
     for (const row of nameChanges || []) if (!nameSetAt.has(row.user_id)) nameSetAt.set(row.user_id, row.created_at);
     await refreshSettings();
-    const jobsDone = await jobsDoneByRiders((data || []).map((rider) => rider.id));
+    const [jobsDone, usage] = await Promise.all([
+      jobsDoneByRiders((data || []).map((rider) => rider.id)),
+      usageFacts((data || []).map((rider) => rider.id), "rider"),
+    ]);
     res.json({
       riders: (data || []).map((rider) => ({
         ...rider,
@@ -5624,6 +5680,7 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
         id_name: kycById.get(rider.id)?.legal_name || null,
         name_set_at: nameSetAt.get(rider.id) || null,
         jobs_done: jobsDone.get(rider.id) || 0,
+        usage: usage.get(rider.id) || null,
         rider_level: riderLevel({
           completed: jobsDone.get(rider.id) || 0,
           rating: rider.rating,
