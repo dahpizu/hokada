@@ -14759,6 +14759,7 @@ html.rider-offline body {
 }
 
 /* hokada.ng: HOKADA's website */
+body.hk-body { overflow-x: clip; }
 .hk {
   --navy: #14213d;
   --navy2: #1d3564;
@@ -14766,7 +14767,7 @@ html.rider-offline body {
   --orange2: #ea580c;
   --cream: #fff7ed;
   min-height: 100vh;
-  overflow-x: hidden;
+  overflow-x: clip;
   background: #f6f7fb;
   color: var(--navy);
   scroll-behavior: smooth;
@@ -14821,6 +14822,10 @@ html.rider-offline body {
 .hk-nav nav a { color: #cbd5e1; font-weight: 800; text-decoration: none; transition: color 0.2s; }
 .hk-nav nav a:hover { color: #fff; }
 .hk-nav-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
   padding: 9px 18px;
   border-radius: 999px;
   background: var(--orange);
@@ -15074,6 +15079,7 @@ html.rider-offline body {
 .hk-safe-item span { color: #cbd5e1; line-height: 1.5; }
 
 /* Riders */
+.hk-riders, .hk-section, .hk-safe { scroll-margin-top: 70px; }
 .hk-riders { padding: 80px clamp(18px, 5vw, 40px); background: linear-gradient(135deg, #fb923c 0%, var(--orange) 45%, var(--orange2) 100%); color: #fff; }
 .hk-riders-inner { display: grid; gap: 30px; align-items: center; max-width: 1120px; margin: 0 auto; }
 @media (min-width: 900px) { .hk-riders-inner { grid-template-columns: 1.2fr 0.8fr; } }

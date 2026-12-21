@@ -348,6 +348,13 @@ export default function Landing() {
   const [installed, setInstalled] = useState(false);
   const heroRef = useRef(null);
 
+  // The page-wide overflow setting stops the top bar from sticking; on the
+  // website, clip instead (same look, and the bar stays at the top).
+  useEffect(() => {
+    document.body.classList.add("hk-body");
+    return () => document.body.classList.remove("hk-body");
+  }, []);
+
   // Sections slide in as you scroll.
   useEffect(() => {
     const items = document.querySelectorAll("[data-reveal]");
@@ -402,8 +409,8 @@ export default function Landing() {
           <a href="#riders">Riders</a>
           <a href="#faq">Questions</a>
         </nav>
-        <a className="hk-nav-cta" href="#download">
-          Download
+        <a className="hk-nav-cta" href="#riders">
+          <Bike size={17} aria-hidden="true" /> Become a rider
         </a>
       </header>
 
