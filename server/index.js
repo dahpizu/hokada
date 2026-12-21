@@ -2721,7 +2721,7 @@ app.get("/api/deliveries/:deliveryId/handover", requireCustomer, async (req, res
   try {
     const { data: delivery, error } = await supabase
       .from("deliveries")
-      .select("id, customer_id, status, created_at")
+      .select("id, customer_id, status, payment_status, created_at")
       .eq("id", req.params.deliveryId)
       .maybeSingle();
     if (error) throw error;
@@ -2729,6 +2729,8 @@ app.get("/api/deliveries/:deliveryId/handover", requireCustomer, async (req, res
     const finished = ["delivered", "cancelled"].includes(delivery.status);
     return res.json({
       code: handover.showCode(delivery) ? handover.code(delivery.id) : null,
+      // Everything is paid in the app: the receiver should never hand the rider money.
+      paid: delivery.payment_status === "paid",
       shareUrl: finished ? null : `${SHARE_PAGE_URL}?t=${handover.shareToken(delivery.id)}`,
     });
   } catch (error) {
@@ -2745,7 +2747,7 @@ app.get("/api/share/:token", shareLimiter, async (req, res) => {
   try {
     const { data: delivery, error } = await supabase
       .from("deliveries")
-      .select("id, status, delivery_kind, dropoff_address, rider_id, rider_name, created_at, updated_at")
+      .select("id, status, delivery_kind, payment_status, dropoff_address, rider_id, rider_name, created_at, updated_at")
       .eq("id", id)
       .maybeSingle();
     if (error) throw error;
@@ -2776,6 +2778,7 @@ app.get("/api/share/:token", shareLimiter, async (req, res) => {
       statusText: SHARE_STATUS_TEXT[delivery.status] || "In progress",
       shopping: delivery.delivery_kind === "errand",
       dropoff: delivery.dropoff_address,
+      paid: delivery.payment_status === "paid",
       rider,
       location,
       code: handover.showCode(delivery) && delivery.status !== "delivered" ? handover.code(delivery.id) : null,

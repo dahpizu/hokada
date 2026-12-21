@@ -27,7 +27,8 @@ export default function HandoverCard({ deliveryId, status, recipientName }) {
 
   const message =
     `Track your HOKADA delivery live: ${info.shareUrl}` +
-    (info.code ? `\nDelivery code: ${info.code} (give it to the rider when you get the package).` : "");
+    (info.code ? `\nDelivery code: ${info.code} (give it to the rider when you get the package).` : "") +
+    (info.paid ? "\nThe delivery is already paid in the HOKADA app. Don't give the rider any money." : "");
 
   async function share() {
     if (navigator.share) {

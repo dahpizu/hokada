@@ -36,6 +36,7 @@ export default function RiderHandover({ deliveryId, label, busy, onConfirm }) {
       <label htmlFor={`handover-${deliveryId}`}>
         <KeyRound size={16} /> Ask the receiver for their delivery code
       </label>
+      <small className="rider-handover-paid">This order is paid in the app. Never ask the receiver for money.</small>
       <input
         id={`handover-${deliveryId}`}
         value={code}

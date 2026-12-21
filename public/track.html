@@ -41,6 +41,9 @@
   .row span { font-size: 14px; font-weight: 700; line-height: 1.4; }
   .foot { color: #9ca3af; font-size: 12px; text-align: center; }
   .hidden { display: none; }
+  .paid { margin-top: 14px; background: #ecfdf5; border: 1px solid #86efac; color: #166534; border-radius: 14px; padding: 12px 14px; font-size: 14px; font-weight: 700; line-height: 1.4; }
+  .paid a { color: #166534; font-weight: 900; }
+  .paid b { display: block; font-size: 15px; font-weight: 900; }
 </style>
 </head>
 <body>
@@ -55,6 +58,7 @@
     <p class="muted" id="note"></p>
     <div class="steps" id="steps"><span></span><span></span><span></span><span></span></div>
     <div class="steps-labels" id="stepLabels"><span>Rider found</span><span>Picked up</span><span>On the way</span><span>Delivered</span></div>
+    <div class="paid hidden" id="paid"><b>✅ Delivery is already paid</b>Don't give the rider any money. If anyone asks you to pay, <a href="https://wa.me/2349063182559?text=Hello%20HOKADA%2C%20a%20rider%20asked%20me%20to%20pay%20for%20a%20delivery." target="_blank" rel="noopener">tell HOKADA on WhatsApp</a>.</div>
   </section>
 
   <section class="code hidden" id="codeCard">
@@ -99,6 +103,7 @@
       d.rider ? "We'll keep this page up to date." : "We're finding a rider near the pickup.";
     var step = STEP[d.status] || 0;
     Array.prototype.forEach.call($("steps").children, function (bar, i) { bar.classList.toggle("on", i < step); });
+    show("paid", Boolean(d.paid) && d.status !== "delivered" && d.status !== "cancelled");
     show("codeCard", Boolean(d.code));
     if (d.code) $("code").textContent = d.code;
     show("riderCard", Boolean(d.rider));
