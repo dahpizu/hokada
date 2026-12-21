@@ -10,6 +10,7 @@ import "./App.css";
 import "./lib/install";
 import PullToRefresh from "./components/PullToRefresh";
 import AppFooter from "./components/AppFooter";
+import ErrorBoundary from "./components/ErrorBoundary";
 
 // Every page opens at the top; don't let the browser restore an old
 // scroll position on back, forward or reload.
@@ -60,10 +61,12 @@ if (isLanding) {
     <PullToRefresh />
     <SplashScreen />
     <EmailConfirmedNotice />
-    <Suspense fallback={<HokadaLoader full />}>
-      <RootApp />
-      {!isAdminApp && <GetAppSheet app={isRiderApp ? "rider" : "customer"} />}
-      <AppFooter />
-    </Suspense>
+    <ErrorBoundary>
+      <Suspense fallback={<HokadaLoader full />}>
+        <RootApp />
+        {!isAdminApp && <GetAppSheet app={isRiderApp ? "rider" : "customer"} />}
+        <AppFooter />
+      </Suspense>
+    </ErrorBoundary>
   </StrictMode>
 );
