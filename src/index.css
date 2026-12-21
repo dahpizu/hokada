@@ -19,6 +19,7 @@ body,
 
 html {
   overflow-x: hidden;
+  overflow-x: clip; /* clip, not a scroll box: keeps trackpad scrolling working */
 }
 
 body {
@@ -51,6 +52,7 @@ body,
 
 body {
   overflow-x: hidden;
+  overflow-x: clip;
 }
 
 input,
