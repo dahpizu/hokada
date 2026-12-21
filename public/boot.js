@@ -4,6 +4,8 @@
 (() => {
   const path = window.location.pathname.replace(/^\/hokada/, "") || "/";
   const params = new URLSearchParams(window.location.search);
+  // Links like hokada.ng/?from=tiktok still show the website.
+  const onlyTracking = [...params.keys()].every((key) => key === "from" || key.startsWith("utm_"));
   // Opened from a Home Screen icon (older icons point at the root address).
   const installedApp =
     window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
@@ -13,7 +15,7 @@
     window.location.replace("/hokada/admin/" + window.location.hash);
   } else if (
     (path === "/" || path === "/index.html") &&
-    (window.location.search || window.location.hash || installedApp)
+    ((window.location.search && !onlyTracking) || window.location.hash || installedApp)
   ) {
     // The customer app lives at /hokada/app/ so each app installs on its
     // own. Old links (and sign-in links) move there, keeping their details.
@@ -21,11 +23,21 @@
     window.location.replace("/hokada/app/" + window.location.search + window.location.hash);
   }
   const isLanding =
-    (path === "/" || path === "/index.html") && !window.location.search && !window.location.hash && !installedApp;
+    (path === "/" || path === "/index.html") && onlyTracking && !window.location.hash && !installedApp;
   const isAdmin = params.get("app") === "admin" || path.startsWith("/admin");
   const isRider = !isAdmin && (path.startsWith("/rider") || params.get("app") === "rider");
   if (isLanding) {
-    document.title = "Download HOKADA";
+    // The website carries the customer app's manifest, so Android's
+    // "Install HOKADA" box can open straight from the Download button.
+    document.title = "HOKADA — Buy anything. We'll bring it.";
+    const siteManifest = document.createElement("link");
+    siteManifest.rel = "manifest";
+    siteManifest.href = "/hokada/customer.webmanifest";
+    document.head.appendChild(siteManifest);
+    const homeName = document.createElement("meta");
+    homeName.name = "apple-mobile-web-app-title";
+    homeName.content = "HOKADA";
+    document.head.appendChild(homeName);
     return;
   }
   const manifest = document.createElement("link");
