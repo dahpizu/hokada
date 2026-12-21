@@ -11,6 +11,7 @@ import "./lib/install";
 import PullToRefresh from "./components/PullToRefresh";
 import AppFooter from "./components/AppFooter";
 import ErrorBoundary from "./components/ErrorBoundary";
+import MovedNotice from "./components/MovedNotice";
 
 // Every page opens at the top; don't let the browser restore an old
 // scroll position on back, forward or reload.
@@ -51,6 +52,7 @@ if (isLanding) {
   createRoot(document.getElementById("root")).render(
     <StrictMode>
       <Suspense fallback={<HokadaLoader full />}>
+        <MovedNotice />
         <Landing />
         <AppFooter />
       </Suspense>
@@ -60,6 +62,7 @@ if (isLanding) {
   <StrictMode>
     <PullToRefresh />
     <SplashScreen />
+    <MovedNotice />
     <EmailConfirmedNotice />
     <ErrorBoundary>
       <Suspense fallback={<HokadaLoader full />}>

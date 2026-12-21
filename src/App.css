@@ -15176,3 +15176,34 @@ html.rider-offline body {
   font-size: 11.5px;
   overflow-wrap: anywhere;
 }
+
+/* Old address: point people to hokada.ng */
+.moved-notice {
+  position: fixed;
+  z-index: 10000;
+  left: 12px;
+  right: 12px;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  display: grid;
+  gap: 6px;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: #14213d;
+  color: #fff;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.35);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.moved-notice strong { font-size: 16px; }
+.moved-notice a {
+  justify-self: start;
+  margin-top: 4px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: #f97316;
+  color: #fff;
+  font-weight: 900;
+  text-decoration: none;
+}
