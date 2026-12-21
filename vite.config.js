@@ -65,7 +65,7 @@ export default defineConfig(({ mode }) => ({
       registerType: "autoUpdate",
       workbox: {
         // Terms/Privacy are plain pages, not app routes.
-        navigateFallbackDenylist: [/\/(terms|privacy|track)\.html$/],
+        navigateFallbackDenylist: [/\/(terms|privacy|track)\.html(\?|#|$)/],
         // Push notification handlers live in public/push-sw.js.
         importScripts: ["push-sw.js"],
       },
