@@ -34,16 +34,18 @@ test("summary groups visits by person and app and counts today", () => {
   const now = Date.parse("2026-12-21T12:00:00Z");
   const rows = [
     { app: "customer", visitor_id: "aaaaaaaa", user_id: null, created_at: "2026-12-21T11:00:00Z", source: "Google" },
-    { app: "customer", visitor_id: "aaaaaaaa", user_id: null, created_at: "2026-12-21T09:00:00Z", source: "Instagram" },
-    { app: "rider", visitor_id: "bbbbbbbb", user_id: "u1", created_at: "2026-12-21T10:00:00Z", source: "Direct link" },
+    { app: "customer", visitor_id: "aaaaaaaa", user_id: null, created_at: "2026-12-21T09:00:00Z", source: "Instagram", installed: true },
+    { app: "rider", visitor_id: "bbbbbbbb", user_id: "u1", created_at: "2026-12-21T10:00:00Z", source: "Direct link", installed: true },
     { app: "customer", visitor_id: "cccccccc", user_id: "u2", created_at: "2026-12-19T10:00:00Z", source: "Direct link" },
   ];
   const summary = summariseVisits(rows, { now, days: 7 });
-  assert.deepEqual(summary.today, { customer: 1, rider: 1, signedIn: 1, notSignedIn: 1 });
+  assert.deepEqual(summary.today, { customer: 1, rider: 1, signedIn: 1, notSignedIn: 1, app: 1, browser: 1 });
   assert.equal(summary.people.length, 3);
   const anon = summary.people.find((person) => !person.userId);
   assert.equal(anon.visits, 2);
   assert.equal(anon.source, "Instagram"); // where they first came from
+  assert.equal(anon.installed, undefined); // latest visit was in the browser…
+  assert.equal(anon.usedApp, true); // …but they've opened the app too
   assert.equal(summary.daily.length, 7);
   assert.deepEqual(summary.daily.at(-1), { day: "2026-12-21", customer: 1, rider: 1 });
 });
