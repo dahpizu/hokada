@@ -13,3 +13,11 @@ li{margin:4px 0}
 .in-app .brand {
   display: none;
 }
+
+/* Top bar with a clear way back to the website */
+.legal-top{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-32px -20px 20px;padding:12px 20px;background:rgba(247,244,238,.94);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid rgba(20,33,61,.08)}
+.legal-top .brand{margin:0}
+.back{display:inline-flex;align-items:center;gap:6px;padding:10px 16px;border-radius:999px;background:#ff8a1f;color:#fff;text-decoration:none;font-weight:800;font-size:15px;white-space:nowrap}
+.back:hover{background:#f07400}
+.back-bottom{margin:32px 0 0;text-align:center}
+.in-app .legal-top,.in-app .back-bottom{display:none}
