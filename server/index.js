@@ -944,6 +944,72 @@ async function purgeOldActivity() {
 }
 setInterval(purgeOldActivity, 24 * 60 * 60 * 1000).unref();
 
+/*
+ * Every change customers and riders make (sign-ups, profile, bank, name,
+ * account deletion…) also goes to HOKADA Admin's phones, within ~30 seconds.
+ * Some of these are written by the database itself, so we watch the log.
+ * Kinds that already send their own admin alert are skipped.
+ */
+const ACTIVITY_PUSH_EMOJI = {
+  signed_up: "👋",
+  profile_changed: "✏️",
+  name_changed: "✏️",
+  bank_changed: "🏦",
+  id_form_reviewed: "🪪",
+  withdrawal_settled: "💸",
+  account_deleted: "🗑️",
+};
+const ACTIVITY_ALREADY_ALERTED = new Set(["id_form_sent", "withdrawal_requested"]);
+let lastRelayedActivityId = null;
+
+async function relayActivityToAdmins() {
+  if (!supabase || !push.enabled) return;
+  try {
+    if (lastRelayedActivityId === null) {
+      const { data, error } = await supabase.from("activity_log").select("id").order("id", { ascending: false }).limit(1).maybeSingle();
+      if (error) throw error;
+      lastRelayedActivityId = data?.id || 0;
+      return;
+    }
+    const { data: rows, error } = await supabase
+      .from("activity_log")
+      .select("id, user_name, user_role, by_admin, kind, summary")
+      .gt("id", lastRelayedActivityId)
+      .order("id", { ascending: true })
+      .limit(50);
+    if (error) throw error;
+    if (!rows.length) return;
+    lastRelayedActivityId = rows[rows.length - 1].id;
+    const fresh = rows.filter(
+      (row) =>
+        !row.by_admin &&
+        !ACTIVITY_ALREADY_ALERTED.has(row.kind) &&
+        !(row.kind === "signed_up" && row.user_role === "rider")
+    );
+    for (const row of fresh.slice(0, 6)) {
+      const who = row.user_name || (row.user_role === "rider" ? "A rider" : "A customer");
+      push.toAdmins({
+        title: `${ACTIVITY_PUSH_EMOJI[row.kind] || "🔔"} ${who} (${row.user_role === "rider" ? "rider" : "customer"})`,
+        body: row.summary,
+        url: "/hokada/admin/#/activity",
+        tag: `activity-${row.id}`,
+      });
+    }
+    if (fresh.length > 6) {
+      push.toAdmins({
+        title: `🔔 ${fresh.length - 6} more changes`,
+        body: "Open Activity in HOKADA Admin to see them all.",
+        url: "/hokada/admin/#/activity",
+        tag: "activity-more",
+      });
+    }
+  } catch (error) {
+    console.error("Could not send activity to admins:", error.message);
+  }
+}
+setInterval(relayActivityToAdmins, 30 * 1000).unref();
+void relayActivityToAdmins();
+
 app.post("/api/rider/profile", requireCustomer, async (req, res) => {
   if (!supabase) {
     return res.status(500).json({ error: "Rider service configuration is incomplete." });
@@ -1684,10 +1750,21 @@ async function announceNewOrder(deliveryId) {
 
     push.toAdmins({
       title: errand ? "New shopping order 🛒" : "New delivery order 📦",
-      body: `${route} · ${nairaText(total)} paid`,
+      body: `${delivery.customer_name || "A customer"} · ${route} · ${nairaText(total)} paid`,
       url: ADMIN_ORDERS_URL,
       tag: `order-${delivery.id}`,
     });
+    if (delivery.customer_id) {
+      const later = delivery.scheduled_start && Date.parse(delivery.scheduled_start) > Date.now() + 60 * 60 * 1000;
+      push.toCustomer(delivery.customer_id, {
+        title: "Payment received ✅",
+        body: later
+          ? `Your ${errand ? "shopping" : "delivery"} is booked. We'll find a rider before your time.`
+          : `We're finding you a rider now for your ${errand ? "shopping" : "delivery"}.`,
+        url: customerOrderUrl(delivery.id),
+        tag: `order-${delivery.id}`,
+      });
+    }
 
     await refreshSettings();
     const { data: riders, error: ridersError } = await supabase
@@ -1796,7 +1873,43 @@ function customerStatusMessage(delivery) {
   }
 }
 
+// HOKADA Admin hears every step of every order (one notification per order,
+// updated in place).
+const ADMIN_STEP_TEXT = {
+  booked: "Rider booked it for later",
+  accepted: "Rider accepted",
+  in_transit: "Rider heading to pickup",
+  arrived: "Rider at the pickup / shop",
+  collected: "Picked up",
+  going_to_dropoff: "On the way to drop-off",
+  arrived_at_dropoff: "Rider at the drop-off",
+  delivered: "Delivered ✅",
+  cancelled: "Cancelled",
+};
+
+function notifyAdminsOfStatus(delivery, extra = "") {
+  const step = ADMIN_STEP_TEXT[delivery.status];
+  if (!step) return;
+  const errand = delivery.delivery_kind === "errand";
+  push.toAdmins({
+    title: `${errand ? "🛒" : "📦"} ${step}`,
+    body: [
+      delivery.rider_name ? `Rider: ${delivery.rider_name}` : null,
+      delivery.customer_name ? `Customer: ${delivery.customer_name}` : null,
+      delivery.pickup_address && delivery.dropoff_address
+        ? `${shortPlace(delivery.pickup_address)} → ${shortPlace(delivery.dropoff_address)}`
+        : null,
+      extra || null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    url: ADMIN_ORDERS_URL,
+    tag: `order-${delivery.id}`,
+  });
+}
+
 function notifyCustomerOfStatus(delivery) {
+  notifyAdminsOfStatus(delivery);
   const message = customerStatusMessage(delivery);
   if (!message || !delivery.customer_id) return;
   // On the way and at the door: remind them of the delivery code.
@@ -2539,7 +2652,17 @@ app.post("/api/rider/deliveries/:deliveryId/status", requireRider, async (req, r
     }
     if (nextStatus === "delivered" && handover.needsCode(current)) {
       const problem = handover.checkCode(current.id, req.body?.code);
-      if (problem) return res.status(409).json({ error: problem, needsCode: true });
+      if (problem) {
+        if (/Too many/.test(problem)) {
+          push.toAdmins({
+            title: "Wrong delivery codes ⚠️",
+            body: `${current.rider_name || "A rider"} typed the wrong code 5 times at ${shortPlace(current.dropoff_address)}. Call the receiver; use Mark delivered if they have it.`,
+            url: ADMIN_ORDERS_URL,
+            tag: `order-${current.id}`,
+          });
+        }
+        return res.status(409).json({ error: problem, needsCode: true });
+      }
     }
     if (
       current.delivery_kind === "errand" &&
@@ -3094,6 +3217,12 @@ app.post("/api/deliveries/:deliveryId/cancel", requireCustomer, async (req, res)
       existing?.customer_id === req.customer.id &&
       (canRefundCancel(existing) || canCancelWithFee(existing))
     ) {
+      push.toAdmins({
+        title: "Customer cancelled an order ❌",
+        body: `${shortPlace(existing.pickup_address)} · it was paid, so a refund is being sent.`,
+        url: ADMIN_ORDERS_URL,
+        tag: `order-${existing.id}`,
+      });
       return cancelPaidOrder(existing, res);
     }
     if (
@@ -3129,6 +3258,12 @@ app.post("/api/deliveries/:deliveryId/cancel", requireCustomer, async (req, res)
         tag: `order-${existing.id}`,
       });
     }
+    push.toAdmins({
+      title: "Customer cancelled an order ❌",
+      body: `${shortPlace(existing?.pickup_address)} · it wasn't paid yet.`,
+      url: ADMIN_ORDERS_URL,
+      tag: `order-${req.params.deliveryId}`,
+    });
     // The code / credit used on this order can be used again.
     await rewards.releaseForDeliveries([req.params.deliveryId]).catch((releaseError) =>
       console.error("Could not give back the discount:", releaseError.message)
@@ -5345,6 +5480,22 @@ app.post("/api/admin/deliveries/:deliveryId/cancel", ...admin, async (req, res) 
         error: "Only orders that haven't been picked up can be cancelled here (paid shopping orders only before a rider accepts).",
       });
     }
+    if (existing.customer_id) {
+      push.toCustomer(existing.customer_id, {
+        title: "Order cancelled",
+        body: `HOKADA cancelled your order from ${shortPlace(existing.pickup_address)}. You weren't charged. Message us on WhatsApp if you have questions.`,
+        url: customerOrderUrl(existing.id),
+        tag: `order-${existing.id}`,
+      });
+    }
+    if (existing.rider_id) {
+      push.toRiders([existing.rider_id], {
+        title: "Order cancelled",
+        body: `HOKADA cancelled the order from ${shortPlace(existing.pickup_address)}.`,
+        url: RIDER_APP_URL,
+        tag: `order-${existing.id}`,
+      });
+    }
     res.json({ delivery: data });
   } catch (error) {
     console.error("Admin cancel failed:", error.message);
@@ -5670,6 +5821,14 @@ app.post("/api/admin/riders/:riderId/name", ...admin, async (req, res) => {
       kind: "name_changed",
       summary: `HOKADA changed the rider's name to "${fullName}"${update.bank_checked_at === null ? " (bank account needs confirming again)" : ""}`,
     });
+    push.toRiders([rider.id], {
+      title: "Your name was updated",
+      body:
+        `HOKADA changed your name to "${fullName}" to match your ID.` +
+        (update.bank_checked_at === null ? " Please confirm your bank account again in Earnings." : ""),
+      url: RIDER_APP_URL,
+      tag: "name-change",
+    });
     res.json({
       rider: {
         id: rider.id,
@@ -5724,6 +5883,13 @@ app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
       });
       emails.sendOnce(data.id, "rider_approved");
       rewards.rewardRiderReferrals(data.id).catch((err) => console.error("Rider invite reward failed:", err.message));
+    } else if (status === "rejected") {
+      push.toRiders([data.id], {
+        title: "Your rider account is paused",
+        body: "HOKADA has paused your account, so you won't get jobs for now. Message HOKADA support on WhatsApp to talk about it.",
+        url: RIDER_APP_URL,
+        tag: "approval",
+      });
     }
     logActivity({
       userId: data.id,
@@ -6760,14 +6926,15 @@ app.post("/api/deliveries/:deliveryId/rating", chatLimiter, requireCustomer, asy
       url: `${RIDER_APP_URL}#/profile`,
       tag: `rating-${delivery.id}`,
     });
-    if (stars <= ADMIN_LOW_RATING) {
-      push.toAdmins({
-        title: `Low rating for ${delivery.rider_name || "a rider"}: ${stars}⭐`,
-        body: summary || "No comment given.",
-        url: ADMIN_RIDERS_URL,
-        tag: `rating-${delivery.id}`,
-      });
-    }
+    push.toAdmins({
+      title:
+        stars <= ADMIN_LOW_RATING
+          ? `Low rating for ${delivery.rider_name || "a rider"}: ${stars}⭐`
+          : `${delivery.rider_name || "A rider"} got ${"⭐".repeat(stars)}`,
+      body: summary || "No comment given.",
+      url: ADMIN_RIDERS_URL,
+      tag: `rating-${delivery.id}`,
+    });
     res.status(201).json({ rating });
   } catch (error) {
     console.error("Could not save rating:", error.message);

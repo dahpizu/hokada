@@ -435,7 +435,7 @@ export function createRewards({ supabase, paystackRequest, push }) {
     if (!isTipReference(reference)) return { verified: false };
     const { data: delivery, error } = await supabase
       .from("deliveries")
-      .select("id, customer_id, rider_id, tip_status, tip_reference, tip_pending_kobo")
+      .select("id, customer_id, customer_name, rider_id, rider_name, tip_status, tip_reference, tip_pending_kobo")
       .eq("tip_reference", reference)
       .maybeSingle();
     if (error) throw error;
@@ -477,6 +477,20 @@ export function createRewards({ supabase, paystackRequest, push }) {
       url: "/hokada/rider/",
       tag: `tip-${delivery.id}`,
     });
+    push.toAdmins({
+      title: "Tip paid 💛",
+      body: `${delivery.customer_name || "A customer"} tipped ${delivery.rider_name || "their rider"} ${naira(amountKobo)}.`,
+      url: "/hokada/admin/#/orders",
+      tag: `tip-${delivery.id}`,
+    });
+    if (delivery.customer_id) {
+      push.toCustomer(delivery.customer_id, {
+        title: "Tip sent 💛",
+        body: `Thanks! ${delivery.rider_name || "Your rider"} got your ${naira(amountKobo)} tip.`,
+        url: `/hokada/app/#/orders/${delivery.id}`,
+        tag: `tip-${delivery.id}`,
+      });
+    }
   }
 
   return {
@@ -789,7 +803,7 @@ export function registerRewardRoutes(app, {
     try {
       const { data: delivery, error } = await supabase
         .from("deliveries")
-        .select("id, customer_id, rider_id, status, tip_status, tip_reference")
+        .select("id, customer_id, customer_name, rider_id, rider_name, status, tip_status, tip_reference")
         .eq("id", req.params.deliveryId)
         .eq("customer_id", req.customer.id)
         .maybeSingle();
