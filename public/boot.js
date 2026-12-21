@@ -2,6 +2,17 @@
 // right icon/manifest. Kept as a file (not inline) so the page's security
 // policy can block all inline scripts.
 (() => {
+  // Never shown inside another site's page (stops "clickjacking": a hidden
+  // HOKADA page under fake buttons). GitHub Pages can't send the header for this.
+  if (window.self !== window.top) {
+    document.documentElement.style.display = "none";
+    try {
+      window.top.location.replace(window.location.href);
+    } catch {
+      // A sandboxed frame can't move the top page; it just stays blank.
+    }
+    return;
+  }
   // Plain http on hokada.ng (before GitHub enforces HTTPS): move to https.
   if (window.location.protocol === "http:" && /(^|\.)hokada\.ng$/.test(window.location.hostname)) {
     window.location.replace("https://" + window.location.host + window.location.pathname + window.location.search + window.location.hash);
