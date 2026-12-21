@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { clearSignupWait, loadSignupWait, newSignupNonce, saveSignupWait } from "../../lib/signupWait";
+import { clearSignupWait, loadSignupWait, newSignupNonce, riderQuickStart, saveSignupWait } from "../../lib/signupWait";
 import { Turnstile } from "@marsidev/react-turnstile";
 import {
   Bike,
@@ -166,9 +166,19 @@ export default function RiderAuth({ onLogin }) {
           await ensureRiderProfile(data.user, name.trim(), vehicleType);
           onLogin(data.user);
         } else {
-          setPassword("");
-          saveSignupWait("rider", { userId: data.user.id, nonce: signupNonce, email: email.trim() });
-          setSentTo(email.trim());
+          // Straight in: no stopping to confirm the email first.
+          const started = await riderQuickStart({ userId: data.user.id, nonce: signupNonce });
+          const { data: signedIn, error: startError } = started?.tokenHash
+            ? await supabase.auth.verifyOtp({ token_hash: started.tokenHash, type: "magiclink" })
+            : { data: null, error: new Error("no token") };
+          if (!startError && signedIn?.user) {
+            await ensureRiderProfile(signedIn.user, name.trim(), vehicleType);
+            onLogin(signedIn.user);
+          } else {
+            setPassword("");
+            saveSignupWait("rider", { userId: data.user.id, nonce: signupNonce, email: email.trim() });
+            setSentTo(email.trim());
+          }
         }
       } else {
         const { data, error: loginError } =

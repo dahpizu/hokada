@@ -1066,12 +1066,17 @@ app.post("/api/rider/profile", requireCustomer, async (req, res) => {
       kind: "signed_up",
       summary: `Signed up as a rider (${vehicle?.label || profile.vehicle_type})`,
     });
-    push.toAdmins({
-      title: "New rider signed up 🏍️",
-      body: `${profile.full_name} (${vehicle?.label || profile.vehicle_type}) is waiting for approval.`,
-      url: ADMIN_RIDERS_URL,
-      tag: `rider-${profile.id}`,
-    });
+    // With checks on, HOKADA is told once the rider has sent their details form.
+    // With checks off there's no form, so the new rider is ready now.
+    const { riderVerificationRequired } = await refreshSettings();
+    if (!riderVerificationRequired) {
+      push.toAdmins({
+        title: "New rider ready: approve or reject 🏍️",
+        body: `${profile.full_name} (${vehicle?.label || profile.vehicle_type}) signed up.`,
+        url: ADMIN_RIDERS_URL,
+        tag: `rider-${profile.id}`,
+      });
+    }
     return res.status(201).json({ profile });
   } catch (error) {
     console.error("Could not ensure rider profile:", error.message);
@@ -7143,11 +7148,16 @@ app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
       .eq("id", req.rider.id);
 
     push.toAdmins({
-      title: "Rider verification to review 🪪",
+      title:
+        existing?.status === "verified"
+          ? "Rider added more details 🪪"
+          : existing?.status === "rejected"
+            ? "Rider fixed their details 🪪"
+            : "New rider ready: approve or reject 🏍️",
       body:
         existing?.status === "verified"
           ? `${details.legalName} added more details (NIN/ID). Check them.`
-          : `${details.legalName} sent their details, selfie and guarantor. Check and approve.`,
+          : `${details.legalName} sent everything: details, selfie, vehicle and guarantor. Tap to approve or reject.`,
       url: ADMIN_RIDERS_URL,
       tag: `kyc-${req.rider.id}`,
     });
@@ -7276,6 +7286,44 @@ app.post("/api/auth/signup-wait", signupWaitLimiter, async (req, res) => {
   } catch (error) {
     console.error("Sign-up wait check failed:", error.message);
     return res.status(500).json({ error: "Could not check right now." });
+  }
+});
+
+/*
+ * Riders sign up in one go: right after "Create account" the app signs them in
+ * and opens the details form, without stopping to confirm their email first.
+ * HOKADA checks every rider's ID and selfie before approving them anyway.
+ * Only works once, from the phone that just signed up (secret code), within
+ * 15 minutes, for rider accounts.
+ */
+app.post("/api/auth/rider-start", signupWaitLimiter, async (req, res) => {
+  const userId = req.body?.userId;
+  const nonce = req.body?.nonce;
+  if (!isUuid(userId) || typeof nonce !== "string" || nonce.length < 32 || nonce.length > 128) {
+    return res.status(400).json({ error: "Invalid request." });
+  }
+  try {
+    const { data, error } = await supabase.auth.admin.getUserById(userId);
+    const user = data?.user;
+    if (error || !user) return res.status(404).json({ error: "Account not found." });
+    const saved = user.user_metadata?.signup_nonce;
+    if (!saved || !sameSecret(saved, nonce) || user.user_metadata?.role !== "rider") {
+      return res.status(403).json({ error: "Please sign in." });
+    }
+    if (Date.now() - Date.parse(user.created_at) > 15 * 60 * 1000) {
+      return res.status(403).json({ error: "Please sign in." });
+    }
+    const { error: confirmError } = await supabase.auth.admin.updateUserById(user.id, {
+      email_confirm: true,
+      user_metadata: { ...user.user_metadata, signup_nonce: null },
+    });
+    if (confirmError) throw confirmError;
+    const { data: link, error: linkError } = await supabase.auth.admin.generateLink({ type: "magiclink", email: user.email });
+    if (linkError) throw linkError;
+    return res.json({ tokenHash: link.properties.hashed_token });
+  } catch (error) {
+    console.error("Rider quick start failed:", error.message);
+    return res.status(500).json({ error: "Could not sign you in. Please sign in with your email and password." });
   }
 });
 

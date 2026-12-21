@@ -52,3 +52,18 @@ export async function checkSignupWait(wait) {
     return null;
   }
 }
+
+// Riders: sign in straight after creating the account. { tokenHash } or null.
+export async function riderQuickStart(wait) {
+  try {
+    const response = await fetch(`${API_URL}/api/auth/rider-start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: wait.userId, nonce: wait.nonce }),
+    });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
