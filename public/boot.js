@@ -39,7 +39,7 @@
     document.title = "HOKADA — Buy anything. We'll bring it.";
     const siteManifest = document.createElement("link");
     siteManifest.rel = "manifest";
-    siteManifest.href = "/hokada/customer.webmanifest";
+    siteManifest.href = "/customer.webmanifest";
     document.head.appendChild(siteManifest);
     const homeName = document.createElement("meta");
     homeName.name = "apple-mobile-web-app-title";
