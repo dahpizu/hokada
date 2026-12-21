@@ -45,8 +45,8 @@ const RootApp = isAdminApp ? AdminApp : isRiderApp ? RiderApp : App;
 // (sign-in, invites) are sent on to the app by boot.js before this runs.
 const installedApp =
   window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
-const isLanding =
-  (path === "/" || path === "/index.html") && !window.location.search && !window.location.hash && !installedApp;
+const onlyTracking = [...params.keys()].every((key) => key === "from" || key.startsWith("utm_"));
+const isLanding = (path === "/" || path === "/index.html") && onlyTracking && !window.location.hash && !installedApp;
 
 if (isLanding) {
   createRoot(document.getElementById("root")).render(
