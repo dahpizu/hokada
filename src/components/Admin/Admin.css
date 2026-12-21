@@ -2215,3 +2215,25 @@
   background: #f1f5f9;
   color: #475569;
 }
+
+/* Riders and Customers: app or browser, notifications, Face ID, last seen */
+.usage-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+}
+.usage-chips small {
+  flex-basis: 100%;
+  color: #6b7280;
+  font-size: 12.5px;
+}
+.act-tag.mode-off {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+.act-tag.mode-none {
+  background: #f1f5f9;
+  color: #94a3b8;
+}
