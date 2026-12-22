@@ -1,4 +1,5 @@
 import { createElement, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePricesVersion } from "./lib/prices";
 import HokadaLoader from "./components/HokadaLoader";
 
@@ -2329,6 +2330,43 @@ function MatchingPage({ booking, pricing, isMatching, onCancel }) {
  * =========================================================
  */
 
+// Back from Paystack after tapping "Cancel payment" (see cancel_action).
+function paymentCancelledFor() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("paystack") === "cancelled" ? params.get("order") || "" : "";
+  } catch {
+    return "";
+  }
+}
+const PAYMENT_CANCELLED_ORDER = typeof window !== "undefined" ? paymentCancelledFor() : "";
+
+function PaymentCancelledPrompt({ errand, onPayAgain, onCancelOrder, onLater, canCancel }) {
+  return createPortal(
+    <div className="payment-cancelled-backdrop" role="dialog" aria-modal="true" aria-labelledby="payment-cancelled-title">
+      <section className="payment-cancelled">
+        <span className="payment-cancelled-icon" aria-hidden="true">
+          <Wallet size={28} />
+        </span>
+        <h2 id="payment-cancelled-title">Payment cancelled</h2>
+        <p>You haven't been charged. What would you like to do with this {errand ? "shopping order" : "delivery"}?</p>
+        <button type="button" className="primary-button full-width" onClick={onPayAgain}>
+          Try paying again
+        </button>
+        {canCancel && (
+          <button type="button" className="payment-cancelled-cancel" onClick={onCancelOrder}>
+            Cancel this order
+          </button>
+        )}
+        <button type="button" className="payment-cancelled-later" onClick={onLater}>
+          Decide later
+        </button>
+      </section>
+    </div>,
+    document.body
+  );
+}
+
 function TrackingPage({
   booking,
   rider,
@@ -2380,6 +2418,18 @@ function TrackingPage({
   const trackingPaymentStatus = null;
   const parcelCancelFee = cancellationFeeFor(delivery);
   const paymentIsAvailable = canPayDeliveryFee(delivery);
+  const [paymentCancelled, setPaymentCancelled] = useState(false);
+  const askedAboutPayment = useRef(false);
+  useEffect(() => {
+    if (askedAboutPayment.current || !PAYMENT_CANCELLED_ORDER || PAYMENT_CANCELLED_ORDER !== delivery?.id) return;
+    askedAboutPayment.current = true;
+    setPaymentCancelled(true);
+  }, [delivery?.id]);
+  function closePaymentCancelled() {
+    setPaymentCancelled(false);
+    // Take ?paystack=cancelled off the address so a reload doesn't ask again.
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.hash}`);
+  }
 
   const trackingStatus = {
     booked: {
@@ -2689,6 +2739,22 @@ function TrackingPage({
 
           {liveTrackingActive && <span className="live-dot">LIVE</span>}
         </div>
+
+        {paymentCancelled && delivery?.payment_status !== "paid" && (
+          <PaymentCancelledPrompt
+            errand={errand}
+            canCancel={Boolean(onCancel) && canCustomerCancel(delivery)}
+            onPayAgain={() => {
+              closePaymentCancelled();
+              onPayDelivery(delivery.id);
+            }}
+            onCancelOrder={() => {
+              closePaymentCancelled();
+              onCancel();
+            }}
+            onLater={closePaymentCancelled}
+          />
+        )}
 
         {errand && <ErrandSummary delivery={delivery} onCancel={onCancel} />}
 

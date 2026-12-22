@@ -17045,3 +17045,62 @@ body:has(.home-bg) .app-footer a { color: #fdba74; }
 }
 .tracking-page .tracking-status-card .live-dot::before { animation: livePulse 1.8s infinite; }
 .tracking-page .success-banner { margin: 0; }
+
+/* Back from Paystack after "Cancel payment": try again or cancel the order */
+.payment-cancelled-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9700;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(10, 15, 26, 0.5);
+  animation: announcement-fade 0.2s ease both;
+}
+.payment-cancelled {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 380px;
+  padding: 26px 20px 16px;
+  border-radius: 24px;
+  background: #fff;
+  color: #14213d;
+  text-align: center;
+  box-shadow: 0 24px 60px rgba(10, 15, 26, 0.35);
+  animation: announcement-rise 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.payment-cancelled-icon {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 18px;
+  background: #fff7ed;
+  color: #ea580c;
+}
+.payment-cancelled h2 { margin: 2px 0 0; font-size: 21px; }
+.payment-cancelled p { margin: 0 0 6px; color: #4b5563; font-size: 14.5px; line-height: 1.5; }
+.payment-cancelled-cancel {
+  width: 100%;
+  min-height: 48px;
+  border: 1.5px solid #fecaca;
+  border-radius: 14px;
+  background: #fff;
+  color: #b91c1c;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.payment-cancelled-later {
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: #6b7280;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}

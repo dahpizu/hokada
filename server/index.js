@@ -5122,6 +5122,9 @@ app.post(
         metadata: {
           delivery_id: String(delivery.id),
           wallet_kobo: walletKobo,
+          // "Cancel payment" on Paystack comes back to the order, which asks
+          // whether to try again or cancel the order.
+          cancel_action: `${SITE_URL}/app/?paystack=cancelled&order=${delivery.id}#/track/${delivery.id}`,
         },
         callback_url:
           process.env.PAYSTACK_CALLBACK_URL ||
