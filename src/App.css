@@ -5032,7 +5032,7 @@ textarea::placeholder {
 
 .rider-auth-header p {
   margin: 0;
-  color: #89847d;
+  color: #6b665f;
   font-size: 14px;
   line-height: 1.6;
 }
@@ -5123,7 +5123,7 @@ textarea::placeholder {
   justify-content: center;
   gap: 5px;
   flex-wrap: wrap;
-  color: #89847d;
+  color: #6b665f;
   font-size: 13px;
 }
 
@@ -10172,7 +10172,7 @@ body {
 /* Ownership line at the bottom of every page */
 .app-footer {
   padding: 18px 16px calc(14px + env(safe-area-inset-bottom));
-  color: #9a958f;
+  color: #6b665f;
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -14822,7 +14822,7 @@ body.hk-body { overflow-x: clip; }
   padding: 9px 18px;
   border-radius: 999px;
   background: var(--orange);
-  color: #fff;
+  color: #14213d; /* navy on orange: easy to read (white was too faint) */
   font-weight: 900;
   text-decoration: none;
   box-shadow: 0 6px 18px rgba(249, 115, 22, 0.45);
@@ -15024,7 +15024,7 @@ body.hk-body { overflow-x: clip; }
 .hk-rider svg { width: 100%; height: 100%; animation: hk-bump 0.35s ease-in-out infinite alternate; }
 
 /* Marquee */
-.hk-marquee { overflow: hidden; padding: 16px 0; background: var(--orange); color: #fff; }
+.hk-marquee { overflow: hidden; padding: 16px 0; background: var(--orange); color: #14213d; }
 .hk-marquee-track { display: flex; gap: 40px; width: max-content; animation: hk-marquee 30s linear infinite; }
 .hk-marquee-track span { font-size: 18px; font-weight: 900; white-space: nowrap; }
 
@@ -15117,7 +15117,7 @@ body.hk-body { overflow-x: clip; }
 .hk-final-inner p { margin: 0 0 8px; color: #fdba74; font-weight: 800; }
 .hk-final .hk-buttons { justify-content: center; }
 .hk-footer { display: grid; justify-items: center; gap: 18px; padding: 20px 20px 10px; }
-.hk-whatsapp { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 14px; background: #16a34a; color: #fff; font-weight: 900; text-decoration: none; }
+.hk-whatsapp { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 14px; background: #15803d; color: #fff; font-weight: 900; text-decoration: none; }
 .hk-footer nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; }
 .hk-footer nav a { display: inline-flex; align-items: center; gap: 6px; color: var(--navy2); font-weight: 800; }
 
