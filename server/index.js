@@ -44,7 +44,7 @@ import { WITHDRAW_MIN, isWithdrawalReference, registerRiderWithdrawals, withdraw
 import { adminNewDeviceEmail, adminNewRiderEmail, createEmailService, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
 import { accountNameMatches, hasFirstAndSurname } from "../shared/nameMatch.js";
 import { storeStatus, timeToMinutes } from "../shared/storeHours.js";
-import { hasAdultItems, isAdultCategory } from "../shared/adultItems.js";
+import { hasAdultItems, isAdultCategory, looksAdultName } from "../shared/adultItems.js";
 import { createWalletTopups, isTopupReference } from "./walletTopups.js";
 import {
   currentStopIndex,
@@ -2826,7 +2826,8 @@ app.get("/api/share/:token", shareLimiter, async (req, res) => {
       status: delivery.status,
       statusText: SHARE_STATUS_TEXT[delivery.status] || "In progress",
       shopping: delivery.delivery_kind === "errand",
-      dropoff: delivery.dropoff_address,
+      // Once the order is over, a forwarded link no longer shows where it went.
+      dropoff: ["delivered", "cancelled"].includes(delivery.status) ? null : delivery.dropoff_address,
       paid: delivery.payment_status === "paid",
       rider,
       location,
@@ -4050,7 +4051,16 @@ async function buildBasket(rawItems) {
         error: `Give "${name}" an estimated price between ₦${MIN_CUSTOM_ITEM_PRICE} and ₦${MAX_CUSTOM_ITEM_PRICE.toLocaleString("en-NG")}.`,
       };
     }
-    lines.push({ itemId: null, name, size: "", unitPrice: price, quantity: item.quantity, custom: true, stop: item.stop ?? 0 });
+    lines.push({
+      itemId: null,
+      name,
+      size: "",
+      unitPrice: price,
+      quantity: item.quantity,
+      custom: true,
+      stop: item.stop ?? 0,
+      ...(looksAdultName(name) ? { adult: true } : {}),
+    });
   }
 
   const totals = priceBasket(lines);

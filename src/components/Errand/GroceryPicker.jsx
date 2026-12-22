@@ -11,7 +11,7 @@ import {
 } from "../../../shared/pricing.js";
 import { productEmoji } from "../../../shared/productIcon.js";
 import { groupCategories } from "../../../shared/groceryGroups.js";
-import { isAdultCategory } from "../../../shared/adultItems.js";
+import { isAdultCategory, looksAdultName } from "../../../shared/adultItems.js";
 
 const CATEGORY_ICONS = {
   Combos: "🍳",
@@ -178,7 +178,15 @@ export default function GroceryPicker({ basket, onChange, storeKind = "supermark
 
     onChange([
       ...basket,
-      { key: `custom-${Date.now()}`, itemId: null, name, size: "", unitPrice: price, quantity: 1 },
+      {
+        key: `custom-${Date.now()}`,
+        itemId: null,
+        name,
+        size: "",
+        unitPrice: price,
+        quantity: 1,
+        ...(looksAdultName(name) ? { adult: true } : {}),
+      },
     ]);
     setCustomName("");
     setCustomPrice("");

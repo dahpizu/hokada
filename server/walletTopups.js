@@ -66,10 +66,10 @@ export function createWalletTopups({ app, supabase, paystackRequest, paystackRef
     ]);
     if (profile.error) throw profile.error;
     if (bank.error) throw bank.error;
-    const names = [profile.data?.full_name, user.data?.user?.user_metadata?.full_name, bank.data?.account_name].filter(
-      (name) => typeof name === "string" && name.trim()
-    );
-    return { names, bank: bank.data || null };
+    const usable = (name) => typeof name === "string" && name.trim();
+    const profileNames = [profile.data?.full_name, user.data?.user?.user_metadata?.full_name].filter(usable);
+    const names = [...profileNames, bank.data?.account_name].filter(usable);
+    return { names, profileNames, bank: bank.data || null };
   }
 
   // Checks a top-up with Paystack and credits or returns it, once.
@@ -165,14 +165,13 @@ export function createWalletTopups({ app, supabase, paystackRequest, paystackRef
     }
     try {
       const person = await personFor(req.customer.id);
-      if (!person.names.length) {
+      if (!person.profileNames.length) {
         return res.status(400).json({ error: "Add your full name on your profile first. Transfers must come from an account in your name." });
       }
       // Money can only come from the customer's own saved bank account, and
       // that account's name must still pass today's check (first name and
       // surname both match the profile).
-      const profileNames = person.names.filter((name) => name !== person.bank?.account_name);
-      if (!person.bank?.account_number || !accountNameMatches(person.bank.account_name, profileNames)) {
+      if (!person.bank?.account_number || !accountNameMatches(person.bank.account_name, person.profileNames)) {
         return res.status(400).json({
           error: "Save your bank account first (Profile → Bank account). You can only add money from that account.",
           field: "bank",
