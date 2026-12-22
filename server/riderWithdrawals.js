@@ -117,7 +117,7 @@ export function registerRiderWithdrawals(app, {
       push.toAdmins({
         title: "Rider withdrawal paid 💸",
         body: `${naira(row.amount)} sent to ${row.account_name || "a rider"} (${row.bank_name}) through Paystack.`,
-        url: adminMoneyUrl,
+        url: `${adminMoneyUrl}/${row.id}`,
         tag: `withdrawal-${row.id}`,
       });
     } else if (row.status === "failed") {
@@ -130,14 +130,14 @@ export function registerRiderWithdrawals(app, {
       push.toAdmins({
         title: "Rider withdrawal failed ⚠️",
         body: `${naira(row.amount)} to ${row.account_name || "a rider"} failed${row.reason ? `: ${row.reason}` : ""}. The money is back in their earnings.`,
-        url: adminMoneyUrl,
+        url: `${adminMoneyUrl}/${row.id}`,
         tag: `withdrawal-${row.id}`,
       });
     } else if (row.status === "review") {
       push.toAdmins({
         title: "Rider withdrawal needs you 🏦",
         body: `${row.account_name || "A rider"} wants ${naira(row.amount)}. ${row.reason || ""} Open Money to send it.`.trim(),
-        url: adminMoneyUrl,
+        url: `${adminMoneyUrl}/${row.id}`,
         tag: `withdrawal-${row.id}`,
       });
     }

@@ -300,7 +300,8 @@ export default function AdminApp() {
   }, [session, adminCheck]);
 
   useEffect(() => {
-    window.history.replaceState(null, "", `#/${tab}`);
+    // Keep a notification's "#/riders/<id>" so the page can find that exact item.
+    if (!window.location.hash.startsWith(`#/${tab}/`)) window.history.replaceState(null, "", `#/${tab}`);
     scrollToTop();
   }, [tab]);
 
@@ -457,6 +458,7 @@ export default function AdminApp() {
       )}
 
       <main className="admin-main">
+        <FocusFinder />
         {tab === "overview" && <Overview onOpen={setTab} />}
         {tab === "orders" && <Orders />}
         {tab === "riders" && <Riders />}
@@ -656,7 +658,14 @@ const ACTIVITY_VIEWS = [
 
 // The Activity tab: who's visiting the apps, and what changed on accounts.
 function ActivityPage() {
-  const [view, setView] = useState("visitors");
+  const [view, setView] = useState(() => (window.location.hash.includes("/changes") ? "changes" : "visitors"));
+  useEffect(() => {
+    const onHashChange = () => {
+      if (window.location.hash.includes("/changes")) setView("changes");
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
   const [reloadKey, setReloadKey] = useState(0);
   return (
     <section className="act-page">
@@ -912,7 +921,7 @@ function AccountChanges({ reloadKey }) {
             {group.items.map((item) => {
               const look = ACTIVITY_LOOKS[item.kind] || { icon: ActivityIcon, tone: "grey" };
               return (
-                <li key={item.id}>
+                <li key={item.id} data-focus={item.id}>
                   <span className={`act-icon tone-${look.tone}`} aria-hidden="true">
                     {createElement(look.icon, { size: 17 })}
                   </span>
@@ -1326,8 +1335,55 @@ const CUSTOMER_FILTERS = [
 ];
 
 // Which cards are open (tap a short card to see everything).
-function useOpenCards() {
-  const [open, setOpen] = useState(() => new Set());
+// "#/riders/<id>", "#/money/banks/rider-<id>", "#/activity/changes/12":
+// the last part of a notification's link is the exact thing it was about.
+function focusFromHash() {
+  const parts = window.location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  if (parts.length < 2) return null;
+  const last = decodeURIComponent(parts[parts.length - 1]);
+  return ["banks", "changes"].includes(last) ? null : last;
+}
+
+function useHashFocus() {
+  const [focus, setFocus] = useState(focusFromHash);
+  useEffect(() => {
+    const onHashChange = () => setFocus(focusFromHash());
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+  return focus;
+}
+
+// Once the list has loaded, scroll to the row marked data-focus="<id>" and
+// outline it in orange, so the admin lands on exactly what happened.
+function FocusFinder() {
+  const focus = useHashFocus();
+  useEffect(() => {
+    document.querySelectorAll("[data-focused]").forEach((element) => element.removeAttribute("data-focused"));
+    if (!focus) return undefined;
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      const element = document.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
+      if (element) {
+        clearInterval(timer);
+        element.setAttribute("data-focused", "");
+        element.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (tries > 80) {
+        clearInterval(timer);
+      }
+    }, 250);
+    return () => clearInterval(timer);
+  }, [focus]);
+  return null;
+}
+
+function useOpenCards(focus = null) {
+  const [open, setOpen] = useState(() => new Set(focus ? [focus] : []));
+  // A notification about this person opens their card.
+  useEffect(() => {
+    if (focus) setOpen((previous) => (previous.has(focus) ? previous : new Set(previous).add(focus)));
+  }, [focus]);
   const toggle = (id) =>
     setOpen((previous) => {
       const next = new Set(previous);
@@ -1542,7 +1598,7 @@ function Customers() {
   const { data, setData, error, loading, reload } = useAdminData("/api/admin/customers");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
-  const [openCards, toggleCard] = useOpenCards();
+  const [openCards, toggleCard] = useOpenCards(useHashFocus());
 
   const totals = data?.totals;
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -1608,7 +1664,7 @@ function Customers() {
 
       <div className="admin-list">
         {list.map((customer) => (
-          <article key={customer.id} className={`admin-card admin-card-short${openCards.has(customer.id) ? " is-open" : ""}`}>
+          <article key={customer.id} data-focus={customer.id} className={`admin-card admin-card-short${openCards.has(customer.id) ? " is-open" : ""}`}>
             <button
               type="button"
               className="admin-card-summary"
@@ -2467,7 +2523,7 @@ function Riders() {
   // { riderId, text }: shown on that rider's card after a change.
   const [cardMessage, setCardMessage] = useState(null);
   const setActionMessage = (text, riderId) => setCardMessage(text ? { riderId, text } : null);
-  const [openCards, toggleCard] = useOpenCards();
+  const [openCards, toggleCard] = useOpenCards(useHashFocus());
   const [reviewing, setReviewing] = useState(null);
   const [locating, setLocating] = useState(null);
   const [checkLevel, setCheckLevel] = useState(null);
@@ -2576,7 +2632,7 @@ function Riders() {
               {list.map((rider) => {
                 const vehicle = VEHICLE_TYPES[rider.vehicle_type];
                 return (
-                  <article key={rider.id} className={`admin-card admin-card-short${openCards.has(rider.id) ? " is-open" : ""}`}>
+                  <article key={rider.id} data-focus={rider.id} className={`admin-card admin-card-short${openCards.has(rider.id) ? " is-open" : ""}`}>
                     <button
                       type="button"
                       className="admin-card-summary"
@@ -3620,7 +3676,7 @@ function BankAccounts() {
       {!loading && shown.length === 0 && <p className="admin-empty">No bank accounts here yet.</p>}
       <ul className="admin-banks-list">
         {shown.map((row) => (
-          <li key={`${row.role}-${row.userId}`} className="admin-card admin-bank-card">
+          <li key={`${row.role}-${row.userId}`} data-focus={`${row.role}-${row.userId}`} className="admin-card admin-bank-card">
             <div className="admin-bank-top">
               <strong>{row.name}</strong>
               <span className={`admin-bank-role ${row.role}`}>{row.role === "rider" ? "🛵 Rider" : "🛒 Customer"}</span>
@@ -3708,7 +3764,7 @@ function CustomerWithdrawals() {
 
       <div className="admin-list">
         {open.map((row) => (
-          <article key={row.id} className="admin-card">
+          <article key={row.id} data-focus={row.id} className="admin-card">
             <div className="admin-card-top">
               <strong className="admin-rider-name">{row.customerName}</strong>
               <span className="admin-pill tone-orange">Send {formatNaira(row.amount)}</span>
@@ -3745,7 +3801,7 @@ function CustomerWithdrawals() {
       {done.length > 0 && (
         <ul className="admin-payments">
           {done.map((row) => (
-            <li key={row.id}>
+            <li key={row.id} data-focus={row.id}>
               <span>
                 {row.customerName} · {row.status === "paid" ? "Paid" : "Rejected"}
               </span>
@@ -3829,7 +3885,7 @@ function RiderEarningsWithdrawals() {
 
       <div className="admin-list">
         {waiting.map((row) => (
-          <article key={row.id} className="admin-card">
+          <article key={row.id} data-focus={row.id} className="admin-card">
             <div className="admin-card-top">
               <strong className="admin-rider-name">{row.riderName}</strong>
               <span className="admin-pill tone-orange">Send {formatNaira(row.amount)}</span>
@@ -3880,7 +3936,7 @@ function RiderEarningsWithdrawals() {
       {[...sending, ...done].length > 0 && (
         <ul className="admin-payments">
           {[...sending, ...done].map((row) => (
-            <li key={row.id}>
+            <li key={row.id} data-focus={row.id}>
               <span>
                 {row.riderName} · <span className={`admin-pill ${RIDER_WITHDRAWAL_LOOK[row.status]?.tone || ""}`}>{RIDER_WITHDRAWAL_LOOK[row.status]?.label || row.status}</span>
               </span>
@@ -3946,7 +4002,7 @@ function RiderChangeWithdrawals() {
 
       <div className="admin-list">
         {open.map((row) => (
-          <article key={row.id} className="admin-card">
+          <article key={row.id} data-focus={row.id} className="admin-card">
             <div className="admin-card-top">
               <strong className="admin-rider-name">{row.riderName}</strong>
               <span className="admin-pill tone-orange">Send {formatNaira(row.amount)}</span>
@@ -3992,7 +4048,7 @@ function RiderChangeWithdrawals() {
       {done.length > 0 && (
         <ul className="admin-payments">
           {done.map((row) => (
-            <li key={row.id}>
+            <li key={row.id} data-focus={row.id}>
               <span>
                 {row.riderName} · {row.status === "paid" ? "Paid" : "Rejected"}
               </span>

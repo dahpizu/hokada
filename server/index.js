@@ -546,7 +546,7 @@ async function refundPaymentForCancelledOrder(reference) {
     push.toAdmins({
       title: "Refund failed ⚠️",
       body: `Late payment ${reference} on a cancelled order could not be refunded automatically.`,
-      url: ADMIN_ORDERS_URL,
+      url: adminOrderUrl(delivery.id),
       tag: `payment-${reference}`,
     });
   }
@@ -1082,7 +1082,7 @@ async function relayActivityToAdmins() {
     }
     const { data: rows, error } = await supabase
       .from("activity_log")
-      .select("id, user_name, user_role, by_admin, kind, summary")
+      .select("id, user_id, user_name, user_role, by_admin, kind, summary")
       .gt("id", lastRelayedActivityId)
       .order("id", { ascending: true })
       .limit(50);
@@ -1100,7 +1100,7 @@ async function relayActivityToAdmins() {
       push.toAdmins({
         title: `${ACTIVITY_PUSH_EMOJI[row.kind] || "🔔"} ${who} (${row.user_role === "rider" ? "rider" : "customer"})`,
         body: row.summary,
-        url: row.kind === "bank_changed" ? `${SITE_URL}/admin/#/money/banks` : `${SITE_URL}/admin/#/activity`,
+        url: adminActivityUrl(row),
         tag: `activity-${row.id}`,
       });
     }
@@ -1108,7 +1108,7 @@ async function relayActivityToAdmins() {
       push.toAdmins({
         title: `🔔 ${fresh.length - 6} more changes`,
         body: "Open Activity in HOKADA Admin to see them all.",
-        url: `${SITE_URL}/admin/#/activity`,
+        url: `${SITE_URL}/admin/#/activity/changes`,
         tag: "activity-more",
       });
     }
@@ -1182,7 +1182,7 @@ app.post("/api/rider/profile", requireCustomer, async (req, res) => {
       push.toAdmins({
         title: "New rider ready: approve or reject 🏍️",
         body: `${profile.full_name} (${vehicle?.label || profile.vehicle_type}) signed up.`,
-        url: ADMIN_RIDERS_URL,
+        url: adminRiderUrl(profile.id),
         tag: `rider-${profile.id}`,
       });
     }
@@ -1561,7 +1561,6 @@ function riderCanTake(riderProfile, delivery) {
 const RIDER_APP_URL = `${SITE_URL}/rider/`;
 const ADMIN_ORDERS_URL = `${SITE_URL}/admin/#/orders`;
 const ADMIN_MONEY_URL = `${SITE_URL}/admin/#/money`;
-const ADMIN_RIDERS_URL = `${SITE_URL}/admin/#/riders`;
 
 // Tapping a notification opens what it is about: the customer's live order
 // (or its details once finished), the rider's job, the admin's order.
@@ -1575,6 +1574,21 @@ function riderJobUrl(deliveryId) {
 
 function adminOrderUrl(deliveryId) {
   return `${SITE_URL}/admin/#/orders/${deliveryId}`;
+}
+
+// Admin links that open the exact rider card, customer card or activity line.
+function adminRiderUrl(riderId) {
+  return `${SITE_URL}/admin/#/riders/${riderId}`;
+}
+
+function adminActivityUrl(row) {
+  if (row.kind === "bank_changed" && row.user_id) {
+    return `${SITE_URL}/admin/#/money/banks/${row.user_role === "rider" ? "rider" : "customer"}-${row.user_id}`;
+  }
+  if (row.kind === "signed_up" && row.user_role === "customer" && row.user_id) {
+    return `${SITE_URL}/admin/#/customers/${row.user_id}`;
+  }
+  return `${SITE_URL}/admin/#/activity/changes/${row.id}`;
 }
 
 function shortPlace(address) {
@@ -1694,7 +1708,7 @@ async function addBookingStrike(riderId) {
     push.toAdmins({
       title: "Rider keeps dropping bookings ⚠️",
       body: `${data.full_name || "A rider"} now has ${strikes} late drops or no-shows on booked jobs.`,
-      url: ADMIN_RIDERS_URL,
+      url: adminRiderUrl(riderId),
       tag: `strikes-${riderId}`,
     });
   }
@@ -4294,7 +4308,7 @@ app.post("/api/wallet/withdrawals", chatLimiter, bankLookupLimiter, requireCusto
     push.toAdmins({
       title: "Withdrawal request 🏦",
       body: `A customer asked for ${nairaText(amount)} of Hokada Change to ${bankName}. Pay it under Money.`,
-      url: ADMIN_MONEY_URL,
+      url: `${ADMIN_MONEY_URL}/${id}`,
       tag: `withdrawal-${id}`,
     });
     return res.json({ id });
@@ -6549,7 +6563,7 @@ app.post("/api/admin/riders/:riderId/name", ...admin, async (req, res) => {
       body:
         `HOKADA changed your name to "${fullName}" to match your ID.` +
         (update.bank_checked_at === null ? " Please confirm your bank account again in Earnings." : ""),
-      url: RIDER_APP_URL,
+      url: `${RIDER_APP_URL}#/${update.bank_checked_at === null ? "earnings" : "profile"}`,
       tag: "name-change",
     });
     res.json({
@@ -6601,7 +6615,7 @@ app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
       push.toRiders([data.id], {
         title: "You're approved ✅",
         body: "Welcome to HOKADA! Go online to start getting delivery jobs.",
-        url: RIDER_APP_URL,
+        url: `${RIDER_APP_URL}#/jobs`,
         tag: "approval",
       });
       emails.sendOnce(data.id, "rider_approved");
@@ -6610,7 +6624,7 @@ app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
       push.toRiders([data.id], {
         title: "Your rider account is paused",
         body: "HOKADA has paused your account, so you won't get jobs for now. Message HOKADA support on WhatsApp to talk about it.",
-        url: RIDER_APP_URL,
+        url: `${RIDER_APP_URL}#/jobs`,
         tag: "approval",
       });
     }
@@ -7806,7 +7820,7 @@ app.post("/api/deliveries/:deliveryId/rating", chatLimiter, requireCustomer, asy
           ? `Low rating for ${delivery.rider_name || "a rider"}: ${stars}⭐`
           : `${delivery.rider_name || "A rider"} got ${"⭐".repeat(stars)}`,
       body: summary || "No comment given.",
-      url: ADMIN_RIDERS_URL,
+      url: delivery.rider_id ? adminRiderUrl(delivery.rider_id) : adminOrderUrl(delivery.id),
       tag: `rating-${delivery.id}`,
     });
     res.status(201).json({ rating });
@@ -8027,7 +8041,7 @@ app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
         existing?.status === "verified"
           ? `${details.legalName} added more details (NIN/ID). Check them.`
           : `${details.legalName} sent everything: details, selfie, vehicle and guarantor. Tap to approve or reject.`,
-      url: ADMIN_RIDERS_URL,
+      url: adminRiderUrl(req.rider.id),
       tag: `kyc-${req.rider.id}`,
     });
     if (!existing || existing.status === "incomplete") emails.sendOnce(req.rider.id, "rider_received");
@@ -8638,8 +8652,8 @@ app.post("/api/admin/riders/:riderId/kyc", ...admin, async (req, res) => {
         .catch((err) => console.error("Rider invite reward failed:", err.message));
     }
     push.toRiders([req.params.riderId], decision === "verified"
-      ? { ...verifiedMessage, url: RIDER_APP_URL, tag: "approval" }
-      : { title: "Please update your verification", body: note, url: RIDER_APP_URL, tag: "approval" });
+      ? { ...verifiedMessage, url: `${RIDER_APP_URL}#/jobs`, tag: "approval" }
+      : { title: "Please update your verification", body: note, url: `${RIDER_APP_URL}#/jobs`, tag: "approval" });
     logActivity({
       userId: req.params.riderId,
       role: "rider",

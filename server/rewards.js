@@ -313,7 +313,7 @@ export function createRewards({ supabase, paystackRequest, push }) {
         push.toCustomer(referral.referrer_id, {
           title: "Your friend's order arrived 🎉",
           body: `You get ${naira(rewardKobo)} off your next HOKADA order. Thanks for sharing!`,
-          url: `${SITE_URL}/app/`,
+          url: `${SITE_URL}/app/#/profile`,
           tag: `referral-${referral.id}`,
         });
       }
@@ -356,7 +356,7 @@ export function createRewards({ supabase, paystackRequest, push }) {
     push.toRiders([riderId], {
       title: `You earned ${naira(amountKobo)} 🎉`,
       body: `${reason} joined HOKADA. It's in your Rider Change, ready to withdraw.`,
-      url: `${SITE_URL}/rider/`,
+      url: `${SITE_URL}/rider/#/earnings`,
       tag: `rider-bonus-${referralId}`,
     });
   }
@@ -476,13 +476,13 @@ export function createRewards({ supabase, paystackRequest, push }) {
     push.toRiders([delivery.rider_id], {
       title: "You got a tip 🎉",
       body: `A customer tipped you ${naira(amountKobo)}. It's added to your earnings.`,
-      url: `${SITE_URL}/rider/`,
+      url: `${SITE_URL}/rider/#/earnings`,
       tag: `tip-${delivery.id}`,
     });
     push.toAdmins({
       title: "Tip paid 💛",
       body: `${delivery.customer_name || "A customer"} tipped ${delivery.rider_name || "their rider"} ${naira(amountKobo)}.`,
-      url: `${SITE_URL}/admin/#/orders`,
+      url: `${SITE_URL}/admin/#/orders/${delivery.id}`,
       tag: `tip-${delivery.id}`,
     });
     if (delivery.customer_id) {
@@ -632,7 +632,7 @@ export function registerRewardRoutes(app, {
       push.toAdmins({
         title: "Rider Change withdrawal 🏦",
         body: `${bank.full_name || "A rider"} asked for ₦${amount.toLocaleString("en-NG")} of Rider Change. Approve it under Money.`,
-        url: adminMoneyUrl,
+        url: `${adminMoneyUrl}/${id}`,
         tag: `rider-bonus-withdrawal-${id}`,
       });
       return res.json({ id });
@@ -701,7 +701,7 @@ export function registerRewardRoutes(app, {
           status === "paid"
             ? `HOKADA sent ₦${(Number(row.amount_kobo) / 100).toLocaleString("en-NG")} to your ${row.bank_name} account.`
             : "HOKADA couldn't send your Rider Change withdrawal. The money is back in your Rider Change.",
-        url: `${SITE_URL}/rider/`,
+        url: `${SITE_URL}/rider/#/earnings`,
         tag: `rider-bonus-withdrawal-${row.id}`,
       });
       return res.json({ ok: true });
