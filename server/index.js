@@ -1006,7 +1006,7 @@ async function relayActivityToAdmins() {
       push.toAdmins({
         title: `${ACTIVITY_PUSH_EMOJI[row.kind] || "🔔"} ${who} (${row.user_role === "rider" ? "rider" : "customer"})`,
         body: row.summary,
-        url: `${SITE_URL}/admin/#/activity`,
+        url: row.kind === "bank_changed" ? `${SITE_URL}/admin/#/money/banks` : `${SITE_URL}/admin/#/activity`,
         tag: `activity-${row.id}`,
       });
     }
@@ -7680,6 +7680,73 @@ app.post("/api/admin/settings", ...admin, async (req, res) => {
 
 // Where a rider has been (last 90 days), to follow up on a missing order.
 // Every look is written to the activity log.
+// Every saved bank account (customers' Hokada Change payouts and riders'
+// earnings), in full, for checking who gets paid where.
+app.get("/api/admin/bank-accounts", ...admin, async (req, res) => {
+  try {
+    const [customerBanks, riders] = await Promise.all([
+      fetchAllResult(() =>
+        supabase
+          .from("customer_bank_accounts")
+          .select("customer_id, bank_name, account_number, account_name, checked_at, updated_at")
+          .order("customer_id")
+      ),
+      fetchAllResult(() =>
+        supabase
+          .from("rider_profiles")
+          .select("id, full_name, phone, bank_name, account_number, account_name, bank_checked_at, updated_at")
+          .not("account_number", "is", null)
+          .order("id")
+      ),
+    ]);
+    if (customerBanks.error) throw customerBanks.error;
+    if (riders.error) throw riders.error;
+    const customerIds = customerBanks.data.map((row) => row.customer_id);
+    const profiles = customerIds.length
+      ? await fetchAllResult(() => supabase.from("customer_profiles").select("id, full_name, phone").in("id", customerIds).order("id"))
+      : { data: [], error: null };
+    if (profiles.error) throw profiles.error;
+    const profileById = new Map(profiles.data.map((row) => [row.id, row]));
+    const accounts = [
+      ...customerBanks.data.map((row) => {
+        const person = profileById.get(row.customer_id) || {};
+        return {
+          role: "customer",
+          userId: row.customer_id,
+          name: person.full_name || "Customer",
+          phone: person.phone || null,
+          bankName: row.bank_name,
+          accountNumber: row.account_number,
+          accountName: row.account_name,
+          confirmedAt: row.checked_at,
+          changedAt: row.updated_at || row.checked_at,
+          nameMatches: accountNameMatches(row.account_name, [person.full_name]),
+        };
+      }),
+      ...riders.data.map((row) => ({
+        role: "rider",
+        userId: row.id,
+        name: row.full_name || "Rider",
+        phone: row.phone || null,
+        bankName: row.bank_name,
+        accountNumber: row.account_number,
+        accountName: row.account_name,
+        confirmedAt: row.bank_checked_at,
+        changedAt: row.bank_checked_at || row.updated_at,
+        nameMatches: accountNameMatches(row.account_name, [row.full_name]),
+      })),
+    ].sort((a, b) => String(b.changedAt || "").localeCompare(String(a.changedAt || "")));
+    // One account paying out to several people is worth a closer look.
+    const holders = new Map();
+    for (const row of accounts) holders.set(row.accountNumber, (holders.get(row.accountNumber) || 0) + 1);
+    for (const row of accounts) row.sharedWith = holders.get(row.accountNumber) - 1;
+    res.json({ accounts });
+  } catch (error) {
+    console.error("Could not load bank accounts:", error.message);
+    res.status(500).json({ error: "Could not load bank accounts." });
+  }
+});
+
 app.get("/api/admin/riders/:riderId/locations", ...admin, async (req, res) => {
   if (!isUuid(req.params.riderId)) return res.status(400).json({ error: "Invalid rider." });
   try {

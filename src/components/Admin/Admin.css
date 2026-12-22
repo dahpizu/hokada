@@ -2309,3 +2309,24 @@
 .rider-location-recent { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: #475569; }
 .rider-locations details summary { cursor: pointer; font-size: 13px; font-weight: 700; color: #334155; }
 .rider-locations-muted { margin: 0; color: #64748b; font-size: 13px; line-height: 1.4; }
+
+/* Bank accounts (Money page) */
+.admin-banks { margin-top: 22px; scroll-margin-top: 12px; }
+.admin-banks-intro { margin: 0 0 10px; color: #64748b; font-size: 13px; line-height: 1.45; }
+.admin-banks-tools { display: grid; gap: 8px; margin-bottom: 10px; }
+.admin-banks-search { width: 100%; padding: 11px 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; font-size: 16px; }
+.admin-banks-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.admin-bank-card { display: grid; gap: 8px; }
+.admin-bank-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.admin-bank-top strong { color: #14213d; font-size: 16px; }
+.admin-bank-role { flex: none; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; background: #eef2ff; color: #1d3564; }
+.admin-bank-role.rider { background: #fff1e3; color: #9a3412; }
+.admin-bank-number { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0; }
+.admin-bank-number > span { color: #334155; font-weight: 800; font-size: 14px; }
+.admin-bank-number button { display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: none; cursor: pointer; }
+.admin-bank-number b { color: #14213d; font-size: 18px; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
+.admin-bank-number small { color: #c2410c; font-weight: 800; font-size: 12px; }
+.admin-bank-name { color: #334155; font-size: 14px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.admin-bank-warn { font-style: normal; color: #b45309; font-weight: 800; font-size: 12.5px; }
+.admin-bank-meta { color: #64748b; font-size: 12.5px; }
+.admin-bank-meta a { color: #1d3564; font-weight: 700; }

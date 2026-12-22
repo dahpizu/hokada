@@ -252,7 +252,8 @@ export default function AdminApp() {
   const [settingUpTwoStep, setSettingUpTwoStep] = useState(false);
   const [adminCheck, setAdminCheck] = useState(0);
   const [tab, setTab] = useState(() => {
-    const saved = window.location.hash.replace("#/", "");
+    // "#/money/banks" opens Money at the bank accounts list.
+    const saved = window.location.hash.replace("#/", "").split("/")[0];
     return TABS.some((item) => item.id === saved) ? saved : "overview";
   });
 
@@ -418,6 +419,7 @@ export default function AdminApp() {
           <div className="admin-money-page">
             <h1 className="admin-page-title">Money</h1>
             <Money />
+            <BankAccounts />
             <RiderEarningsWithdrawals />
             <RiderChangeWithdrawals />
             <CustomerWithdrawals />
@@ -3004,6 +3006,120 @@ function BankDetails({ bank }) {
 }
 
 // Customers asking for their Hokada Change by bank transfer.
+const BANK_FILTERS = [
+  { id: "all", label: "All" },
+  { id: "customer", label: "Customers" },
+  { id: "rider", label: "Riders" },
+  { id: "check", label: "Check" },
+];
+
+const needsCheck = (row) => !row.nameMatches || row.sharedWith > 0;
+
+// Every customer's and rider's saved bank account, in full.
+function BankAccounts() {
+  const { data, error, loading, reload } = useAdminData("/api/admin/bank-accounts");
+  const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [copied, setCopied] = useState("");
+  const sectionRef = useRef(null);
+  const all = data?.accounts || [];
+
+  // Opened from a "bank account added" notification: go straight here.
+  useEffect(() => {
+    if (data && /\/banks$/.test(window.location.hash)) {
+      sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [data]);
+
+  const words = search.trim().toLowerCase();
+  const shown = all.filter(
+    (row) =>
+      (filter === "all" || (filter === "check" ? needsCheck(row) : row.role === filter)) &&
+      (!words ||
+        [row.name, row.accountName, row.bankName, row.accountNumber, row.phone].some((value) =>
+          String(value || "").toLowerCase().includes(words)
+        ))
+  );
+  const counts = {
+    all: all.length,
+    customer: all.filter((row) => row.role === "customer").length,
+    rider: all.filter((row) => row.role === "rider").length,
+    check: all.filter(needsCheck).length,
+  };
+
+  async function copy(number) {
+    try {
+      await navigator.clipboard.writeText(number);
+      setCopied(number);
+      setTimeout(() => setCopied(""), 1500);
+    } catch {
+      // Older browsers: the number is on screen to copy by hand.
+    }
+  }
+
+  return (
+    <section className="admin-banks" id="banks" ref={sectionRef}>
+      <SectionHeader title="Bank accounts" loading={loading} onReload={reload} />
+      <p className="admin-banks-intro">
+        Where each customer's Hokada Change and each rider's earnings are paid. Every account was confirmed with the bank
+        when it was added.
+      </p>
+      <Notice error={error} />
+      <div className="admin-banks-tools">
+        <Segmented
+          options={BANK_FILTERS.map((item) => ({ ...item, count: counts[item.id] }))}
+          value={filter}
+          onChange={setFilter}
+          label="Show bank accounts for"
+        />
+        <input
+          type="search"
+          className="admin-banks-search"
+          placeholder="Search name, bank or number"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </div>
+      {!loading && shown.length === 0 && <p className="admin-empty">No bank accounts here yet.</p>}
+      <ul className="admin-banks-list">
+        {shown.map((row) => (
+          <li key={`${row.role}-${row.userId}`} className="admin-card admin-bank-card">
+            <div className="admin-bank-top">
+              <strong>{row.name}</strong>
+              <span className={`admin-bank-role ${row.role}`}>{row.role === "rider" ? "🛵 Rider" : "🛒 Customer"}</span>
+            </div>
+            <div className="admin-bank-number">
+              <span>{row.bankName}</span>
+              <button type="button" onClick={() => copy(row.accountNumber)} aria-label={`Copy account number ${row.accountNumber}`}>
+                <b>{row.accountNumber}</b>
+                <small>{copied === row.accountNumber ? "Copied ✓" : "Copy"}</small>
+              </button>
+            </div>
+            <div className="admin-bank-name">
+              Account name: <b>{row.accountName}</b>
+              {!row.nameMatches && <em className="admin-bank-warn">⚠️ Doesn't match their HOKADA name</em>}
+            </div>
+            {row.sharedWith > 0 && (
+              <em className="admin-bank-warn">
+                ⚠️ Same account as {row.sharedWith} other HOKADA user{row.sharedWith === 1 ? "" : "s"}
+              </em>
+            )}
+            <small className="admin-bank-meta">
+              {row.confirmedAt ? `Confirmed by the bank ${whenLabel(row.confirmedAt)}` : "Not confirmed yet"}
+              {row.phone ? (
+                <>
+                  {" · "}
+                  <a href={`tel:${row.phone}`}>{row.phone}</a>
+                </>
+              ) : null}
+            </small>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function CustomerWithdrawals() {
   const { data, error, loading, reload } = useAdminData("/api/admin/withdrawals");
   const [busy, setBusy] = useState(null);
