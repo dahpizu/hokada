@@ -11,6 +11,16 @@ export default function RiderTrackingChat({ deliveryId, status }) {
 
   const chatEnabled = isChatAvailableStatus(status);
 
+  // The chat icon next to the customer's name opens this chat.
+  useEffect(() => {
+    const open = () => {
+      setIsOpen(true);
+      document.getElementById("rider-chat")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    window.addEventListener("hokada:open-rider-chat", open);
+    return () => window.removeEventListener("hokada:open-rider-chat", open);
+  }, []);
+
   useEffect(() => {
     if (!deliveryId || !chatEnabled || !isOpen) {
       return;
@@ -75,7 +85,7 @@ export default function RiderTrackingChat({ deliveryId, status }) {
   }
 
   return (
-    <section className="rider-chat-section">
+    <section className="rider-chat-section" id="rider-chat">
       <div className="rider-chat-header">
         <div>
           <span className="rider-eyebrow">CUSTOMER COMMUNICATION</span>

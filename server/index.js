@@ -1943,6 +1943,22 @@ function notifyCustomerOfStatus(delivery) {
   });
 }
 
+// The rider's own jobs in progress get the booking customer's phone, so they
+// can call (same rule as the customer seeing the rider's: only during the trip).
+async function addCustomerPhones(deliveries) {
+  const ids = [...new Set(deliveries.filter((d) => isChatAvailableStatus(d.status)).map((d) => d.customer_id).filter(Boolean))];
+  if (ids.length === 0) return;
+  const { data, error } = await supabase.from("customer_profiles").select("id, phone").in("id", ids);
+  if (error) {
+    console.error("Could not load customer phones for rider:", error.message);
+    return;
+  }
+  const phoneOf = new Map((data || []).map((row) => [row.id, row.phone]));
+  for (const delivery of deliveries) {
+    delivery.customer_phone = isChatAvailableStatus(delivery.status) ? phoneOf.get(delivery.customer_id) || null : null;
+  }
+}
+
 app.get("/api/rider/deliveries", requireRider, async (req, res) => {
   try {
     if (req.riderProfile.approval_status !== "approved") {
@@ -1967,6 +1983,7 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
       if (delivery.payment_status === "pending" && (await recheckPendingPayment(delivery.id))) continue;
       activeDeliveries.push(delivery);
     }
+    await addCustomerPhones(activeDeliveries);
     const activeDelivery = activeDeliveries[0] || null;
 
     if (activeDelivery && !req.riderProfile.is_online) {

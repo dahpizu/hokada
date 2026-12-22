@@ -27,11 +27,13 @@ import NotificationPrompt from "../NotificationPrompt";
 import InstallPrompt from "../InstallPrompt";
 import AnnouncementBanner from "../AnnouncementBanner";
 import { describeSchedule } from "../../../shared/deliverySlots.js";
+import { isChatAvailableStatus } from "../../../shared/deliveryState.js";
 import { isPet, packageLabel } from "../../../shared/pricing.js";
 import {
   Bike,
   CheckCircle2,
   MapPin,
+  MessageCircle,
   Package,
   Phone,
   Power,
@@ -931,24 +933,51 @@ export default function RiderApp() {
                   </strong>
                 </div>
 
-                {activeDelivery.recipient_phone ? (
-                  <a
-                    href={`tel:${activeDelivery.recipient_phone}`}
+                {isChatAvailableStatus(activeDelivery.status) && (
+                  <button
+                    type="button"
                     className="rider-call-button"
-                    aria-label="Call recipient"
+                    aria-label="Chat with customer"
+                    title="Chat with customer"
+                    onClick={() => window.dispatchEvent(new Event("hokada:open-rider-chat"))}
+                  >
+                    <MessageCircle size={18} />
+                  </button>
+                )}
+                {activeDelivery.customer_phone && (
+                  <a
+                    href={`tel:${activeDelivery.customer_phone}`}
+                    className="rider-call-button"
+                    aria-label="Call customer"
+                    title="Call customer"
                   >
                     <Phone size={18} />
                   </a>
-                ) : (
-                  <span
-                    className="rider-call-button"
-                    aria-label="Recipient phone number unavailable"
-                    title="Recipient phone number unavailable"
-                  >
-                    <Phone size={18} />
-                  </span>
                 )}
               </div>
+
+              {activeDelivery.recipient_phone &&
+                activeDelivery.recipient_phone !== activeDelivery.customer_phone && (
+                  <div className="rider-customer">
+                    <div className="rider-customer-icon">
+                      <MapPin size={19} />
+                    </div>
+
+                    <div>
+                      <span>Receiver at drop-off</span>
+                      <strong>{activeDelivery.recipient_name || "Receiver"}</strong>
+                    </div>
+
+                    <a
+                      href={`tel:${activeDelivery.recipient_phone}`}
+                      className="rider-call-button"
+                      aria-label="Call receiver"
+                      title="Call receiver"
+                    >
+                      <Phone size={18} />
+                    </a>
+                  </div>
+                )}
 
               {activeDelivery.delivery_kind === "errand" && (
                 <ErrandJobDetails
