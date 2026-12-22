@@ -16,7 +16,13 @@ export function addressParts(text) {
     .split(/\s+/)
     .filter((word) => /[a-z]{2,}/i.test(word));
   const street = STREET_WORD.test(clean) || firstWords.length >= 1;
-  const area = parts.length >= 2 && parts.slice(1).some((part) => /[a-z]{3,}/i.test(part));
+  // Area: a later comma part with a real place name, after the part that has
+  // the street ("1, 3 Oranfe close" has no area: "3 Oranfe close" is the street).
+  // "Lagos" alone is too big to find a door, so it doesn't count as the area.
+  const streetAt = parts.findIndex((part) => /[a-z]{2,}/i.test(part));
+  const area =
+    streetAt !== -1 &&
+    parts.slice(streetAt + 1).some((part) => /[a-z]{3,}/i.test(part.replace(/\b(lagos|nigeria|state)\b/gi, "")));
   return { number, street, area };
 }
 
@@ -31,6 +37,6 @@ export function addressProblem(text) {
   const { number, street, area } = addressParts(text);
   if (!number) return "Add the house number, e.g. “12 Adeola Street, Ikotun”.";
   if (!street) return "Add the street name, e.g. “12 Adeola Street, Ikotun”.";
-  if (!area) return "Add the area or city after a comma, e.g. “12 Adeola Street, Ikotun”.";
+  if (!area) return "Add the area after a comma (not just Lagos), e.g. “12 Adeola Street, Ikotun”.";
   return "";
 }

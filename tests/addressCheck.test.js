@@ -16,7 +16,16 @@ test("complete addresses pass", () => {
 
 test("missing parts are named", () => {
   assert.match(addressProblem("Adeola Street, Ikotun"), /house number/);
-  assert.match(addressProblem("12 Adeola Street"), /area or city/);
+  assert.match(addressProblem("12 Adeola Street"), /area/);
   assert.match(addressProblem("12, Ikotun"), /street name/);
   assert.deepEqual(addressParts(""), { number: false, street: false, area: false });
+});
+
+test("the area must come after the street, and Lagos alone isn't an area", () => {
+  assert.match(addressProblem("1, 3 Oranfe close,"), /area/);
+  assert.match(addressProblem("12 King Street, Lagos"), /area/);
+  assert.match(addressProblem("12 King Street, Lagos, Nigeria"), /area/);
+  assert.equal(addressProblem("1, 3 oranfe close, command lagos"), "");
+  assert.equal(addressProblem("24 Kunle Akinsanya Street, Ikotun, Alimosho, Lagos"), "");
+  assert.equal(addressProblem("Plot 5, Admiralty Way, Lekki"), "");
 });

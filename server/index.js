@@ -40,6 +40,7 @@ import { registerPasskeyRoutes } from "./passkeys.js";
 import { createRewards, isTipReference, registerRewardRoutes } from "./rewards.js";
 import { browserFrom, deviceFrom, registerVisitRoutes } from "./visits.js";
 import { SHARE_STATUS_TEXT, createHandover } from "./handover.js";
+import { addressProblem } from "../shared/addressCheck.js";
 import { WITHDRAW_MIN, isWithdrawalReference, registerRiderWithdrawals, withdrawalsAsPayments } from "./riderWithdrawals.js";
 import { adminNewDeviceEmail, adminNewRiderEmail, createEmailService, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
 import { accountNameMatches, hasFirstAndSurname } from "../shared/nameMatch.js";
@@ -3107,6 +3108,13 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       });
     }
 
+    // House number, street and area, so the rider can find the door.
+    const pickupGap = addressProblem(pickup_address);
+    const dropoffGap = addressProblem(dropoff_address);
+    if (pickupGap || dropoffGap) {
+      return res.status(400).json({ error: pickupGap ? `Pickup: ${pickupGap}` : `Drop-off: ${dropoffGap}` });
+    }
+
     const normalizedPhone = normalizeNigerianPhone(recipient_phone);
 
     if (!normalizedPhone) {
@@ -4293,6 +4301,9 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
 
     if (!validErrandRoute(body) || !isText(dropoff_address, 500)) {
       return res.status(400).json({ error: "Select a drop-off address, bag size, and speed." });
+    }
+    if (addressProblem(dropoff_address)) {
+      return res.status(400).json({ error: `Drop-off: ${addressProblem(dropoff_address)}` });
     }
     if (!inServiceArea(body.dropoff_lat, body.dropoff_lng)) {
       return res.status(400).json({ error: SERVICE_AREA_MESSAGE });
