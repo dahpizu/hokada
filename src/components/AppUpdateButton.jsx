@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, RefreshCw, Sparkles } from "lucide-react";
 
-// Look for a new version every 5 minutes and whenever the app is opened again.
-// (A check only compares one small file, so it costs almost no data.)
-const CHECK_EVERY_MS = 5 * 60 * 1000;
+// Look for a new version every minute and whenever the app is opened again.
+// (A check only compares one small file, about 1.6 KB, so it costs almost no data.)
+const CHECK_EVERY_MS = 60 * 1000;
 // A ready update installs itself after this long without taps or typing.
-const QUIET_MS = 30 * 1000;
+const QUIET_MS = 20 * 1000;
 // A tap never spins longer than this, even on a slow or dropped connection.
 const CHECK_LIMIT_MS = 6000;
 // Whatever happens (a browser that never answers, an error), the spinner stops here.

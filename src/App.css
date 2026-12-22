@@ -16582,3 +16582,21 @@ body:has(.home-bg) .app-footer a { color: #fdba74; }
   .customer-app .home-choice-page .home-choice-icon { width: 52px; height: 52px; }
   .customer-app .home-choice-page .home-choice-text > span:last-child { display: none; }
 }
+/* Delivery and Shopping share the space between the greeting and the road */
+.customer-app .home-choice-page {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 70px);
+  padding-bottom: 196px; /* keeps the moving rider in view */
+}
+.customer-app .home-choice-page > * { flex: 0 0 auto; }
+.customer-app .home-choice-page > .home-choice-card {
+  flex: 1 1 0;
+  min-height: 132px;
+  max-height: 300px;
+}
+.customer-app .home-choice-page > .home-bg { flex: none; }
+@media (max-height: 760px) {
+  .customer-app .home-choice-page > .home-choice-card { min-height: 92px; }
+  .customer-app .home-choice-page .home-bg-pill { padding: 4px 10px; font-size: 12px; }
+}
