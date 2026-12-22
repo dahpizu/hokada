@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Megaphone, X } from "lucide-react";
 
 const STORAGE_KEY = "hokada-dismissed-announcements";
@@ -40,23 +41,34 @@ export default function AnnouncementBanner({ audience, apiRequest }) {
   }
 
   if (items.length === 0) return null;
+  const item = items[0];
 
-  return (
-    <div className="announcements">
-      {items.map((item) => (
-        <section key={item.id} className="announcement-card">
-          <span className="announcement-icon" aria-hidden="true">
-            <Megaphone size={18} />
-          </span>
-          <div>
-            <strong>{item.title}</strong>
-            <p>{item.body}</p>
-          </div>
-          <button type="button" className="announcement-close" onClick={() => dismiss(item.id)} aria-label="Close message">
-            <X size={16} />
-          </button>
-        </section>
-      ))}
-    </div>
+  // A pop-up over the app (not part of the page), so the page layout never
+  // moves. Closing it shows the next message, if there is one.
+  return createPortal(
+    <div className="announcement-pop-backdrop" onClick={() => dismiss(item.id)}>
+      <section
+        key={item.id}
+        className="announcement-pop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`announcement-${item.id}`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <button type="button" className="announcement-close" onClick={() => dismiss(item.id)} aria-label="Close message">
+          <X size={18} />
+        </button>
+        <span className="announcement-icon" aria-hidden="true">
+          <Megaphone size={22} />
+        </span>
+        <small className="announcement-from">Message from HOKADA</small>
+        <strong id={`announcement-${item.id}`}>{item.title}</strong>
+        <p>{item.body}</p>
+        <button type="button" className="announcement-ok" onClick={() => dismiss(item.id)}>
+          {items.length > 1 ? "Next message" : "OK, got it"}
+        </button>
+      </section>
+    </div>,
+    document.body
   );
 }
