@@ -1,0 +1,28 @@
+# HOKADA versions
+
+The version shown in the apps ("Version 1.1" at the bottom of the screen) goes
+up by 0.1 with every big release. Small fixes keep the same number.
+
+## 1.1 · 22 December 2026
+
+- **Find a rider first, then pay.** Express deliveries and shopping go to riders
+  straight away; the customer pays only once a rider accepts (10 minutes to pay).
+  No rider, or not paid in time: the order closes and nobody is charged.
+  Scheduled deliveries are still paid when booked.
+- **Cancelling a paid order** asks where the money goes: Hokada Change (instant)
+  or back to the card through Paystack (5–10 working days). No more refunding
+  by hand on Paystack.
+- **Search**: a search bar on the home screen and a Search button in the bottom
+  bar, with filters (supermarkets, food, cakes, pharmacy, items).
+- **In my carts**: shopping you start but don't order is kept under My orders,
+  to continue or delete.
+- **Notifications**: tapping one opens what it's about; a bell keeps the
+  history (customers, riders and admin).
+- **Forgot password** has its own page: just your email.
+- **Hokada Change** history opens with View history / View more.
+- Lagos rail train and station in the skyline; home buttons resized so the
+  moving rider stays in view.
+
+## 1.0 · Launch
+
+First public version of the customer app, rider app and admin.

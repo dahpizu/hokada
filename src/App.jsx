@@ -73,6 +73,7 @@ import {
   ChevronRight,
   Clock3,
   MapPin,
+  Search,
   Package,
   Phone,
   User,
@@ -851,6 +852,23 @@ function App() {
 
   // "Order again": copy a past order (today's prices) into a new booking.
   const [errandRepeat, setErrandRepeat] = useState(null);
+  // From search: a shop opens shopping with it chosen; an item starts a list.
+  function shopFromSearch(store) {
+    setErrandRepeat({ supermarketIds: [store.id], lines: [], note: "", at: Date.now() });
+    setPage("errand");
+  }
+  function itemFromSearch(line) {
+    setErrandRepeat({
+      supermarketIds: [],
+      lines: [line],
+      note: `${line.name} is on your list. Add anything else you need.`,
+      at: Date.now(),
+    });
+    setPage("errand");
+  }
+
+  // Cancelling a paid order: asking where the money should go.
+  const [cancelAsk, setCancelAsk] = useState(null);
   const [repeating, setRepeating] = useState(false);
   async function orderAgain(delivery) {
     if (repeating) return;
@@ -1234,6 +1252,7 @@ function App() {
     currentRoute = currentBooking?.id ? `#/track/${currentBooking.id}` : "#/";
   } else if (page === "profile") currentRoute = "#/profile";
   else if (page === "wallet") currentRoute = "#/wallet";
+  else if (page === "search") currentRoute = "#/search";
 
   const openRoute = useCallback(
     async (hash) => {
@@ -1245,6 +1264,7 @@ function App() {
         if (section === "shop") return setPage("errand");
         if (section === "profile") return setPage("profile");
         if (section === "wallet") return setPage("wallet");
+        if (section === "search") return setPage("search");
         if (section === "track" && validId) {
           // A finished or cancelled order opens on its details instead.
           const { data: state } = await supabase
@@ -1401,7 +1421,19 @@ function App() {
     const errandOrder = orderInfo.delivery_kind === "errand";
     const refundCancel = canRefundCancel(orderInfo);
     const fee = cancellationFeeFor(orderInfo);
-    const usedChange = Number(orderData.wallet_paid_kobo ?? orderData.walletPaidKobo ?? 0) > 0;
+    const walletPaidKobo = Number(orderData.wallet_paid_kobo ?? orderData.walletPaidKobo ?? 0);
+    const usedChange = walletPaidKobo > 0;
+    // Paid by card: the customer chooses where the money goes back.
+    const paidNaira =
+      Number(orderData.delivery_fee ?? orderData.deliveryFee ?? 0) +
+      (errandOrder ? Number(orderData.goods_budget ?? 0) : 0) +
+      Number(orderData.service_fee ?? 0) -
+      Number(orderData.discount_kobo ?? 0) / 100;
+    const cardNaira = Math.max(0, Math.round(paidNaira - walletPaidKobo / 100));
+    if ((refundCancel || fee > 0) && cardNaira > 0) {
+      setCancelAsk({ order, errand: errandOrder, fee, backNaira: Math.max(0, cardNaira - fee), target });
+      return;
+    }
     const confirmed = window.confirm(
       fee > 0
         ? `Cancel this delivery? Your rider is already on the way, so ₦${fee.toLocaleString("en-NG")} goes to them for their time. The rest goes back to your Hokada Change straight away.`
@@ -1411,15 +1443,23 @@ function App() {
     );
 
     if (!confirmed) return;
+    await sendCancel(order, target, "change");
+  }
 
+  // refundTo: "change" (Hokada Change, instant) or "card" (Paystack, days).
+  async function sendCancel(order, target, refundTo) {
     try {
-      const { delivery, refundStatus } = await paymentApiRequest(
+      const { delivery, refundStatus, cardRefused } = await paymentApiRequest(
         `/api/deliveries/${encodeURIComponent(order.id)}/cancel`,
-        { method: "POST", body: "{}" }
+        { method: "POST", body: JSON.stringify({ refundTo }) }
       );
 
       if (refundStatus === "failed") {
         alert("Your order was cancelled. The refund is delayed — HOKADA support will complete it.");
+      } else if (cardRefused) {
+        alert("Your order was cancelled. Paystack couldn't send it back to your card, so your money is in your Hokada Change instead. You can withdraw it to your bank.");
+      } else if (refundStatus === "processing") {
+        alert("Your order was cancelled. Your money is on its way back to your card or bank account. Paystack usually takes 5–10 working days.");
       }
 
       setDeliveries((previous) =>
@@ -1550,6 +1590,18 @@ function App() {
         </span>
       </header>
 
+      {cancelAsk && (
+        <RefundChoice
+          ask={cancelAsk}
+          onClose={() => setCancelAsk(null)}
+          onChoose={(refundTo) => {
+            const { order, target } = cancelAsk;
+            setCancelAsk(null);
+            void sendCancel(order, target, refundTo);
+          }}
+        />
+      )}
+
       {customerUser?.id && (
         <LiveAlerts customerId={customerUser.id} onOpen={(deliveryId) => openRoute(`#/track/${deliveryId}`)} />
       )}
@@ -1563,19 +1615,8 @@ function App() {
               setErrandRepeat(null);
               setPage("errand");
             }}
-            onSearchStore={(store) => {
-              setErrandRepeat({ supermarketIds: [store.id], lines: [], note: "", at: Date.now() });
-              setPage("errand");
-            }}
-            onSearchItem={(line) => {
-              setErrandRepeat({
-                supermarketIds: [],
-                lines: [line],
-                note: `${line.name} is on your list. Add anything else you need.`,
-                at: Date.now(),
-              });
-              setPage("errand");
-            }}
+            onSearchStore={shopFromSearch}
+            onSearchItem={itemFromSearch}
             onBook={openBooking}
           />
         )}
@@ -1706,6 +1747,17 @@ function App() {
         )}
 
         {page === "wallet" && <WalletPage onBack={goHome} />}
+
+        {page === "search" && (
+          <div className="page search-page">
+            <PageHeader
+              title="Search"
+              subtitle="Shops, restaurants, cakes, pharmacies and items."
+              onBack={goHome}
+            />
+            <HomeSearch variant="page" onPickStore={shopFromSearch} onPickItem={itemFromSearch} />
+          </div>
+        )}
 
         {page === "profile" && (
           <ProfilePage
@@ -2397,6 +2449,41 @@ function paymentCancelledFor() {
   }
 }
 const PAYMENT_CANCELLED_ORDER = typeof window !== "undefined" ? paymentCancelledFor() : "";
+
+// Cancelling a paid order: Hokada Change now, or back to the card.
+function RefundChoice({ ask, onChoose, onClose }) {
+  const amount = formatNaira(ask.backNaira);
+  return createPortal(
+    <div className="payment-cancelled-backdrop" onClick={onClose}>
+      <section
+        className="payment-cancelled refund-choice"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="refund-choice-title"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <h2 id="refund-choice-title">Cancel this {ask.errand ? "order" : "delivery"}?</h2>
+        <p>
+          {ask.fee > 0
+            ? `Your rider is already on the way, so ${formatNaira(ask.fee)} goes to them for their time. Where should the other ${amount} go?`
+            : `Where should your ${amount} go?`}
+        </p>
+        <button type="button" className="refund-choice-option" onClick={() => onChoose("change")}>
+          <strong>Hokada Change · instant</strong>
+          <span>Use it on your next order, or withdraw it to your bank any time.</span>
+        </button>
+        <button type="button" className="refund-choice-option" onClick={() => onChoose("card")}>
+          <strong>Back to my card or bank account</strong>
+          <span>Paystack sends it back. It usually takes 5–10 working days.</span>
+        </button>
+        <button type="button" className="secondary-button full-width" onClick={onClose}>
+          Keep my order
+        </button>
+      </section>
+    </div>,
+    document.body
+  );
+}
 
 function PaymentCancelledPrompt({ errand, onPayAgain, onCancelOrder, onLater, canCancel }) {
   return createPortal(
@@ -3120,6 +3207,7 @@ function TrackingPage({
 
 const CUSTOMER_TABS = [
   { id: "home", label: "Home", icon: Home, pages: ["home"] },
+  { id: "search", label: "Search", icon: Search, pages: ["search"] },
   { id: "orders", label: "Orders", icon: Package, pages: ["deliveries", "delivery-details", "tracking"] },
   { id: "wallet", label: "Wallet", icon: Wallet, pages: ["wallet"] },
   { id: "profile", label: "Profile", icon: User, pages: ["profile"] },

@@ -17,7 +17,11 @@ export function describeOrder(order) {
       group: "cancelled",
       detail: refunded
         ? `This order was cancelled. ₦${Math.round(refundKobo / 100).toLocaleString("en-NG")} went back to your Hokada Change.`
-        : "This order was cancelled.",
+        : paid && refundKobo > 0 && order.refund_status === "processing"
+          ? `This order was cancelled. ₦${Math.round(refundKobo / 100).toLocaleString("en-NG")} is on its way back to your card or bank account (usually 5–10 working days).`
+          : paid && refundKobo > 0 && order.refund_status === "refunded"
+            ? `This order was cancelled. ₦${Math.round(refundKobo / 100).toLocaleString("en-NG")} was sent back to your card or bank account.`
+            : "This order was cancelled.",
     };
   }
   if (status === "delivered") {

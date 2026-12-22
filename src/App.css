@@ -17518,3 +17518,102 @@ body:has(.home-bg) .app-footer a { color: #fdba74; }
   color: #9ca3af;
   font-size: 12px;
 }
+
+/* Cancelling a paid order: where the money goes. */
+.refund-choice h2 {
+  margin: 0;
+}
+.refund-choice-option {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1.5px solid #fed7aa;
+  border-radius: 16px;
+  background: #fff7ed;
+  color: #14213d;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.refund-choice-option:hover,
+.refund-choice-option:focus-visible {
+  border-color: #f97316;
+}
+.refund-choice-option strong {
+  font-size: 15.5px;
+}
+.refund-choice-option span {
+  color: #4b5563;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+/* Home with the search bar: keep both buttons compact so the moving rider,
+   the road and the Lagos skyline stay in view below them. */
+.customer-app .home-choice-page { gap: 12px; }
+.customer-app .home-choice-page > .home-search { margin: 0; }
+.customer-app .home-choice-page .home-search-field { min-height: 46px; }
+.customer-app .home-choice-page .home-bg-text h1 { font-size: clamp(26px, 7.2vw, 34px); }
+.customer-app .home-choice-page .home-choice-card { padding: 14px 16px; gap: 14px; }
+.customer-app .home-choice-page .home-choice-icon { width: 54px; height: 54px; }
+.customer-app .home-choice-page .home-choice-text > span:last-child { display: none; }
+.customer-app .home-choice-page > .home-choice-cards { max-height: 360px; }
+
+/* Search tab: filters and results in the page. */
+.home-search.is-page {
+  display: grid;
+  gap: 12px;
+}
+.home-search-filters {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.home-search-filters::-webkit-scrollbar {
+  display: none;
+}
+.home-search-filters button {
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  background: #fff;
+  color: #374151;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.home-search-filters button.active {
+  border-color: #14213d;
+  background: #14213d;
+  color: #fff;
+}
+.home-search.is-page .home-search-panel {
+  position: static;
+  max-height: none;
+  overflow: visible;
+  box-shadow: 0 6px 18px rgba(20, 33, 61, 0.06);
+}
+
+/* Five bottom tabs (Home, Search, Orders, Wallet, Profile) on one row. */
+.customer-tabs {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.customer-tabs button {
+  min-width: 0;
+  font-size: 12px;
+}
+
+/* The search box's own frame is the only outline. */
+.home-search .home-search-field input,
+.home-search .home-search-field input:focus,
+.home-search .home-search-field input:focus-visible {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}

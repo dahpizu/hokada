@@ -3574,7 +3574,7 @@ app.post("/api/deliveries/:deliveryId/cancel", requireCustomer, async (req, res)
         url: adminOrderUrl(existing.id),
         tag: `order-${existing.id}`,
       });
-      return cancelPaidOrder(existing, res);
+      return cancelPaidOrder(existing, res, { refundTo: req.body?.refundTo === "card" ? "card" : "change" });
     }
     if (
       existing?.customer_id === req.customer.id &&
@@ -3875,7 +3875,34 @@ setTimeout(checkProcessingRefunds, 60 * 1000).unref();
 // API, the Hokada Change part by a database trigger). A parcel a rider is
 // already heading to keeps back PARCEL_CANCEL_FEE, which is paid to the rider.
 // reason: "customer" or "no_rider".
-async function cancelPaidOrder(delivery, res, { reason = "customer" } = {}) {
+// Back to the card through Paystack (customer's choice when cancelling).
+// Any rider fee is kept from it; Hokada Change used on the order was already
+// returned by the database. If Paystack refuses, it goes to Hokada Change.
+async function refundCancelledToCard(delivery, cardKobo, feeKobo) {
+  const amountKobo = cardKobo - feeKobo;
+  if (!delivery.payment_reference || amountKobo < 100) return null;
+  try {
+    await paystackRefund(delivery.payment_reference, amountKobo === cardKobo ? undefined : amountKobo);
+  } catch (error) {
+    console.error(`Card refund for order ${delivery.id} failed, using Hokada Change:`, error.message);
+    return null;
+  }
+  const { error } = await supabase
+    .from("deliveries")
+    .update({ refund_status: "processing", refund_amount_kobo: amountKobo })
+    .eq("id", delivery.id)
+    .eq("refund_status", "pending");
+  if (error) console.error(`Card refund for order ${delivery.id} started but not saved:`, error.message);
+  push.toAdmins({
+    title: "Card refund started 💳",
+    body: `Order ${delivery.id.slice(0, 8)}: ${nairaText(amountKobo / 100)} is going back to the customer's card through Paystack. Don't refund it again.`,
+    url: adminOrderUrl(delivery.id),
+    tag: `refund-${delivery.id}`,
+  });
+  return "processing";
+}
+
+async function cancelPaidOrder(delivery, res, { reason = "customer", refundTo = "change" } = {}) {
   const feeNaira = reason === "customer" ? cancellationFeeFor(delivery) : 0;
   const cardKobo = delivery.payment_provider === "paystack" ? Number(delivery.payment_amount_kobo) || 0 : 0;
 
@@ -3904,7 +3931,10 @@ async function cancelPaidOrder(delivery, res, { reason = "customer" } = {}) {
 
   // Wallet-only payments were already returned by the trigger, but the fee
   // (if any) is still kept back by the refund function.
-  const refundStatus = await refundToWallet(delivery.id);
+  const toCard = reason === "customer" && refundTo === "card" && cardKobo > 0
+    ? await refundCancelledToCard(delivery, cardKobo, feeNaira * 100)
+    : null;
+  const refundStatus = toCard || (await refundToWallet(delivery.id));
   if (refundStatus === "failed") alertRefundProblem(delivery.id);
 
   if (delivery.rider_id) {
@@ -3928,7 +3958,13 @@ async function cancelPaidOrder(delivery, res, { reason = "customer" } = {}) {
     });
   }
 
-  const result = { delivery: cancelled, refundStatus, feeNaira };
+  const result = {
+    delivery: cancelled,
+    refundStatus,
+    feeNaira,
+    // Asked for the card but Paystack refused: it went to Hokada Change.
+    cardRefused: refundTo === "card" && !toCard && reason === "customer",
+  };
   return res ? res.json(result) : result;
 }
 
