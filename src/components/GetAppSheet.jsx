@@ -19,6 +19,27 @@ function wantsSheet() {
 const WANTED = typeof window !== "undefined" && wantsSheet();
 const WAIT_MS = 4000;
 
+// Also opens by itself for anyone using HOKADA in a phone's browser, once
+// each time they come back, until they use the installed app. Never in the
+// middle of a sign-in or payment link.
+const SHOWN_KEY = "hokada-getapp-shown";
+const REMIND_AFTER_MS = 2500;
+function wantsReminder() {
+  if (WANTED || isInstalled()) return false;
+  if (!/iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "")) return false;
+  if (/access_token|type=|code=|reference=|trxref=|error=/.test(`${window.location.search}${window.location.hash}`)) return false;
+  try {
+    if (sessionStorage.getItem(SHOWN_KEY)) return false;
+    sessionStorage.setItem(SHOWN_KEY, "1");
+  } catch {
+    return false;
+  }
+  return true;
+}
+const REMIND = typeof window !== "undefined" && wantsReminder();
+// Links opened inside these apps can't be added to the Home Screen.
+const IN_APP = typeof navigator !== "undefined" && /FBAN|FBAV|Instagram|WhatsApp|TikTok|musical_ly|Snapchat|Twitter|LinkedInApp|; wv\)/i.test(navigator.userAgent || "");
+
 export default function GetAppSheet({ app = "customer" }) {
   const [open, setOpen] = useState(WANTED);
   const [available, setAvailable] = useState(() => canInstall());
@@ -28,6 +49,11 @@ export default function GetAppSheet({ app = "customer" }) {
   const ios = isIos();
 
   useEffect(() => onInstallAvailable(setAvailable), []);
+  useEffect(() => {
+    if (!REMIND) return undefined;
+    const timer = window.setTimeout(() => setOpen(true), REMIND_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
   useEffect(() => {
     if (!open || ios) return undefined;
     const timer = window.setTimeout(() => setWaited(true), WAIT_MS);
@@ -60,6 +86,16 @@ export default function GetAppSheet({ app = "customer" }) {
         />
         <h2 id="getapp-title">Get {name}</h2>
         <p className="getapp-free">Free · takes 10 seconds · no app store needed</p>
+        {REMIND && (
+          <p className="getapp-why">
+            You're using {name} in your browser. Add it to your phone so you get notifications{app === "rider" ? " for new jobs" : " about your orders"}.
+          </p>
+        )}
+        {IN_APP && (
+          <p className="getapp-inapp">
+            Opened from WhatsApp, Instagram or another app? Tap its menu and choose <b>Open in {ios ? "Safari" : "Chrome"}</b> first.
+          </p>
+        )}
 
         {ios ? (
           <>
@@ -109,14 +145,16 @@ export default function GetAppSheet({ app = "customer" }) {
                 Tap <b>Install app</b> or <b>Add to Home screen</b>.
               </li>
             </ol>
-            <p className="getapp-small">Already installed? Open {name} from your Home Screen.</p>
           </>
         ) : (
           <p className="getapp-small">Getting the Install box ready…</p>
         )}
 
+        <p className="getapp-already">
+          <b>Already added it?</b> Close this browser and open {name} from your Home Screen. If it still opens here, close {name} fully and open it again.
+        </p>
         <button type="button" className="getapp-later" onClick={() => setOpen(false)}>
-          Skip, use it in the browser
+          Not now
         </button>
       </section>
     </div>

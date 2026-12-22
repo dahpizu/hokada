@@ -16807,3 +16807,29 @@ body:has(.home-bg) .app-footer a { color: #fdba74; }
 }
 /* Even line breaks: "Need anything? / We'll get it." rather than a lone "it." */
 .customer-app .home-choice-page .home-choice-text > * { text-wrap: balance; }
+
+/* Get-the-app pop-up: why, in-app browser tip, "already added it?" */
+.getapp-sheet .getapp-why {
+  margin: 2px 0 4px;
+  color: #14213d;
+  font-size: 14px;
+  font-weight: 700;
+}
+.getapp-sheet .getapp-inapp {
+  margin: 0 0 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 13px;
+}
+.getapp-sheet .getapp-already {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px dashed #fdba74;
+  border-radius: 12px;
+  color: #4b5563;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.getapp-sheet .getapp-already b { color: #14213d; }
