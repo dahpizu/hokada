@@ -1729,24 +1729,14 @@ function lagosGreeting() {
 }
 
 // Animated background of the home screen, in the same style as hokada.ng:
-// greeting, moving rider and the scrolling strip sit behind the buttons.
-function HomeBackdrop({ name }) {
-  const first = String(name || "").trim().split(/\s+/)[0];
+// glows, the moving rider and the scrolling strip sit behind the buttons.
+function HomeBackdrop() {
   return (
     <div className="home-bg">
       <span className="home-bg-blob home-bg-blob-a" aria-hidden="true" />
       <span className="home-bg-blob home-bg-blob-b" aria-hidden="true" />
       <span className="home-bg-blob home-bg-blob-c" aria-hidden="true" />
       <div className="home-bg-bottom">
-        <div className="home-bg-text">
-          <span className="home-bg-pill">
-            {lagosGreeting()}
-            {first ? `, ${first}` : ""} 👋
-          </span>
-          <h1>
-            What can we <em>deliver</em> today?
-          </h1>
-        </div>
         <div className="home-bg-road" aria-hidden="true">
           <div className="home-bg-rider">
             <RiderArt />
@@ -1764,11 +1754,28 @@ function HomeBackdrop({ name }) {
   );
 }
 
+// Greeting on the background, straight under "Deliver to" (no box).
+function HomeGreeting({ name }) {
+  const first = String(name || "").trim().split(/\s+/)[0];
+  return (
+    <div className="home-bg-text">
+      <span className="home-bg-pill">
+        {lagosGreeting()}
+        {first ? `, ${first}` : ""} 👋
+      </span>
+      <h1>
+        What can we <em>deliver</em> today?
+      </h1>
+    </div>
+  );
+}
+
 function HomePage({ name, onShop, onBook, onWallet }) {
   return (
     <div className="page home-choice-page">
-      <HomeBackdrop name={name} />
+      <HomeBackdrop />
       <DeliverTo />
+      <HomeGreeting name={name} />
       <AnnouncementBanner audience="customers" apiRequest={paymentApiRequest} />
       <HokadaChangeBadge onOpen={onWallet} />
       <button className="home-choice-card home-choice-dispatch" onClick={onBook}>

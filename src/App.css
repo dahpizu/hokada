@@ -16526,3 +16526,59 @@ body:has(.home-bg) .app-footer a { color: #fdba74; }
 .customer-app:has(.home-bg) .brand-text span { color: #fff; }
 .customer-app:has(.home-bg) .brand-icon { box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35); }
 .customer-app:has(.home-bg) .customer-tabs { background: rgba(255, 255, 255, 0.96); }
+/* Greeting now sits in the page, on the background */
+.customer-app .home-choice-page { padding-bottom: 190px; gap: 16px; }
+.customer-app .home-choice-page > .home-bg-text {
+  width: auto;
+  margin: 2px 0 0;
+  padding: 0 4px;
+  color: #fff;
+}
+.customer-app .home-choice-page .home-bg-text h1 {
+  margin: 0;
+  font-size: clamp(28px, 8vw, 38px);
+  line-height: 1.04;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+}
+.customer-app .home-choice-page .home-bg-text h1 em {
+  font-style: normal;
+  background: linear-gradient(90deg, #fb923c, #f97316, #fdba74, #f97316);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: hk-shine 6s linear infinite;
+}
+.customer-app .home-choice-page .home-bg-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+/* Compact buttons: icon on the left, words on the right */
+.customer-app .home-choice-page .home-choice-card {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 18px;
+  border-radius: 26px;
+}
+.customer-app .home-choice-page .home-choice-icon { width: 60px; height: 60px; border-radius: 18px; }
+.customer-app .home-choice-page .home-choice-icon svg { width: 30px; height: 30px; }
+.customer-app .home-choice-page .home-choice-text strong { font-size: 20px; line-height: 1.1; }
+.customer-app .home-choice-page .home-choice-tagline { font-size: 15px; }
+.customer-app .home-choice-page .home-choice-text > span:last-child { font-size: 13.5px; }
+.customer-app .home-choice-page .home-choice-go { width: 40px; height: 40px; }
+@media (max-height: 760px) {
+  .customer-app .home-choice-page { gap: 12px; }
+  .customer-app .home-choice-page .home-bg-text h1 { font-size: 26px; }
+  .customer-app .home-choice-page .home-choice-card { padding: 14px 16px; }
+  .customer-app .home-choice-page .home-choice-icon { width: 52px; height: 52px; }
+  .customer-app .home-choice-page .home-choice-text > span:last-child { display: none; }
+}
