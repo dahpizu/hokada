@@ -1,7 +1,11 @@
-// Lagos landmarks, left to right: Third Mainland Bridge, National Theatre,
-// the Three Wise Men statue, Lekki–Ikoyi Link Bridge and Marina buildings.
+// Lagos landmarks, left to right: a Lagos Rail Mass Transit train on its
+// elevated line (Third Mainland Bridge), National Theatre, a rail station
+// with its curved roof, the Three Wise Men statue, Lekki–Ikoyi Link Bridge
+// and Marina buildings.
 const MARINA = [[1214, 48, 150], [1268, 40, 205], [1314, 66, 125], [1386, 54, 175]];
 const WISE_MEN = [[676, 0], [715, -8], [754, 0]];
+// Train cars on the elevated line: [x, width]. The first is the nose.
+const TRAIN_CARS = [[34, 74], [112, 74], [190, 74]];
 const LINK_CABLES = [892, 924, 956, 988, 1072, 1104, 1136, 1168];
 
 export default function Skyline({ className = "hk-skyline" }) {
@@ -13,6 +17,24 @@ export default function Skyline({ className = "hk-skyline" }) {
         <rect key={i} x={12 + i * 30} y="214" width="7" height="46" />
       ))}
 
+      {/* Lagos rail train (Blue / Red Line) running along the elevated line */}
+      <rect x="0" y="200" width="300" height="3" />
+      {TRAIN_CARS.map(([x, w], i) => (
+        <g key={x}>
+          <path
+            d={
+              i === TRAIN_CARS.length - 1
+                ? `M${x} 199 L${x} 176 Q${x} 172 ${x + 4} 172 L${x + w - 22} 172 Q${x + w - 4} 174 ${x + w} 199 Z`
+                : `M${x} 199 L${x} 176 Q${x} 172 ${x + 4} 172 L${x + w - 4} 172 Q${x + w} 172 ${x + w} 176 L${x + w} 199 Z`
+            }
+          />
+          {[0, 1, 2].map((n) => (
+            <rect key={n} className="hk-window" x={x + 8 + n * 18} y="178" width="12" height="8" rx="1.5" />
+          ))}
+          <rect className="hk-window" x={x} y="190" width={w} height="2" />
+        </g>
+      ))}
+
       {/* National Theatre: the "military cap" roof */}
       <rect x="338" y="228" width="196" height="32" />
       <path d="M318 236 Q318 226 330 226 L542 226 Q554 226 554 236 Z" />
@@ -20,6 +42,14 @@ export default function Skyline({ className = "hk-skyline" }) {
       {[372, 404, 436, 468, 500].map((x) => (
         <path key={x} className="hk-rib" d={`M${x} 224 Q${436 + (x - 436) * 0.55} 168 436 150`} />
       ))}
+
+      {/* Rail station: platform under a wide curved roof */}
+      <path d="M562 202 Q598 176 634 202 L634 207 Q598 184 562 207 Z" />
+      {[570, 592, 604, 626].map((x) => (
+        <rect key={x} x={x} y="204" width="4" height="34" />
+      ))}
+      <rect x="558" y="236" width="80" height="24" rx="2" />
+      <rect className="hk-window" x="566" y="242" width="64" height="6" rx="1.5" />
 
       {/* Three Wise Men statue on its plinth */}
       <rect x="640" y="228" width="150" height="32" rx="3" />
