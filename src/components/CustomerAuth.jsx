@@ -108,7 +108,13 @@ export default function CustomerAuth({ onAuthenticated }) {
       return;
     }
     if (!email.trim()) {
-      setErrorMessage("Type your email address above first, then tap 'Forgot password?'.");
+      setErrorMessage("Type the email address you use for HOKADA.");
+      return;
+    }
+    const badEmail = emailProblem(email);
+    if (badEmail) {
+      setEmailTouched(true);
+      setErrorMessage(badEmail);
       return;
     }
     if (!captchaToken) {
@@ -135,6 +141,10 @@ export default function CustomerAuth({ onAuthenticated }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (mode === "forgot") {
+      await handleForgotPassword();
+      return;
+    }
     if (submittingRef.current) return;
     setMaybeNew(false);
 
@@ -309,16 +319,18 @@ export default function CustomerAuth({ onAuthenticated }) {
         <section className="auth-card">
           <div className="auth-card-header">
             <span className="eyebrow">
-              {mode === "login" ? "CUSTOMER SIGN IN" : "JOIN HOKADA"}
+              {mode === "login" ? "CUSTOMER SIGN IN" : mode === "forgot" ? "FORGOT PASSWORD" : "JOIN HOKADA"}
             </span>
 
             <h1>
-              {mode === "login" ? "Welcome back." : "Create your account."}
+              {mode === "login" ? "Welcome back." : mode === "forgot" ? "Reset your password." : "Create your account."}
             </h1>
 
             <p>
               {mode === "login"
                 ? "Log in to book riders and track your deliveries."
+                : mode === "forgot"
+                ? "Type your email and we’ll send you a link to choose a new password."
                 : "Create your HOKADA account to manage your deliveries."}
             </p>
           </div>
@@ -365,6 +377,7 @@ export default function CustomerAuth({ onAuthenticated }) {
 
           {mode === "login" && <PasskeySignIn client={supabase} app="customer" />}
 
+          {mode !== "forgot" && (
           <SocialSignIn
             mode={mode}
             onError={(message) => {
@@ -379,6 +392,7 @@ export default function CustomerAuth({ onAuthenticated }) {
               window.setTimeout(() => passwordRef.current?.focus(), 0);
             }}
           />
+          )}
 
           <form onSubmit={handleSubmit} className="auth-form">
             {mode === "signup" && (
@@ -455,6 +469,7 @@ export default function CustomerAuth({ onAuthenticated }) {
               {emailError && <p className="field-error">{emailError}</p>}
             </div>
 
+            {mode !== "forgot" && (
             <div className="form-section">
               <div className="auth-label-row">
                 <label>Password</label>
@@ -462,7 +477,7 @@ export default function CustomerAuth({ onAuthenticated }) {
                   <button
                     type="button"
                     className="auth-forgot-button"
-                    onClick={handleForgotPassword}
+                    onClick={() => switchMode("forgot")}
                     disabled={loading}
                   >
                     Forgot password?
@@ -494,6 +509,7 @@ export default function CustomerAuth({ onAuthenticated }) {
               </div>
               {mode === "signup" && <PasswordStrength password={password} />}
             </div>
+            )}
 
             {turnstileSiteKey ? (
 <Turnstile
@@ -529,6 +545,8 @@ export default function CustomerAuth({ onAuthenticated }) {
                 ? "Please wait..."
                 : mode === "login"
                 ? "Log in"
+                : mode === "forgot"
+                ? "Send reset link"
                 : "Create account"}
 
               <ArrowRight size={19} />
@@ -540,6 +558,14 @@ export default function CustomerAuth({ onAuthenticated }) {
             <LegalLink page="terms">Terms</LegalLink> and <LegalLink page="privacy">Privacy Policy</LegalLink>.
           </p>
 
+          {mode === "forgot" ? (
+          <div className="auth-switch">
+            <span>Remembered it?</span>
+            <button type="button" onClick={() => switchMode("login")}>
+              Back to log in
+            </button>
+          </div>
+          ) : (
           <div className="auth-switch">
             <span>
               {mode === "login"
@@ -554,6 +580,7 @@ export default function CustomerAuth({ onAuthenticated }) {
               {mode === "login" ? "Create account" : "Log in"}
             </button>
           </div>
+          )}
           </>
           )}
         </section>

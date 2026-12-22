@@ -71,6 +71,10 @@ export default function RiderAuth({ onLogin }) {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (mode === "forgot") {
+      await handleForgotPassword();
+      return;
+    }
     if (submittingRef.current) return;
     setMaybeNew(false);
     setError("");
@@ -223,7 +227,7 @@ export default function RiderAuth({ onLogin }) {
     setMessage("");
 
     if (!email.trim()) {
-      setError("Please enter your email address first.");
+      setError("Type the email address you use for HOKADA.");
       return;
     }
 
@@ -281,11 +285,13 @@ export default function RiderAuth({ onLogin }) {
         <div className="rider-auth-header">
           <span className="eyebrow">HOKADA RIDER</span>
 
-          <h1>{mode === "login" ? "Welcome back" : "Become a HOKADA rider"}</h1>
+          <h1>{mode === "login" ? "Welcome back" : mode === "forgot" ? "Reset your password" : "Become a HOKADA rider"}</h1>
 
           <p>
             {mode === "login"
               ? "Sign in to manage your deliveries."
+              : mode === "forgot"
+              ? "Type your email and we’ll send you a link to choose a new password."
               : "Create your rider account and start accepting deliveries."}
           </p>
         </div>
@@ -407,6 +413,7 @@ export default function RiderAuth({ onLogin }) {
             {emailError && <p className="field-error">{emailError}</p>}
           </div>
 
+          {mode !== "forgot" && (
           <div className="rider-auth-field">
             <div className="rider-auth-label-row">
               <label>Password</label>
@@ -415,7 +422,7 @@ export default function RiderAuth({ onLogin }) {
                 <button
                   type="button"
                   className="rider-forgot-button"
-                  onClick={handleForgotPassword}
+                  onClick={() => switchMode("forgot")}
                   disabled={loading}
                 >
                   Forgot password?
@@ -446,6 +453,7 @@ export default function RiderAuth({ onLogin }) {
             </div>
             {mode === "signup" && <PasswordStrength password={password} />}
           </div>
+          )}
 
           {turnstileSiteKey ? (
             <Turnstile
@@ -488,6 +496,8 @@ export default function RiderAuth({ onLogin }) {
               ? "Please wait..."
               : mode === "login"
               ? "Sign in"
+              : mode === "forgot"
+              ? "Send reset link"
               : "Create rider account"}
 
             {!loading && <ArrowRight size={18} />}
@@ -495,7 +505,15 @@ export default function RiderAuth({ onLogin }) {
         </form>
 
         <div className="rider-auth-switch">
-          {mode === "login" ? (
+          {mode === "forgot" ? (
+            <>
+              <span>Remembered it?</span>
+
+              <button type="button" onClick={() => switchMode("login")}>
+                Back to sign in
+              </button>
+            </>
+          ) : mode === "login" ? (
             <>
               <span>Don't have a rider account?</span>
 
