@@ -1728,43 +1728,46 @@ function lagosGreeting() {
   return "Good evening";
 }
 
-// Top of the home screen, in the same style as hokada.ng.
-function HomeHero({ name }) {
+// Animated background of the home screen, in the same style as hokada.ng:
+// greeting, moving rider and the scrolling strip sit behind the buttons.
+function HomeBackdrop({ name }) {
   const first = String(name || "").trim().split(/\s+/)[0];
   return (
-    <section className="home-hero">
-      <span className="home-hero-blob home-hero-blob-a" aria-hidden="true" />
-      <span className="home-hero-blob home-hero-blob-b" aria-hidden="true" />
-      <div className="home-hero-text">
-        <span className="home-hero-pill">
-          {lagosGreeting()}
-          {first ? `, ${first}` : ""} 👋
-        </span>
-        <h1>
-          What can we <em>deliver</em> today?
-        </h1>
-        <p>Parcels, shopping, food and errands across Lagos.</p>
-      </div>
-      <div className="home-hero-road" aria-hidden="true">
-        <div className="home-hero-rider">
-          <RiderArt />
+    <div className="home-bg">
+      <span className="home-bg-blob home-bg-blob-a" aria-hidden="true" />
+      <span className="home-bg-blob home-bg-blob-b" aria-hidden="true" />
+      <span className="home-bg-blob home-bg-blob-c" aria-hidden="true" />
+      <div className="home-bg-bottom">
+        <div className="home-bg-text">
+          <span className="home-bg-pill">
+            {lagosGreeting()}
+            {first ? `, ${first}` : ""} 👋
+          </span>
+          <h1>
+            What can we <em>deliver</em> today?
+          </h1>
+        </div>
+        <div className="home-bg-road" aria-hidden="true">
+          <div className="home-bg-rider">
+            <RiderArt />
+          </div>
+        </div>
+        <div className="home-bg-marquee" aria-hidden="true">
+          <div className="home-bg-marquee-track">
+            {[...HOME_MARQUEE, ...HOME_MARQUEE].map((item, index) => (
+              <span key={index}>{item}</span>
+            ))}
+          </div>
         </div>
       </div>
-      <div className="home-hero-marquee" aria-hidden="true">
-        <div className="home-hero-marquee-track">
-          {[...HOME_MARQUEE, ...HOME_MARQUEE].map((item, index) => (
-            <span key={index}>{item}</span>
-          ))}
-        </div>
-      </div>
-    </section>
+    </div>
   );
 }
 
 function HomePage({ name, onShop, onBook, onWallet }) {
   return (
     <div className="page home-choice-page">
-      <HomeHero name={name} />
+      <HomeBackdrop name={name} />
       <DeliverTo />
       <AnnouncementBanner audience="customers" apiRequest={paymentApiRequest} />
       <HokadaChangeBadge onOpen={onWallet} />

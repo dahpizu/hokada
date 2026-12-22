@@ -16223,40 +16223,59 @@ body.hk-body { overflow-x: clip; }
   }
 }
 
-/* Home screen hero — hokada.ng look */
-.customer-app .home-choice-page { align-content: start; }
-.customer-app .home-hero {
+/* Home screen — hokada.ng animated background behind the buttons */
+.customer-app .home-choice-page {
   position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  display: grid;
-  border-radius: 30px;
-  padding: 24px 22px 0;
-  background:
-    radial-gradient(600px 300px at 85% -20%, #2a4a8a 0%, transparent 60%),
-    linear-gradient(180deg, var(--hk-navy) 0%, var(--hk-navy2) 100%);
-  color: #fff;
-  box-shadow: 0 24px 48px rgba(20, 33, 61, 0.3);
+  align-content: start;
+  min-height: auto;
+  padding-bottom: 300px; /* room to see the greeting and rider below the buttons */
+  animation: none;
 }
-.customer-app .home-hero-blob {
-  position: absolute;
+.customer-app .home-choice-page > .home-bg { animation: none; }
+.customer-app .home-bg {
+  position: fixed;
+  inset: 0;
   z-index: -1;
-  border-radius: 50%;
-  filter: blur(40px);
+  overflow: hidden;
   pointer-events: none;
+  background:
+    radial-gradient(700px 420px at 90% -10%, #2a4a8a 0%, transparent 60%),
+    linear-gradient(180deg, #14213d 0%, #1d3564 100%);
+  color: #fff;
 }
-.customer-app .home-hero-blob-a {
-  width: 200px; height: 200px; left: -70px; top: -40px;
-  background: var(--hk-orange); opacity: 0.45;
-  animation: hk-float 12s ease-in-out infinite;
+.customer-app .home-bg-blob { position: absolute; border-radius: 50%; filter: blur(60px); }
+.customer-app .home-bg-blob-a {
+  width: 340px; height: 340px; left: -140px; top: 90px;
+  background: #f97316; opacity: 0.4;
+  animation: hk-float 14s ease-in-out infinite;
 }
-.customer-app .home-hero-blob-b {
-  width: 170px; height: 170px; right: -60px; top: 60px;
+.customer-app .home-bg-blob-b {
+  width: 280px; height: 280px; right: -110px; top: 40%;
   background: #3b82f6; opacity: 0.3;
-  animation: hk-float 16s ease-in-out infinite reverse;
+  animation: hk-float 18s ease-in-out infinite reverse;
 }
-.customer-app .home-hero-text { display: grid; gap: 10px; justify-items: start; }
-.customer-app .home-hero-pill {
+.customer-app .home-bg-blob-c {
+  width: 200px; height: 200px; left: 40%; bottom: 140px;
+  background: #fb923c; opacity: 0.25;
+  animation: hk-float 11s ease-in-out infinite;
+}
+.customer-app .home-bg-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  display: grid;
+}
+.customer-app .home-bg-text {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  width: min(100%, 560px);
+  margin: 0 auto;
+  padding: 0 22px 4px;
+  animation: hk-rise 0.8s ease-out both;
+}
+.customer-app .home-bg-pill {
   padding: 6px 12px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
@@ -16264,14 +16283,14 @@ body.hk-body { overflow-x: clip; }
   font-size: 13px;
   font-weight: 800;
 }
-.customer-app .home-hero h1 {
+.customer-app .home-bg h1 {
   margin: 0;
-  font-size: clamp(30px, 8.5vw, 40px);
+  font-size: clamp(28px, 8vw, 40px);
   line-height: 1.02;
   font-weight: 900;
   letter-spacing: -0.03em;
 }
-.customer-app .home-hero h1 em {
+.customer-app .home-bg h1 em {
   font-style: normal;
   background: linear-gradient(90deg, #fb923c, #f97316, #fdba74, #f97316);
   background-size: 300% 100%;
@@ -16280,20 +16299,15 @@ body.hk-body { overflow-x: clip; }
   color: transparent;
   animation: hk-shine 6s linear infinite;
 }
-.customer-app .home-hero p { margin: 0; color: #cbd5e1; font-size: 15px; line-height: 1.5; }
-.customer-app .home-hero-road {
-  position: relative;
-  height: 92px;
-  margin: 8px -22px 0;
-}
-.customer-app .home-hero-road::before {
+.customer-app .home-bg-road { position: relative; height: 84px; }
+.customer-app .home-bg-road::before {
   content: "";
   position: absolute;
   left: 0; right: 0; bottom: 0;
   height: 30px;
   background: #0f172a;
 }
-.customer-app .home-hero-road::after {
+.customer-app .home-bg-road::after {
   content: "";
   position: absolute;
   left: 0; right: 0; bottom: 13px;
@@ -16301,31 +16315,40 @@ body.hk-body { overflow-x: clip; }
   background: repeating-linear-gradient(90deg, #fbbf24 0 30px, transparent 30px 60px);
   animation: hk-lane 0.8s linear infinite;
 }
-.customer-app .home-hero-rider {
+.customer-app .home-bg-rider {
   position: absolute;
   z-index: 1;
   bottom: 10px;
   left: 0;
-  width: 84px;
-  height: 84px;
-  animation: hk-app-ride 9s linear infinite;
+  width: 80px;
+  height: 80px;
+  animation: hk-drive 10s linear infinite;
 }
-.customer-app .home-hero-rider svg { width: 100%; height: 100%; animation: hk-bump 0.35s ease-in-out infinite alternate; }
-.customer-app .home-hero-marquee {
+.customer-app .home-bg-rider svg { width: 100%; height: 100%; animation: hk-bump 0.35s ease-in-out infinite alternate; }
+.customer-app .home-bg-marquee {
   overflow: hidden;
-  margin: 0 -22px;
-  padding: 10px 0;
-  background: var(--hk-orange);
-  color: var(--hk-navy);
+  padding: 9px 0;
+  background: #f97316;
+  color: #14213d;
 }
-.customer-app .home-hero-marquee-track {
+.customer-app .home-bg-marquee-track {
   display: flex;
   gap: 28px;
   width: max-content;
   animation: hk-marquee 28s linear infinite;
 }
-.customer-app .home-hero-marquee-track span { font-size: 14px; font-weight: 900; white-space: nowrap; }
-@keyframes hk-app-ride { from { transform: translateX(-100px); } to { transform: translateX(calc(min(100vw, 560px) + 20px)); } }
+.customer-app .home-bg-marquee-track span { font-size: 14px; font-weight: 900; white-space: nowrap; }
+
+/* Buttons on the navy background */
+.customer-app .home-choice-page .home-choice-dispatch {
+  background: linear-gradient(150deg, #2a4a8a 0%, #1d3564 55%, #14213d 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 22px 44px rgba(0, 0, 0, 0.35);
+}
+.customer-app .home-choice-page .home-choice-errand { box-shadow: 0 22px 44px rgba(0, 0, 0, 0.3); }
+.customer-app .home-choice-page .deliver-to-chip { box-shadow: 0 14px 34px rgba(0, 0, 0, 0.25); }
+body:has(.home-bg) .app-footer { color: #cbd5e1; }
+body:has(.home-bg) .app-footer a { color: #fdba74; }
 
 /* Add money panel: dark text on the cream panel */
 .customer-app .hokada-change-topup > strong,
@@ -16495,3 +16518,11 @@ body.hk-body { overflow-x: clip; }
     transition: none !important;
   }
 }
+/* Home: navy top bar like the website header, solid tabs */
+.customer-app:has(.home-bg) .topbar {
+  background: rgba(20, 33, 61, 0.72);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+.customer-app:has(.home-bg) .brand-text span { color: #fff; }
+.customer-app:has(.home-bg) .brand-icon { box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35); }
+.customer-app:has(.home-bg) .customer-tabs { background: rgba(255, 255, 255, 0.96); }
