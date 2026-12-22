@@ -62,7 +62,7 @@ export function HokadaChangeCard() {
         withdraw it to your bank.
       </p>
 
-      {wallet && <AddMoney />}
+      {wallet && <AddMoney bank={wallet.bank} onBankSaved={reload} />}
       {wallet && <Withdrawals wallet={wallet} onChanged={reload} />}
 
       {error && <p className="live-price-hint live-price-error">{error}</p>}
@@ -133,7 +133,7 @@ const TOPUP_AMOUNTS = [2000, 5000, 10000, 20000];
 // "Add money": a bank transfer through Paystack. It must come from an account
 // in the customer's own name (and their saved account, if they have one), or
 // it is sent straight back.
-function AddMoney() {
+function AddMoney({ bank, onBankSaved }) {
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
@@ -181,6 +181,24 @@ function AddMoney() {
     );
   }
 
+  // Money can only come from the customer's own saved bank account.
+  if (!bank) {
+    return (
+      <div className="hokada-change-topup">
+        <strong>Save your bank account first</strong>
+        <p className="customer-bank-note">
+          For your safety, you can only add money from your own bank account. Save it once and you’re set.
+        </p>
+        <CustomerBankAccount onSaved={onBankSaved} />
+        <div className="hokada-change-topup-actions">
+          <button type="button" className="secondary-button" onClick={() => setOpen(false)}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <form className="hokada-change-topup" onSubmit={start}>
       <strong>Add money to Hokada Change</strong>
@@ -208,6 +226,9 @@ function AddMoney() {
           placeholder="e.g. 5000"
         />
       </label>
+      <p className="customer-bank-note">
+        Pay from {bank.bankName} ····{String(bank.accountNumber).slice(-4)}. Up to ₦200,000 a day.
+      </p>
       {error && <p className="live-price-hint live-price-error">{error}</p>}
       <div className="hokada-change-topup-actions">
         <button type="button" className="secondary-button" onClick={() => setOpen(false)} disabled={busy}>
@@ -344,7 +365,7 @@ function Withdrawals({ wallet, onChanged }) {
 
 // Profile → Bank account: the customer's own account for Hokada Change
 // withdrawals. The bank confirms the name; it must match their profile name.
-export function CustomerBankAccount({ profileName }) {
+export function CustomerBankAccount({ profileName, onSaved }) {
   const { wallet, error: loadError, reload } = useHokadaChange();
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ bankCode: "", accountNumber: "", accountName: "", bankName: "" });
@@ -374,6 +395,7 @@ export function CustomerBankAccount({ profileName }) {
       setEditing(false);
       setMessage({ error: "", done: "✓ Bank account saved. Withdrawals from Hokada Change go here." });
       reload();
+      onSaved?.();
     } catch (saveError) {
       setMessage({ error: saveError.message, done: "" });
     } finally {

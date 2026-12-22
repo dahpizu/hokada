@@ -16222,3 +16222,276 @@ body.hk-body { overflow-x: clip; }
     transition: none !important;
   }
 }
+
+/* Home screen hero — hokada.ng look */
+.customer-app .home-choice-page { align-content: start; }
+.customer-app .home-hero {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  display: grid;
+  border-radius: 30px;
+  padding: 24px 22px 0;
+  background:
+    radial-gradient(600px 300px at 85% -20%, #2a4a8a 0%, transparent 60%),
+    linear-gradient(180deg, var(--hk-navy) 0%, var(--hk-navy2) 100%);
+  color: #fff;
+  box-shadow: 0 24px 48px rgba(20, 33, 61, 0.3);
+}
+.customer-app .home-hero-blob {
+  position: absolute;
+  z-index: -1;
+  border-radius: 50%;
+  filter: blur(40px);
+  pointer-events: none;
+}
+.customer-app .home-hero-blob-a {
+  width: 200px; height: 200px; left: -70px; top: -40px;
+  background: var(--hk-orange); opacity: 0.45;
+  animation: hk-float 12s ease-in-out infinite;
+}
+.customer-app .home-hero-blob-b {
+  width: 170px; height: 170px; right: -60px; top: 60px;
+  background: #3b82f6; opacity: 0.3;
+  animation: hk-float 16s ease-in-out infinite reverse;
+}
+.customer-app .home-hero-text { display: grid; gap: 10px; justify-items: start; }
+.customer-app .home-hero-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: 13px;
+  font-weight: 800;
+}
+.customer-app .home-hero h1 {
+  margin: 0;
+  font-size: clamp(30px, 8.5vw, 40px);
+  line-height: 1.02;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+}
+.customer-app .home-hero h1 em {
+  font-style: normal;
+  background: linear-gradient(90deg, #fb923c, #f97316, #fdba74, #f97316);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: hk-shine 6s linear infinite;
+}
+.customer-app .home-hero p { margin: 0; color: #cbd5e1; font-size: 15px; line-height: 1.5; }
+.customer-app .home-hero-road {
+  position: relative;
+  height: 92px;
+  margin: 8px -22px 0;
+}
+.customer-app .home-hero-road::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 30px;
+  background: #0f172a;
+}
+.customer-app .home-hero-road::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: 13px;
+  height: 3px;
+  background: repeating-linear-gradient(90deg, #fbbf24 0 30px, transparent 30px 60px);
+  animation: hk-lane 0.8s linear infinite;
+}
+.customer-app .home-hero-rider {
+  position: absolute;
+  z-index: 1;
+  bottom: 10px;
+  left: 0;
+  width: 84px;
+  height: 84px;
+  animation: hk-app-ride 9s linear infinite;
+}
+.customer-app .home-hero-rider svg { width: 100%; height: 100%; animation: hk-bump 0.35s ease-in-out infinite alternate; }
+.customer-app .home-hero-marquee {
+  overflow: hidden;
+  margin: 0 -22px;
+  padding: 10px 0;
+  background: var(--hk-orange);
+  color: var(--hk-navy);
+}
+.customer-app .home-hero-marquee-track {
+  display: flex;
+  gap: 28px;
+  width: max-content;
+  animation: hk-marquee 28s linear infinite;
+}
+.customer-app .home-hero-marquee-track span { font-size: 14px; font-weight: 900; white-space: nowrap; }
+@keyframes hk-app-ride { from { transform: translateX(-100px); } to { transform: translateX(calc(min(100vw, 560px) + 20px)); } }
+
+/* Add money panel: dark text on the cream panel */
+.customer-app .hokada-change-topup > strong,
+.customer-app .hokada-change-topup label > span { color: var(--hk-navy); }
+
+/* =========================================================
+   RIDER APP — hokada.ng look. Offline stays cool grey/navy and
+   online stays green (riders read their status from the colour);
+   both get the website's gradients, glow and motion.
+========================================================= */
+.rider-app {
+  --hk-navy: #14213d;
+  --hk-navy2: #1d3564;
+  --hk-orange: #f97316;
+  --hk-orange2: #ea580c;
+  --hk-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rider-app.is-offline {
+  background:
+    radial-gradient(520px 300px at 110% 0, rgba(251, 146, 60, 0.14), transparent 70%),
+    linear-gradient(180deg, #dfe5ee 0%, #eef1f6 260px, #eef1f6 100%);
+}
+
+/* Header: website hero gradient with a drifting glow */
+.rider-app .rider-header {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.rider-app .rider-header::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -80px;
+  right: -60px;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  filter: blur(30px);
+  pointer-events: none;
+  animation: hk-float 10s ease-in-out infinite;
+}
+.rider-app.is-offline .rider-header {
+  background:
+    radial-gradient(500px 240px at 85% -30%, #2a4a8a 0%, transparent 60%),
+    linear-gradient(180deg, var(--hk-navy) 0%, var(--hk-navy2) 100%);
+}
+.rider-app.is-offline .rider-header::before { background: rgba(249, 115, 22, 0.28); }
+.rider-app.is-online .rider-header {
+  background:
+    radial-gradient(500px 240px at 85% -30%, #34d399 0%, transparent 60%),
+    linear-gradient(180deg, #047857 0%, #059669 100%);
+}
+.rider-app.is-online .rider-header::before { background: rgba(167, 243, 208, 0.35); }
+.rider-app .rider-header-icon {
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+  animation: hk-bob 4.5s ease-in-out infinite;
+}
+.rider-app .rider-brand { letter-spacing: -0.01em; }
+
+/* Status strip: the dot pulses while online */
+.rider-app.is-online .rider-status-dot {
+  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6);
+  animation: hk-rider-pulse 1.8s ease-out infinite;
+}
+
+/* Big online/offline switch */
+.rider-app .rider-big-switch {
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+  transition: transform 0.3s var(--hk-ease), box-shadow 0.3s, background 0.5s;
+}
+.rider-app .rider-big-switch:active { transform: scale(0.98); }
+.rider-app.is-online .rider-big-switch.online {
+  background: linear-gradient(150deg, #059669 0%, #047857 100%);
+}
+.rider-app.is-online .rider-big-switch.online::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, 0.18) 50%, transparent 65%);
+  background-size: 300% 100%;
+  animation: hk-shine 4s linear infinite;
+  pointer-events: none;
+}
+.rider-app.is-offline .rider-big-switch.offline {
+  border: 1px solid rgba(20, 33, 61, 0.08);
+  box-shadow: 0 14px 34px rgba(20, 33, 61, 0.1);
+}
+.rider-app.is-offline .rider-big-switch.offline .rider-big-switch-text strong { color: var(--hk-navy); }
+.rider-app.is-offline .rider-big-switch-track {
+  box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.45);
+  animation: hk-rider-nudge 2.4s ease-out infinite;
+}
+
+/* Cards */
+.rider-app .rider-content [class*="-card"] {
+  border-radius: 22px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 14px 34px rgba(20, 33, 61, 0.07);
+}
+.rider-app .rider-empty-card > svg { animation: hk-bob 4s ease-in-out infinite; color: var(--hk-orange2); }
+
+/* Sections rise in */
+.rider-app .rider-content > * { animation: hk-app-rise 0.5s var(--hk-ease) both; }
+.rider-app .rider-content > *:nth-child(2) { animation-delay: 0.04s; }
+.rider-app .rider-content > *:nth-child(3) { animation-delay: 0.08s; }
+.rider-app .rider-content > *:nth-child(4) { animation-delay: 0.12s; }
+.rider-app .rider-content > *:nth-child(n + 5) { animation-delay: 0.16s; }
+
+/* Buttons */
+.rider-app .rider-primary-button {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.25s var(--hk-ease), box-shadow 0.25s;
+}
+.rider-app .rider-primary-button:not(:disabled) {
+  background: linear-gradient(150deg, var(--hk-navy2), var(--hk-navy));
+  box-shadow: 0 12px 26px rgba(20, 33, 61, 0.22);
+}
+.rider-app .rider-empty-card .rider-primary-button:not(:disabled) {
+  background: linear-gradient(150deg, #fb923c, var(--hk-orange2));
+  box-shadow: 0 12px 26px rgba(234, 88, 12, 0.3);
+}
+.rider-app .rider-primary-button:not(:disabled):active { transform: scale(0.97); }
+@media (hover: hover) {
+  .rider-app .rider-primary-button:not(:disabled):hover { transform: translateY(-2px); }
+}
+
+/* Inputs: orange focus ring */
+.rider-app input:not([type="checkbox"]):not([type="radio"]):focus,
+.rider-app select:focus,
+.rider-app textarea:focus {
+  border-color: var(--hk-orange);
+  box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.16);
+  outline: none;
+}
+
+/* Bottom tabs: frosted, active tab pops */
+.rider-app .rider-tabs {
+  backdrop-filter: saturate(1.6) blur(16px);
+  -webkit-backdrop-filter: saturate(1.6) blur(16px);
+  box-shadow: 0 -10px 30px rgba(20, 33, 61, 0.06);
+}
+.rider-app.is-offline .rider-tabs { background: rgba(255, 255, 255, 0.85); }
+.rider-app.is-online .rider-tabs { background: rgba(240, 253, 244, 0.88); }
+.rider-app .rider-tabs button { transition: transform 0.3s var(--hk-ease), background 0.3s; }
+.rider-app .rider-tabs button:active { transform: scale(0.94); }
+.rider-app .rider-tabs button.active svg { animation: hk-app-pop 0.45s var(--hk-ease); }
+
+@keyframes hk-rider-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6); }
+  100% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+}
+@keyframes hk-rider-nudge {
+  0%, 40% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.45); }
+  100% { box-shadow: 0 0 0 12px rgba(249, 115, 22, 0); }
+}
+@keyframes hk-app-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes hk-app-pop { 0% { transform: scale(0.7); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .rider-app *,
+  .rider-app *::before,
+  .rider-app *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

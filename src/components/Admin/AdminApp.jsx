@@ -2930,27 +2930,38 @@ async function uploadCatalogPicture(target, id, file) {
 function PictureButton({ imageUrl, fallback, label, busy, onPick, onRemove }) {
   return (
     <div className="admin-picture">
-      <label className="admin-picture-thumb" title={`Change picture of ${label}`}>
-        {imageUrl ? <img src={imageUrl} alt="" loading="lazy" /> : <span>{fallback}</span>}
-        <span className="admin-picture-add">{busy ? "…" : <ImagePlus size={13} />}</span>
-        <input
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          hidden
-          disabled={busy}
-          aria-label={`Upload picture of ${label}`}
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = "";
-            if (file) onPick(file);
-          }}
-        />
-      </label>
-      {imageUrl && onRemove && (
-        <button type="button" className="admin-picture-remove" onClick={onRemove} disabled={busy}>
-          Remove
-        </button>
+      {imageUrl ? (
+        <a className="admin-picture-thumb" href={imageUrl} target="_blank" rel="noopener noreferrer" title={`Open the picture of ${label}`}>
+          <img src={imageUrl} alt={label} loading="lazy" />
+        </a>
+      ) : (
+        <span className="admin-picture-thumb admin-picture-empty" aria-hidden="true">
+          {fallback}
+        </span>
       )}
+      <div className="admin-picture-actions">
+        <label className={`admin-picture-btn ${busy ? "busy" : ""}`} title={`Upload a picture of ${label}`}>
+          <ImagePlus size={15} aria-hidden="true" />
+          <span>{busy ? "…" : imageUrl ? "Change" : "Add photo"}</span>
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            hidden
+            disabled={busy}
+            aria-label={`Upload picture of ${label}`}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) onPick(file);
+            }}
+          />
+        </label>
+        {imageUrl && onRemove && (
+          <button type="button" className="admin-picture-btn danger" onClick={onRemove} disabled={busy} aria-label={`Remove picture of ${label}`} title="Remove picture">
+            <Trash2 size={15} aria-hidden="true" />
+          </button>
+        )}
+      </div>
     </div>
   );
 }

@@ -15,7 +15,14 @@ test("references look right", () => {
 test("money from your own name is added", () => {
   const sender = senderFromPayment(transfer("ADEBAYO TOBI JOHN"));
   assert.equal(sender.last4, "4321");
-  assert.equal(checkTopupSender(sender, ["Tobi Adebayo"], null).ok, true);
+  assert.equal(checkTopupSender(sender, ["Tobi Adebayo"], { account_number: "0123454321" }).ok, true);
+});
+
+test("money is only added once a bank account is saved", () => {
+  const sender = senderFromPayment(transfer("ADEBAYO TOBI JOHN"));
+  const result = checkTopupSender(sender, ["Tobi Adebayo"], null);
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /Save your bank account/);
 });
 
 test("money from someone else is sent back", () => {

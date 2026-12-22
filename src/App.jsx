@@ -20,6 +20,7 @@ import { VEHICLE_TYPES } from "../shared/vehicles.js";
 import { canCustomerCancel, canRefundCancel, cancellationFeeFor } from "../shared/cancellation.js";
 import ErrandBookingPage from "./components/Errand/ErrandBookingPage";
 import { CustomerBankAccount, HokadaChangeBadge, HokadaChangeCard } from "./components/Wallet/HokadaChange";
+import RiderArt from "./components/RiderArt.jsx";
 import MyAddresses from "./components/MyAddresses";
 import { supportWhatsAppLink } from "../shared/support.js";
 import { WhatsAppIcon } from "./components/WhatsAppButton";
@@ -1528,6 +1529,7 @@ function App() {
       <main className="main-content">
         {page === "home" && (
           <HomePage
+            name={customerUser?.user_metadata?.full_name}
             onWallet={() => setPage("wallet")}
             onShop={() => {
               setErrandRepeat(null);
@@ -1717,15 +1719,55 @@ function App() {
  * =========================================================
  */
 
-function HomePage({ onShop, onBook, onWallet }) {
+const HOME_MARQUEE = ["🛒 Supermarket lists", "📦 Parcels", "🍗 Chicken Republic", "💊 Pharmacy", "🎂 Cakes", "🥫 Tin tomatoes", "🧻 Tissue paper", "📄 Documents", "🐶 Pets", "🎁 Gifts"];
+
+function lagosGreeting() {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: "Africa/Lagos" }).format(new Date()));
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+// Top of the home screen, in the same style as hokada.ng.
+function HomeHero({ name }) {
+  const first = String(name || "").trim().split(/\s+/)[0];
+  return (
+    <section className="home-hero">
+      <span className="home-hero-blob home-hero-blob-a" aria-hidden="true" />
+      <span className="home-hero-blob home-hero-blob-b" aria-hidden="true" />
+      <div className="home-hero-text">
+        <span className="home-hero-pill">
+          {lagosGreeting()}
+          {first ? `, ${first}` : ""} 👋
+        </span>
+        <h1>
+          What can we <em>deliver</em> today?
+        </h1>
+        <p>Parcels, shopping, food and errands across Lagos.</p>
+      </div>
+      <div className="home-hero-road" aria-hidden="true">
+        <div className="home-hero-rider">
+          <RiderArt />
+        </div>
+      </div>
+      <div className="home-hero-marquee" aria-hidden="true">
+        <div className="home-hero-marquee-track">
+          {[...HOME_MARQUEE, ...HOME_MARQUEE].map((item, index) => (
+            <span key={index}>{item}</span>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function HomePage({ name, onShop, onBook, onWallet }) {
   return (
     <div className="page home-choice-page">
+      <HomeHero name={name} />
       <DeliverTo />
       <AnnouncementBanner audience="customers" apiRequest={paymentApiRequest} />
       <HokadaChangeBadge onOpen={onWallet} />
-      <InstallPrompt app="customer" />
-      <NotificationPrompt app="customer" apiRequest={paymentApiRequest} />
-      <PasskeyOffer client={supabase} app="customer" />
       <button className="home-choice-card home-choice-dispatch" onClick={onBook}>
         <span className="home-choice-icon">
           <Bike size={34} />
@@ -1753,6 +1795,9 @@ function HomePage({ onShop, onBook, onWallet }) {
           <ChevronRight size={22} />
         </span>
       </button>
+      <InstallPrompt app="customer" />
+      <NotificationPrompt app="customer" apiRequest={paymentApiRequest} />
+      <PasskeyOffer client={supabase} app="customer" />
     </div>
   );
 }

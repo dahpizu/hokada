@@ -10,6 +10,8 @@ import { accountNameMatches } from "../shared/nameMatch.js";
 export const TOPUP_PREFIX = "hokada_topup_";
 export const MIN_TOPUP = 500;
 export const MAX_TOPUP = 200000;
+// Most a customer can add in any 24 hours (waiting + added), in naira.
+export const DAILY_TOPUP_LIMIT = 200000;
 
 export function isTopupReference(reference) {
   return typeof reference === "string" && /^hokada_topup_[a-z0-9_]{8,60}$/.test(reference);
@@ -44,7 +46,10 @@ export function checkTopupSender(sender, personNames, savedAccount) {
     return { ok: false, reason: `The money came from ${sender.name}, which doesn't match the name on your profile.` };
   }
   const savedLast4 = String(savedAccount?.account_number || "").slice(-4);
-  if (savedLast4 && sender.last4 && savedLast4 !== sender.last4) {
+  if (!savedLast4) {
+    return { ok: false, reason: "Save your bank account on your profile before adding money." };
+  }
+  if (sender.last4 && savedLast4 !== sender.last4) {
     return { ok: false, reason: "The money didn't come from the bank account saved on your profile." };
   }
   return { ok: true };
@@ -162,6 +167,33 @@ export function createWalletTopups({ app, supabase, paystackRequest, paystackRef
       const person = await personFor(req.customer.id);
       if (!person.names.length) {
         return res.status(400).json({ error: "Add your full name on your profile first. Transfers must come from an account in your name." });
+      }
+      // Money can only come from the customer's own saved bank account, and
+      // that account's name must still pass today's check (first name and
+      // surname both match the profile).
+      const profileNames = person.names.filter((name) => name !== person.bank?.account_name);
+      if (!person.bank?.account_number || !accountNameMatches(person.bank.account_name, profileNames)) {
+        return res.status(400).json({
+          error: "Save your bank account first (Profile → Bank account). You can only add money from that account.",
+          field: "bank",
+        });
+      }
+      const day = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const { data: recent, error: recentError } = await supabase
+        .from("wallet_topups")
+        .select("amount_kobo")
+        .eq("customer_id", req.customer.id)
+        .in("status", ["pending", "credited"])
+        .gte("created_at", day);
+      if (recentError) throw recentError;
+      const usedNaira = Math.round((recent || []).reduce((sum, row) => sum + Number(row.amount_kobo || 0), 0) / 100);
+      if (usedNaira + amount > DAILY_TOPUP_LIMIT) {
+        const left = Math.max(0, DAILY_TOPUP_LIMIT - usedNaira);
+        return res.status(400).json({
+          error: left >= MIN_TOPUP
+            ? `You can add up to ₦${left.toLocaleString("en-NG")} more today (limit ₦${DAILY_TOPUP_LIMIT.toLocaleString("en-NG")} in 24 hours).`
+            : `You've reached today's limit of ₦${DAILY_TOPUP_LIMIT.toLocaleString("en-NG")}. Try again tomorrow.`,
+        });
       }
       // One open top-up at a time.
       const since = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
