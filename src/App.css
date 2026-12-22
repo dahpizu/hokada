@@ -17898,3 +17898,91 @@ html.rider-offline body {
   background: linear-gradient(135deg, #f97316, #fb923c);
   box-shadow: 0 8px 20px rgba(249, 115, 22, 0.35);
 }
+
+/* =========================================================
+   Rider online / offline, easy to tell apart at a glance (v1.3).
+   Online: green-tinted sky, a slow green glow round the screen edge,
+   solid green strip. Offline: grey, still sky, grey strip, no glow.
+   ========================================================= */
+html.rider-online,
+html.rider-online body { background: #0a3a34; }
+html.rider-offline,
+html.rider-offline body { background: #1e293b; }
+
+.rider-app.is-online .rider-bg {
+  filter: none;
+  background:
+    radial-gradient(620px 420px at 50% -8%, rgba(16, 185, 129, 0.55) 0%, transparent 65%),
+    radial-gradient(520px 380px at 100% 70%, rgba(16, 185, 129, 0.28) 0%, transparent 65%),
+    linear-gradient(180deg, #0a3a34 0%, #14213d 55%, #1d3564 100%);
+}
+.rider-app.is-online .rider-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 3px rgba(52, 211, 153, 0.55), inset 0 0 60px rgba(16, 185, 129, 0.35);
+  animation: rider-online-edge 3s ease-in-out infinite;
+}
+@keyframes rider-online-edge {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+.rider-app.is-offline .rider-bg {
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  filter: grayscale(1) brightness(0.8);
+}
+.rider-app.is-offline .rider-bg-blob { animation-play-state: paused; opacity: 0.12; }
+.rider-app.is-offline .rider-bg-skyline { opacity: 0.05; }
+
+.rider-app.is-online .rider-header {
+  background: rgba(10, 58, 52, 0.82);
+  border-bottom: 2px solid #34d399;
+}
+.rider-app.is-offline .rider-header {
+  background: rgba(30, 41, 59, 0.9);
+  border-bottom: 2px solid #64748b;
+}
+
+.rider-app.is-online .rider-status-strip:not(.rider-status-waiting) {
+  background: linear-gradient(90deg, #047857, #10b981, #047857);
+  background-size: 200% 100%;
+  animation: rider-online-strip 4s linear infinite;
+  color: #fff;
+  font-weight: 800;
+}
+.rider-app.is-online .rider-status-strip .rider-status-dot { background: #fff; }
+@keyframes rider-online-strip {
+  from { background-position: 0% 0; }
+  to { background-position: 200% 0; }
+}
+.rider-app.is-offline .rider-status-strip:not(.rider-status-waiting) {
+  background: #475569;
+  color: #f1f5f9;
+  font-weight: 800;
+}
+.rider-app.is-offline .rider-status-strip .rider-status-dot {
+  background: transparent;
+  border: 2px solid #cbd5e1;
+  animation: none;
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rider-app.is-online .rider-bg::after,
+  .rider-app.is-online .rider-status-strip { animation: none; }
+  .rider-app.is-online .rider-bg::after { opacity: 0.8; }
+}
+.rider-app.is-offline .rider-big-switch.offline {
+  background: rgba(71, 85, 105, 0.55);
+  border: 1px solid rgba(203, 213, 225, 0.35);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.35);
+}
+.rider-app.is-offline .rider-big-switch.offline strong,
+.rider-app.is-offline .rider-big-switch.offline span { color: #f1f5f9; }
+.rider-app.is-offline .rider-header { background: #1e293b; }
+.rider-app.is-offline .rider-tabs { background: rgba(30, 41, 59, 0.94); }
+.rider-app.is-offline .rider-big-switch.offline .rider-big-switch-text strong,
+.rider-app.is-offline .rider-big-switch.offline .rider-big-switch-text span { color: #f1f5f9; }
+.rider-app.is-offline .rider-header::before { background: none; animation: none; }
+.rider-app.is-online .rider-header::before { background: rgba(52, 211, 153, 0.35); }

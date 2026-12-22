@@ -151,7 +151,7 @@ export default function RiderApp() {
     root.classList.toggle("rider-offline", !isOnline);
     const meta = document.querySelector('meta[name="theme-color"]');
     const previous = meta?.getAttribute("content");
-    meta?.setAttribute("content", "#14213d");
+    meta?.setAttribute("content", isOnline ? "#0a3a34" : "#1e293b");
     return () => {
       root.classList.remove("rider-online", "rider-offline");
       if (meta && previous) meta.setAttribute("content", previous);

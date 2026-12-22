@@ -3,6 +3,14 @@
 The version shown in the apps ("Version 1.1" at the bottom of the screen) goes
 up by 0.1 with every big release. Small fixes keep the same number.
 
+## 1.3 · 22 December 2026
+
+- **Riders can tell online from offline at a glance.** Online: the background
+  turns green-tinted, a soft green glow breathes around the screen edge, the
+  strip under the header is solid moving green, and the phone's status bar goes
+  green. Offline: everything goes grey and still, with a grey strip and an
+  empty dot.
+
 ## 1.2 · 22 December 2026
 
 - **Rider app, new look.** The rider app now uses the hokada.ng colours: navy
