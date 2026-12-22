@@ -1615,8 +1615,6 @@ function App() {
               setErrandRepeat(null);
               setPage("errand");
             }}
-            onSearchStore={shopFromSearch}
-            onSearchItem={itemFromSearch}
             onBook={openBooking}
           />
         )}
@@ -1875,7 +1873,7 @@ function HomeGreeting({ name }) {
   );
 }
 
-function HomePage({ name, onShop, onBook, onWallet, onSearchStore, onSearchItem }) {
+function HomePage({ name, onShop, onBook, onWallet }) {
   return (
     <div className="page home-choice-page">
       <HomeBackdrop />
@@ -1883,7 +1881,6 @@ function HomePage({ name, onShop, onBook, onWallet, onSearchStore, onSearchItem 
       <HomeGreeting name={name} />
       <AnnouncementBanner audience="customers" apiRequest={paymentApiRequest} />
       <HokadaChangeBadge onOpen={onWallet} />
-      <HomeSearch onPickStore={onSearchStore} onPickItem={onSearchItem} />
       {/* Both cards share the space and are always the same height. */}
       <div className="home-choice-cards">
         <button className="home-choice-card home-choice-dispatch" onClick={onBook}>

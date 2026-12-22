@@ -17986,3 +17986,6 @@ html.rider-offline body { background: #1e293b; }
 .rider-app.is-offline .rider-big-switch.offline .rider-big-switch-text span { color: #f1f5f9; }
 .rider-app.is-offline .rider-header::before { background: none; animation: none; }
 .rider-app.is-online .rider-header::before { background: rgba(52, 211, 153, 0.35); }
+
+/* Home without the search bar: cards stay compact, leaving room for more options. */
+.customer-app .home-choice-page > .home-choice-cards { max-height: 300px; }
