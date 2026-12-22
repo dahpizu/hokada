@@ -992,6 +992,13 @@ function Overview({ onOpen }) {
 
   return (
     <section>
+      <div className="admin-founder" aria-label="Founder">
+        <span className="admin-founder-badge">★</span>
+        <div>
+          <small>Founder</small>
+          <strong>Oladapo Hamzat</strong>
+        </div>
+      </div>
       <SectionHeader title="Today" loading={loading} onReload={reload} />
       <NotificationPrompt app="admin" apiRequest={customerApiRequest} />
       <Notice error={error} />
