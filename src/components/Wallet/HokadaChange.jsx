@@ -42,6 +42,8 @@ export function HokadaChangeBadge({ onOpen }) {
 export function HokadaChangeCard() {
   const { wallet, error, reload } = useHokadaChange();
   const history = visibleHistory(wallet?.transactions);
+  // History stays closed until asked for, then opens a few at a time.
+  const [shown, setShown] = useState(0);
 
   return (
     <section className="hokada-change-card">
@@ -67,9 +69,15 @@ export function HokadaChangeCard() {
 
       {error && <p className="live-price-hint live-price-error">{error}</p>}
 
-      {history.length > 0 && (
+      {history.length > 0 && shown === 0 && (
+        <button type="button" className="hokada-change-history-toggle" onClick={() => setShown(HISTORY_PAGE)}>
+          View history ({history.length})
+        </button>
+      )}
+
+      {history.length > 0 && shown > 0 && (
         <ul className="hokada-change-history">
-          {history.map((entry) => (
+          {history.slice(0, shown).map((entry) => (
             <li key={entry.id}>
               <span>
                 {describeEntry(entry)}
@@ -90,6 +98,18 @@ export function HokadaChangeCard() {
           ))}
         </ul>
       )}
+      {shown > 0 && (
+        <div className="hokada-change-history-more">
+          {shown < history.length && (
+            <button type="button" className="hokada-change-history-toggle" onClick={() => setShown((count) => count + HISTORY_PAGE)}>
+              View more
+            </button>
+          )}
+          <button type="button" className="hokada-change-history-toggle subtle" onClick={() => setShown(0)}>
+            Hide history
+          </button>
+        </div>
+      )}
     </section>
   );
 }
@@ -109,10 +129,19 @@ function describeEntry(entry) {
   return entry.description;
 }
 
+const HISTORY_PAGE = 5;
+
+// HOKADA's own bookkeeping (e.g. clearing test money before launch) isn't
+// the customer's money moving, so it isn't shown.
+function isInternalEntry(entry) {
+  return entry.kind === "adjustment" && /\btest\b/i.test(entry.description || "");
+}
+
 // Change used on an order that was then cancelled comes straight back. That
 // pair nets to zero, so it is left out of the history instead of looking
 // like money moved.
 function visibleHistory(transactions = []) {
+  transactions = transactions.filter((entry) => !isInternalEntry(entry));
   const net = new Map();
   for (const entry of transactions) {
     if (!entry.delivery_id || !["payment", "refund"].includes(entry.kind)) continue;

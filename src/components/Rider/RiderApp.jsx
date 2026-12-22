@@ -533,7 +533,11 @@ export default function RiderApp() {
 
       setActiveDelivery(delivery);
       setAvailableDelivery(null);
-      setMessage("Delivery accepted successfully.");
+      setMessage(
+        delivery?.status === "awaiting_payment"
+          ? "It's yours! The customer is paying now. Wait for “Paid ✅” before you set off."
+          : "Delivery accepted successfully."
+      );
     } catch (error) {
       console.error("Accept delivery error:", error);
       setMessage(error.message || "Could not accept this delivery.");
@@ -624,6 +628,8 @@ export default function RiderApp() {
 
   function getStatusLabel(status) {
     switch (status) {
+      case "awaiting_payment":
+        return "Waiting for payment";
       case "accepted":
         return "Accepted";
       case "in_transit":
@@ -1002,6 +1008,43 @@ export default function RiderApp() {
                 />
               )}
             </section>
+
+            {activeDelivery.status === "awaiting_payment" && (
+              <section className="rider-waiting-pay">
+                <strong>Waiting for the customer to pay</strong>
+                <span>
+                  Don’t set off yet. We’ll buzz you as soon as it’s paid
+                  {activeDelivery.rider_found_at
+                    ? ` (they have until ${new Date(Date.parse(activeDelivery.rider_found_at) + 10 * 60 * 1000).toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit" })})`
+                    : ""}
+                  . If they don’t pay, the job closes and you’re free for the next one.
+                </span>
+                <button
+                  type="button"
+                  className="rider-decline-button"
+                  disabled={actionLoading}
+                  onClick={async () => {
+                    if (!window.confirm("Let go of this job? Another rider will get it.")) return;
+                    try {
+                      setActionLoading(true);
+                      await riderApiRequest(
+                        `/api/rider/deliveries/${encodeURIComponent(activeDelivery.id)}/release`,
+                        { method: "POST", body: "{}" }
+                      );
+                      setActiveDelivery(null);
+                      setMessage("You let go of the job. You're free for the next one.");
+                      await loadDelivery(false);
+                    } catch (error) {
+                      setMessage(error.message || "Could not let go of this job.");
+                    } finally {
+                      setActionLoading(false);
+                    }
+                  }}
+                >
+                  I can’t wait, let it go
+                </button>
+              </section>
+            )}
 
             {/* PICKUP SECTION */}
 
@@ -1507,6 +1550,12 @@ export default function RiderApp() {
 
             {availableDelivery.delivery_kind === "errand" && (
               <ErrandJobDetails delivery={availableDelivery} />
+            )}
+
+            {availableDelivery.payment_status !== "paid" && (
+              <p className="rider-pay-after-note">
+                The customer pays as soon as you accept. Wait for “Paid ✅” before you set off.
+              </p>
             )}
 
             <div className="rider-job-actions">

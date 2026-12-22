@@ -39,6 +39,14 @@ export function describeOrder(order) {
 
   switch (status) {
     case "awaiting_payment":
+      if (order.riderName || order.rider_name) {
+        return active(
+          "Rider found · pay now",
+          `${order.riderName || order.rider_name} is waiting. Pay within 10 minutes and they’ll set off.`,
+          "amber",
+          true
+        );
+      }
       return active(
         "Awaiting payment",
         errand ? "Pay to send a rider to the store." : "Pay to book your rider. Riders see your order once it’s paid.",
@@ -47,7 +55,10 @@ export function describeOrder(order) {
       );
     case "searching":
     case "pending":
-      return active("Finding a rider", "We’re matching you with a nearby rider.");
+      return active(
+        "Finding a rider",
+        paid ? "We’re matching you with a nearby rider." : "Riders can see your order. You pay once one accepts."
+      );
     case "booked":
       return active(
         "Rider booked",

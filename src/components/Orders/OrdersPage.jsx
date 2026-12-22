@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
-import { ArrowLeft, Bike, ChevronRight, Package, ShoppingBasket } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Bike, ChevronRight, Package, ShoppingBasket, ShoppingCart, Trash2 } from "lucide-react";
+import { loadCarts, onCartsChanged, removeCart } from "../../lib/savedCarts";
 import { isErrand } from "../../../shared/deliveryState.js";
 import {
   describeOrder,
@@ -15,6 +16,7 @@ const TABS = [
   { id: "active", label: "Active" },
   { id: "completed", label: "Completed" },
   { id: "cancelled", label: "Cancelled" },
+  { id: "carts", label: "In my carts" },
 ];
 
 const EMPTY_TEXT = {
@@ -22,9 +24,15 @@ const EMPTY_TEXT = {
   active: "No orders in progress right now.",
   completed: "Completed orders will show here.",
   cancelled: "No cancelled orders.",
+  carts: "Shopping you start but don’t order yet is kept here, so you can finish it later.",
 };
 
-export default function OrdersPage({ deliveries, onBack, onNewOrder, onSelectDelivery }) {
+export default function OrdersPage({ deliveries, onBack, onNewOrder, onSelectDelivery, ownerId = null, onOpenCart }) {
+  const [carts, setCarts] = useState(() => loadCarts(ownerId));
+  useEffect(() => {
+    setCarts(loadCarts(ownerId));
+    return onCartsChanged(() => setCarts(loadCarts(ownerId)));
+  }, [ownerId]);
   const described = useMemo(
     () =>
       [...deliveries]
@@ -34,14 +42,15 @@ export default function OrdersPage({ deliveries, onBack, onNewOrder, onSelectDel
   );
 
   const counts = useMemo(() => {
-    const result = { all: described.length, active: 0, completed: 0, cancelled: 0 };
+    const result = { all: described.length, active: 0, completed: 0, cancelled: 0, carts: carts.length };
     for (const { info } of described) result[info.group] += 1;
     return result;
-  }, [described]);
+  }, [described, carts.length]);
 
   const [tab, setTab] = useState(() => (counts.active > 0 ? "active" : "all"));
 
   const groups = useMemo(() => {
+    if (tab === "carts") return [];
     const visible = described.filter(({ info }) => tab === "all" || info.group === tab);
     const byDay = new Map();
     for (const entry of visible) {
@@ -64,7 +73,7 @@ export default function OrdersPage({ deliveries, onBack, onNewOrder, onSelectDel
         </div>
       </div>
 
-      {deliveries.length > 0 && (
+      {(deliveries.length > 0 || carts.length > 0) && (
         <div className="orders-tabs" role="tablist" aria-label="Filter orders">
           {TABS.map((entry) => (
             <button
@@ -82,7 +91,33 @@ export default function OrdersPage({ deliveries, onBack, onNewOrder, onSelectDel
         </div>
       )}
 
-      {groups.length === 0 ? (
+      {tab === "carts" ? (
+        carts.length === 0 ? (
+          <div className="orders-empty">
+            <span className="orders-empty-icon">
+              <ShoppingCart size={30} />
+            </span>
+            <h3>No unfinished carts</h3>
+            <p>{EMPTY_TEXT.carts}</p>
+          </div>
+        ) : (
+          <section className="orders-day">
+            <h2>Not ordered yet</h2>
+            <div className="orders-list">
+              {carts.map((cart) => (
+                <CartCard
+                  key={cart.id}
+                  cart={cart}
+                  onOpen={() => onOpenCart?.(cart)}
+                  onDelete={() => {
+                    if (window.confirm("Delete this cart? Its list will be gone.")) removeCart(ownerId, cart.id);
+                  }}
+                />
+              ))}
+            </div>
+          </section>
+        )
+      ) : groups.length === 0 ? (
         <div className="orders-empty">
           <span className="orders-empty-icon">
             <Package size={30} />
@@ -113,6 +148,36 @@ export default function OrdersPage({ deliveries, onBack, onNewOrder, onSelectDel
           </section>
         ))
       )}
+    </div>
+  );
+}
+
+function CartCard({ cart, onOpen, onDelete }) {
+  const count = Number(cart.itemCount || 0);
+  return (
+    <div className="order-card cart-card">
+      <button type="button" className="cart-card-open" onClick={onOpen}>
+        <div className="order-card-top">
+          <span className="order-kind errand">
+            <ShoppingCart size={16} />
+            Cart
+          </span>
+          <span className="order-status tone-amber">Not ordered</span>
+        </div>
+        <strong className="cart-card-shops">{cart.shops || "Shopping list"}</strong>
+        <div className="order-card-bottom">
+          <span className="order-meta">
+            {count} item{count === 1 ? "" : "s"} · {orderDayLabel(cart.updatedAt)}, {orderTime(cart.updatedAt)}
+          </span>
+          <strong>~{formatNaira(cart.itemsTotal)}</strong>
+          <ChevronRight size={18} aria-hidden="true" />
+        </div>
+        <span className="order-action-hint">Tap to continue and order</span>
+      </button>
+      <button type="button" className="cart-card-delete" onClick={onDelete} aria-label="Delete this cart">
+        <Trash2 size={16} />
+        Delete
+      </button>
     </div>
   );
 }

@@ -494,7 +494,7 @@ async function getDelivery(deliveryId) {
   const { data, error } = await supabase
     .from("deliveries")
     .select(
-      "id, customer_id, rider_id, status, delivery_kind, delivery_fee, goods_budget, service_fee, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, updated_at, wallet_paid_kobo, refund_status, pickup_address, scheduled_start, scheduled_end, delivery_type, discount_kobo"
+      "id, customer_id, customer_name, rider_id, rider_name, status, delivery_kind, delivery_fee, goods_budget, service_fee, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, updated_at, wallet_paid_kobo, refund_status, pickup_address, dropoff_address, scheduled_start, scheduled_end, delivery_type, discount_kobo, rider_found_at"
     )
     .eq("id", deliveryId)
     .maybeSingle();
@@ -752,10 +752,48 @@ function afterWalletPayment(delivery) {
   }
 }
 
-// A verified prepayment releases the order to riders. Payment does not
-// complete the delivery.
+// The customer paid for an order a rider is holding: the job starts. The
+// rider is told to go; the order is not announced to other riders.
+function startHeldJob(delivery) {
+  const errand = delivery.delivery_kind === "errand";
+  if (delivery.rider_id) {
+    push.toRiders([delivery.rider_id], {
+      title: "Paid ✅ You can go",
+      body: errand
+        ? `The customer paid. Head to ${shortPlace(delivery.pickup_address)} to shop.`
+        : `The customer paid. Head to the pickup at ${shortPlace(delivery.pickup_address)}.`,
+      url: RIDER_APP_URL,
+      tag: `job-${delivery.id}`,
+    });
+  }
+  if (delivery.customer_id) {
+    push.toCustomer(delivery.customer_id, {
+      title: "Payment received ✅",
+      body: `${delivery.rider_name || "Your rider"} is on the way${errand ? " to the shop" : " to the pickup"}.`,
+      url: customerOrderUrl(delivery.id),
+      tag: `order-${delivery.id}`,
+    });
+  }
+  push.toAdmins({
+    title: errand ? "Shopping order paid 🛒" : "Delivery order paid 📦",
+    body: `${delivery.customer_name || "A customer"} · ${shortPlace(delivery.pickup_address)} → ${shortPlace(delivery.dropoff_address)} · ${delivery.rider_name || "a rider"} is going`,
+    url: ADMIN_ORDERS_URL,
+    tag: `order-${delivery.id}`,
+  });
+  if (errand) {
+    push.toAdmins({
+      title: "Send grocery money 💸",
+      body: `${delivery.rider_name || "The rider"} is doing a paid shopping order. Send ${nairaText(delivery.goods_budget)} so they can buy it.`,
+      url: ADMIN_ORDERS_URL,
+      tag: `float-${delivery.id}`,
+    });
+  }
+}
+
+// A verified prepayment releases the order to riders, or, if a rider is
+// already holding it, starts the job. Payment does not complete the delivery.
 async function recordPrepayment(delivery, reference, expectedAmountKobo) {
-  const select = "id, customer_id, status, payment_status, payment_reference, paid_at, scheduled_start, scheduled_end, delivery_type, delivery_fee";
+  const select = "id, customer_id, customer_name, rider_id, rider_name, status, delivery_kind, payment_status, payment_reference, paid_at, scheduled_start, scheduled_end, delivery_type, delivery_fee, goods_budget, pickup_address, dropoff_address";
 
   if (delivery.payment_status === "paid" && delivery.payment_reference === reference) {
     return { verified: true, delivery };
@@ -769,28 +807,41 @@ async function recordPrepayment(delivery, reference, expectedAmountKobo) {
     };
   }
 
-  const paidAt = new Date().toISOString();
-  const { data: updated, error } = await supabase
-    .from("deliveries")
-    .update({
-      payment_status: "paid",
-      payment_provider: "paystack",
-      paid_at: paidAt,
-      status: "searching",
-      updated_at: paidAt,
-    })
-    .eq("id", delivery.id)
-    .eq("status", "awaiting_payment")
-    .eq("payment_reference", reference)
-    .eq("payment_amount_kobo", expectedAmountKobo)
-    .in("payment_status", ["unpaid", "pending"])
-    .select(select)
-    .maybeSingle();
+  // Read the rider afresh: they may have taken (or let go of) the order
+  // while the customer was on the Paystack page.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const { data: fresh, error: freshError } = await supabase
+      .from("deliveries")
+      .select("rider_id")
+      .eq("id", delivery.id)
+      .maybeSingle();
+    if (freshError) throw freshError;
+    const riderId = fresh?.rider_id || null;
 
-  if (error) throw error;
-  if (updated) {
-    releasePaidOrder(updated);
-    return { verified: true, delivery: updated };
+    const paidAt = new Date().toISOString();
+    let update = supabase
+      .from("deliveries")
+      .update({
+        payment_status: "paid",
+        payment_provider: "paystack",
+        paid_at: paidAt,
+        status: riderId ? "accepted" : "searching",
+        updated_at: paidAt,
+      })
+      .eq("id", delivery.id)
+      .eq("status", "awaiting_payment")
+      .eq("payment_reference", reference)
+      .eq("payment_amount_kobo", expectedAmountKobo)
+      .in("payment_status", ["unpaid", "pending"]);
+    update = riderId ? update.eq("rider_id", riderId) : update.is("rider_id", null);
+    const { data: updated, error } = await update.select(select).maybeSingle();
+
+    if (error) throw error;
+    if (updated) {
+      if (updated.rider_id) startHeldJob(updated);
+      else releasePaidOrder(updated);
+      return { verified: true, delivery: updated };
+    }
   }
 
   // Another callback or webhook may have recorded it concurrently.
@@ -1200,7 +1251,10 @@ async function fetchRoadRoute(pickupLat, pickupLng, dropoffLat, dropoffLng) {
   };
 }
 
+// "awaiting_payment" with a rider: the rider said yes and the customer is
+// paying (find the rider first, then pay). The rider holds it but can't set off.
 const RIDER_ACTIVE_STATUSES = [
+  "awaiting_payment",
   "accepted",
   "in_transit",
   "arrived",
@@ -1210,7 +1264,7 @@ const RIDER_ACTIVE_STATUSES = [
 ];
 const RIDER_AVAILABLE_STATUSES = ["searching", "pending"];
 const DELIVERY_SELECT =
-  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, float_sent, float_sent_at, scheduled_start, scheduled_end, wallet_paid_kobo, service_fee, errand_stops, rider_share, is_gift, gift_message";
+  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, float_sent, float_sent_at, scheduled_start, scheduled_end, wallet_paid_kobo, service_fee, errand_stops, rider_share, is_gift, gift_message, rider_found_at";
 
 // The rider's share saved on the delivery (80% on older ones).
 function riderShareOf(delivery) {
@@ -1643,9 +1697,90 @@ setInterval(releaseScheduledDeliveries, 2 * 60 * 1000).unref();
 // after 2 hours.
 const NO_RIDER_REFUND_MS = 60 * 60 * 1000;
 const UNPAID_EXPIRY_MS = 2 * 60 * 60 * 1000;
+// Find the rider first: the customer has this long to pay once a rider
+// accepts (longer if a card checkout is open), and an unpaid order nobody
+// accepts closes after NO_RIDER_UNPAID_MS. Nobody is charged either way.
+const HOLD_FOR_PAYMENT_MS = 10 * 60 * 1000;
+const HOLD_CHECKOUT_GRACE_MS = 10 * 60 * 1000;
+const NO_RIDER_UNPAID_MS = 30 * 60 * 1000;
 const ABANDONED_CHECKOUT_MS = 60 * 60 * 1000;
 const SWEEP_COLUMNS =
   "id, customer_id, rider_id, status, delivery_kind, delivery_fee, goods_budget, service_fee, payment_status, payment_provider, payment_reference, payment_amount_kobo, paid_at, wallet_paid_kobo, refund_status, pickup_address, scheduled_start, scheduled_end";
+
+// Find the rider first: close what wasn't paid in time. Nothing was charged.
+async function closeUnpaidOrders(now) {
+  // A rider accepted but the customer didn't pay in time.
+  const { data: held, error: heldError } = await supabase
+    .from("deliveries")
+    .select("id")
+    .eq("status", "awaiting_payment")
+    .not("rider_id", "is", null)
+    .in("payment_status", ["unpaid", "pending"])
+    .lt("rider_found_at", new Date(now - HOLD_FOR_PAYMENT_MS).toISOString())
+    .limit(20);
+  if (heldError) throw heldError;
+  for (const { id } of held || []) {
+    try {
+      const order = await getDelivery(id);
+      if (!order || order.status !== "awaiting_payment" || !order.rider_id) continue;
+      if (order.payment_status === "pending") {
+        // A card checkout is open: give it a little longer, then ask Paystack.
+        if (now - Date.parse(order.rider_found_at) < HOLD_FOR_PAYMENT_MS + HOLD_CHECKOUT_GRACE_MS) continue;
+        const released = await releaseUnfinishedCheckout(order);
+        if (!released.ok) continue;
+      }
+      const { data: closed, error } = await supabase
+        .from("deliveries")
+        .update({ status: "cancelled", updated_at: new Date().toISOString() })
+        .eq("id", id)
+        .eq("status", "awaiting_payment")
+        .eq("rider_id", order.rider_id)
+        .eq("payment_status", "unpaid")
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!closed) continue;
+      await rewards.releaseForDeliveries([id]).catch(() => null);
+      push.toRiders([order.rider_id], {
+        title: "Job closed",
+        body: "The customer didn't pay in time, so this job is closed. You're free for the next one.",
+        url: RIDER_APP_URL,
+        tag: `job-${id}`,
+      });
+      push.toCustomer(order.customer_id, {
+        title: "Order closed",
+        body: "Your rider waited 10 minutes but the order wasn't paid, so we closed it. You haven't been charged. Book again any time.",
+        url: customerOrderUrl(id),
+        tag: `order-${id}`,
+      });
+    } catch (holdError) {
+      console.error(`Could not close unpaid held order ${id}:`, holdError.message);
+    }
+  }
+
+  // Nobody accepted: close it so the customer isn't left waiting.
+  const { data: unclaimed, error: unclaimedError } = await supabase
+    .from("deliveries")
+    .update({ status: "cancelled", updated_at: new Date().toISOString() })
+    .eq("status", "searching")
+    .eq("payment_status", "unpaid")
+    .is("rider_id", null)
+    .is("scheduled_start", null)
+    .lt("riders_notified_at", new Date(now - NO_RIDER_UNPAID_MS).toISOString())
+    .select("id, customer_id, delivery_kind");
+  if (unclaimedError) throw unclaimedError;
+  if ((unclaimed || []).length > 0) {
+    await rewards.releaseForDeliveries(unclaimed.map((order) => order.id)).catch(() => null);
+  }
+  for (const order of unclaimed || []) {
+    push.toCustomer(order.customer_id, {
+      title: "No rider free right now",
+      body: `Sorry, no rider could take your ${order.delivery_kind === "errand" ? "shopping" : "delivery"} in time. You haven't been charged. Please try again a bit later.`,
+      url: customerOrderUrl(order.id),
+      tag: `order-${order.id}`,
+    });
+  }
+}
 
 async function sweepStaleOrders() {
   if (!supabase) return;
@@ -1675,6 +1810,7 @@ async function sweepStaleOrders() {
       .update({ status: "cancelled", updated_at: new Date().toISOString() })
       .eq("status", "awaiting_payment")
       .eq("payment_status", "unpaid")
+      .is("rider_id", null)
       .lt("created_at", new Date(now - UNPAID_EXPIRY_MS).toISOString());
     if (expiryError) throw expiryError;
 
@@ -1718,6 +1854,11 @@ async function sweepStaleOrders() {
   }
 }
 setInterval(sweepStaleOrders, 5 * 60 * 1000).unref();
+// Unpaid orders are checked every minute, so a 10-minute hold ends on time.
+setInterval(() => {
+  if (!supabase) return;
+  closeUnpaidOrders(Date.now()).catch((error) => console.error("Unpaid order check failed:", error.message));
+}, 60 * 1000).unref();
 
 // A paid order nobody has accepted after 5 minutes: tell approved riders who
 // are offline (and whose vehicle suits the job) to go online. Once per order.
@@ -1738,7 +1879,7 @@ async function nudgeOfflineRiders() {
       .from("deliveries")
       .select(DELIVERY_SELECT + ", paid_at, riders_notified_at")
       .eq("status", "searching")
-      .eq("payment_status", "paid")
+      .in("payment_status", ["paid", "unpaid"])
       .is("rider_id", null)
       .is("offline_nudged_at", null)
       .not("riders_notified_at", "is", null)
@@ -1811,14 +1952,17 @@ async function announceNewOrder(deliveryId) {
     const errand = delivery.delivery_kind === "errand";
     const route = `${shortPlace(delivery.pickup_address)} → ${shortPlace(delivery.dropoff_address)}`;
     const total = paymentAmountNaira(delivery);
+    const paid = delivery.payment_status === "paid";
 
     push.toAdmins({
       title: errand ? "New shopping order 🛒" : "New delivery order 📦",
-      body: `${delivery.customer_name || "A customer"} · ${route} · ${nairaText(total)} paid`,
+      body: `${delivery.customer_name || "A customer"} · ${route} · ${nairaText(total)} ${paid ? "paid" : "· finding a rider, pays when one accepts"}`,
       url: ADMIN_ORDERS_URL,
       tag: `order-${delivery.id}`,
     });
-    if (delivery.customer_id) {
+    // Unpaid (find the rider first): the customer is watching the
+    // "Finding your rider" screen, so no message yet.
+    if (delivery.customer_id && paid) {
       const later = delivery.scheduled_start && Date.parse(delivery.scheduled_start) > Date.now() + 60 * 60 * 1000;
       push.toCustomer(delivery.customer_id, {
         title: "Payment received ✅",
@@ -2024,7 +2168,12 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
     const activeDeliveries = [];
     for (const delivery of assignedRows || []) {
       // A confirmed payment completes the delivery, so it leaves the list.
-      if (delivery.payment_status === "pending" && (await recheckPendingPayment(delivery.id))) continue;
+      if (delivery.payment_status === "pending" && (await recheckPendingPayment(delivery.id))) {
+        if (delivery.status !== "awaiting_payment") continue;
+        // A held job whose payment just came in: it has started.
+        delivery.status = "accepted";
+        delivery.payment_status = "paid";
+      }
       activeDeliveries.push(delivery);
     }
     await addCustomerPhones(activeDeliveries);
@@ -2608,7 +2757,7 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
   try {
     const { data: offered, error: offeredError } = await supabase
       .from("deliveries")
-      .select(TRIP_COLUMNS + ", package_type, distance_km, goods_budget, customer_id")
+      .select(TRIP_COLUMNS + ", package_type, distance_km, goods_budget, customer_id, payment_status")
       .eq("id", req.params.deliveryId)
       .maybeSingle();
     if (offeredError) throw offeredError;
@@ -2659,16 +2808,22 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
     const riderName = String(
       req.riderProfile.full_name || req.rider.user_metadata?.full_name || "HOKADA Rider"
     ).trim().slice(0, 150);
+    // Find the rider first: an unpaid order is held for this rider while the
+    // customer pays (HOLD_FOR_PAYMENT_MS). It starts when the payment lands.
+    const unpaid = offered.payment_status !== "paid";
+    const now = new Date().toISOString();
     const { data, error } = await supabase
       .from("deliveries")
       .update({
         rider_id: req.rider.id,
         rider_name: riderName,
-        status: "accepted",
-        updated_at: new Date().toISOString(),
+        status: unpaid ? "awaiting_payment" : "accepted",
+        ...(unpaid ? { rider_found_at: now } : {}),
+        updated_at: now,
       })
       .eq("id", req.params.deliveryId)
       .is("rider_id", null)
+      .eq("payment_status", unpaid ? "unpaid" : "paid")
       .in("status", RIDER_AVAILABLE_STATUSES)
       .select(DELIVERY_SELECT)
       .maybeSingle();
@@ -2682,6 +2837,16 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
       return res.status(409).json({ error: "This delivery is no longer available." });
     }
 
+    if (data.status === "awaiting_payment") {
+      const errand = data.delivery_kind === "errand";
+      push.toCustomer(data.customer_id, {
+        title: "Rider found! Pay now 🎉",
+        body: `${riderName} accepted your ${errand ? "shopping" : "delivery"}. Pay within ${HOLD_FOR_PAYMENT_MS / 60000} minutes and they'll set off.`,
+        url: customerOrderUrl(data.id),
+        tag: `order-${data.id}`,
+      });
+      return res.json({ delivery: data });
+    }
     notifyCustomerOfStatus(data);
     if (data.delivery_kind === "errand") {
       push.toAdmins({
@@ -2940,6 +3105,63 @@ app.post("/api/rider/deliveries/:deliveryId/decline", requireRider, async (req, 
   } catch (error) {
     console.error("Could not decline delivery:", error.message);
     return res.status(500).json({ error: "Could not decline this delivery." });
+  }
+});
+
+// Puts a held (unpaid) order back for other riders. Used when the rider
+// can't wait for the customer to pay, and when the payment time runs out.
+async function releaseHeldOrder(order, { reason }) {
+  const { data: released, error } = await supabase
+    .from("deliveries")
+    .update({
+      status: "searching",
+      rider_id: null,
+      rider_name: null,
+      rider_found_at: null,
+      riders_notified_at: new Date().toISOString(),
+      offline_nudged_at: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", order.id)
+    .eq("rider_id", order.rider_id)
+    .eq("status", "awaiting_payment")
+    .eq("payment_status", "unpaid")
+    .select("id")
+    .maybeSingle();
+  if (error) throw error;
+  if (!released) return false;
+  await supabase
+    .from("rider_declined_deliveries")
+    .upsert({ rider_id: order.rider_id, delivery_id: order.id }, { onConflict: "rider_id,delivery_id", ignoreDuplicates: true });
+  if (reason === "rider") {
+    push.toCustomer(order.customer_id, {
+      title: "Finding another rider",
+      body: "Your rider couldn't wait, so we're finding you another one. You haven't been charged.",
+      url: customerOrderUrl(order.id),
+      tag: `order-${order.id}`,
+    });
+  }
+  return true;
+}
+
+app.post("/api/rider/deliveries/:deliveryId/release", requireRider, async (req, res) => {
+  if (!isUuid(req.params.deliveryId)) {
+    return res.status(400).json({ error: "Invalid delivery ID." });
+  }
+  try {
+    const order = await getDelivery(req.params.deliveryId);
+    if (!order || order.rider_id !== req.rider.id || order.status !== "awaiting_payment") {
+      return res.status(409).json({ error: "This job isn't waiting for payment any more." });
+    }
+    if (order.payment_status !== "unpaid") {
+      return res.status(409).json({ error: "The customer is paying right now. Please give it a minute." });
+    }
+    const released = await releaseHeldOrder(order, { reason: "rider" });
+    if (!released) return res.status(409).json({ error: "This job changed. Pull down to refresh." });
+    return res.json({ success: true });
+  } catch (error) {
+    console.error("Could not release held job:", error.message);
+    return res.status(500).json({ error: "Could not let go of this job." });
   }
 });
 
@@ -3216,8 +3438,9 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       delivery_type: slot.id,
       scheduled_start: window?.start.toISOString() || null,
       scheduled_end: window?.end.toISOString() || null,
-      // Riders only see it once paid. Scheduled jobs are announced to riders
-      // when their window is near; instant ones as soon as they are paid.
+      // Instant orders find the rider first: riders see them straight away
+      // and the customer pays once one accepts. Scheduled orders are paid
+      // first and announced to riders when their window is near.
       riders_notified_at: window ? null : new Date().toISOString(),
       notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
 
@@ -3228,7 +3451,7 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
 
       // Initial state is controlled by the server.
       rider_earnings: 0,
-      status: "awaiting_payment",
+      status: window ? "awaiting_payment" : "searching",
       payment_status: "unpaid",
       payment_provider: null,
       payment_reference: null,
@@ -3253,7 +3476,8 @@ app.post("/api/deliveries", deliveryLimiter, requireCustomer, async (req, res) =
       throw error;
     }
     await discount.attach(delivery.id);
-    // Riders and admins hear about it once it is paid (releasePaidOrder).
+    // Instant: riders hear now. Scheduled: once it is paid (releasePaidOrder).
+    if (delivery.status === "searching") announceNewOrder(delivery.id);
 
     return res.status(201).json({
       delivery,
@@ -3848,7 +4072,7 @@ app.get("/api/wallet", requireCustomer, async (req, res) => {
         .select("id, amount_kobo, kind, description, delivery_id, created_at")
         .eq("customer_id", req.customer.id)
         .order("created_at", { ascending: false })
-        .limit(20),
+        .limit(100),
       supabase
         .from("wallet_withdrawals")
         .select("id, amount_kobo, bank_name, account_number, account_name, status, admin_note, created_at, handled_at")
@@ -4432,7 +4656,9 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
         rider_share: riderShareFor(body.package_type),
         distance_km: pricing.distanceKm,
         rider_earnings: 0,
-        status: "awaiting_payment",
+        // Find the rider first; the customer pays once one accepts.
+        status: "searching",
+        riders_notified_at: new Date().toISOString(),
         payment_status: "unpaid",
         payment_provider: null,
         payment_reference: null,
@@ -4447,6 +4673,7 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
       throw error;
     }
     await discount.attach(delivery.id);
+    announceNewOrder(delivery.id);
     return res.status(201).json({ delivery, pricing, basket });
   } catch (error) {
     console.error("Errand creation failed:", error.message);
@@ -4960,6 +5187,11 @@ app.post(
         });
       }
 
+      if (delivery.payment_status === "unpaid" && ["searching", "pending"].includes(delivery.status)) {
+        return res.status(409).json({
+          error: "We're still finding your rider. You pay once a rider accepts.",
+        });
+      }
       if (!payableStatusesFor(delivery).includes(delivery.status)) {
         return res.status(409).json({
           error:
@@ -5084,7 +5316,11 @@ app.post(
         const result = Array.isArray(applied) ? applied[0] : applied;
         walletKobo = Number(result?.wallet_kobo || 0);
         if (result?.fully_paid) {
-          afterWalletPayment(delivery);
+          // The rider is read again: the database started the job if one
+          // was holding the order.
+          const paidNow = await getDelivery(delivery.id).catch(() => null);
+          if (paidNow?.status === "accepted" && paidNow.rider_id) startHeldJob(paidNow);
+          else afterWalletPayment(delivery);
           return res.json({ paidWithWallet: true, deliveryId: delivery.id, walletKobo });
         }
       }

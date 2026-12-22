@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import DiscountCode from "../DiscountCode";
 import HokadaLoader from "../HokadaLoader";
 import { scrollToTop } from "../../lib/scrollToTop";
@@ -19,11 +19,10 @@ import {
 } from "lucide-react";
 import GoogleAddressInput from "../GoogleAddressInput";
 import { getDeliverTo } from "../../lib/savedAddresses";
+import { newCartId, removeCart, saveCart } from "../../lib/savedCarts";
 import GroceryPicker from "./GroceryPicker";
 import ErrandItemList from "./ErrandItemList";
 import QuantityStepper from "./QuantityStepper";
-import WalletPayToggle from "../WalletPayToggle";
-import { walletSplit } from "../../lib/walletSplit";
 import { customerApiRequest } from "../../lib/customerApi";
 import { addressProblem } from "../../../shared/addressCheck.js";
 import { bagMoney, biggerSize, SHOPPING_SIZE_TEXT, SHOPPING_SIZES, suggestedShoppingSize } from "../../../shared/shoppingSize.js";
@@ -133,10 +132,17 @@ export function StoreBadge({ store, size = "md" }) {
   );
 }
 
-export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, wallet, repeat = null }) {
-  // A repeated order opens on its list, ready to check and change.
-  const [step, setStep] = useState(() => (repeat?.supermarketIds?.length ? 1 : 0));
+export default function ErrandBookingPage({ onBack, onCreated, onPay, onFindingRider, isPaying, repeat = null, ownerId = null }) {
+  // A saved cart opens where the customer left it; a repeated order opens
+  // on its list, ready to check and change.
+  const savedCart = repeat?.cart || null;
+  const [step, setStep] = useState(() =>
+    savedCart ? Math.min(Number(savedCart.step) || 1, 2) : repeat?.supermarketIds?.length ? 1 : 0
+  );
+  const [cartId] = useState(() => savedCart?.id || newCartId());
+  const ordered = useRef(false);
   const [errand, setErrand] = useState(() => {
+    if (savedCart) return { ...EMPTY_ERRAND, ...savedCart.errand, adultConfirmed: false };
     if (repeat) return draftFromRepeat(repeat);
     const home = getDeliverTo();
     return home ? { ...EMPTY_ERRAND, dropoff: home.address, dropoffCoords: home.coords } : EMPTY_ERRAND;
@@ -227,6 +233,29 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
   }, [stores, storeQuery, storeFilter]);
   const openCount = (stores || []).filter((entry) => entry.open !== false).length;
   const twoShops = supermarketIds.length > 1;
+
+  // Keep the list as an unfinished cart (My orders → In my carts) until it
+  // is ordered. An emptied list is removed.
+  const cartShops = shopNames.join(" + ");
+  useEffect(() => {
+    if (!ownerId) return undefined;
+    const timer = setTimeout(() => {
+      if (ordered.current) return;
+      if (errand.basket.length === 0) {
+        removeCart(ownerId, cartId);
+        return;
+      }
+      saveCart(ownerId, {
+        id: cartId,
+        step,
+        errand,
+        shops: cartShops || savedCart?.shops || "",
+        itemCount,
+        itemsTotal: basketTotals.itemsTotal,
+      });
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [ownerId, cartId, step, errand, cartShops, itemCount, basketTotals.itemsTotal, savedCart?.shops]);
   // The picker works with plain item keys; the basket keeps one key per shop.
   const shopBasket = errand.basket
     .filter((line) => (line.shop ?? 0) === activeShop)
@@ -269,8 +298,6 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
   const totalDue = quote
     ? quote.total + basketTotals.goodsTotal + bags.amount + basketTotals.serviceFee - discountOff
     : null;
-  const split = walletSplit(wallet, totalDue);
-  const payNow = totalDue ? split.cardNaira : null;
 
   // The first problem that stops the customer leaving a given step.
   function problemForStep(index) {
@@ -369,8 +396,12 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
           discount_code: discount.code || undefined,
         }),
       });
+      ordered.current = true;
+      removeCart(ownerId, cartId);
       onCreated(delivery);
-      await onPay(delivery.id);
+      // Riders see it now; the customer pays once one accepts.
+      if (delivery.status === "awaiting_payment") await onPay(delivery.id);
+      else await onFindingRider(delivery.id);
     } catch (error) {
       setFormError(error.message || "Could not create your errand.");
     } finally {
@@ -421,6 +452,9 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
 
       {step === 0 && (
         <section className="simple-booking-card shop-finder">
+          {repeat?.note && errand.basket.length > 0 && supermarketIds.length === 0 && (
+            <p className="errand-repeat-note">{repeat.note.split(".")[0]}. Now pick where we should buy it.</p>
+          )}
           <div className="shop-finder-search">
             <Search size={18} aria-hidden="true" />
             <input
@@ -533,9 +567,11 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
 
       {step === 1 && (
         <section className="simple-booking-card">
-          {repeat && (
+          {repeat && repeat.note !== "" && (
             <p className="errand-repeat-note">
-              Your last list is added with today’s prices. Change anything before you pay.
+              {savedCart
+                ? "Here’s the cart you started. Prices are checked again before you order."
+                : repeat.note || "Your last list is added with today’s prices. Change anything before you pay."}
               {repeat.missing > 0 &&
                 ` ${repeat.missing} ${repeat.missing === 1 ? "item is" : "items are"} no longer on the price list.`}
             </p>
@@ -814,17 +850,14 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
               </label>
             )}
             {quote && <DiscountCode feeNaira={feesNaira} value={discount} onChange={setDiscount} />}
-            {totalDue > 0 && <WalletPayToggle wallet={wallet} amountNaira={totalDue} />}
-            {split.usedNaira > 0 && (
-              <div className="errand-price-row errand-price-change">
-                <span>Paid from Hokada Change</span>
-                <strong>−{formatNaira(split.usedNaira)}</strong>
-              </div>
-            )}
             <div className="errand-price-row errand-price-total">
-              <span>{split.usedNaira > 0 ? "Total to pay by card" : "Total to pay"}</span>
-              <strong>{totalDue ? formatNaira(payNow) : "—"}</strong>
+              <span>Total</span>
+              <strong>{totalDue ? formatNaira(totalDue) : "—"}</strong>
             </div>
+            <p className="errand-pay-later">
+              <strong>You don’t pay yet.</strong> We find your rider first. When one accepts, you pay and they go
+              shopping. If no rider is free, you pay nothing.
+            </p>
 
             {quote && !quoteLoading && (
               <div className="live-price-distance">
@@ -927,13 +960,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
         ) : (
           <button className="primary-button wizard-next" onClick={submit} disabled={busy || !quote}>
             <ShoppingBasket size={19} />
-            {busy
-              ? "Opening secure checkout…"
-              : totalDue
-                ? payNow === 0
-                  ? "Pay with Hokada Change"
-                  : `Pay ${formatNaira(payNow)}`
-                : "Pay & send rider"}
+            {busy ? "Sending to riders…" : "Find my rider"}
           </button>
         )}
       </div>
