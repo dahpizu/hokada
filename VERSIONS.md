@@ -3,6 +3,16 @@
 The version shown in the apps ("Version 1.1" at the bottom of the screen) goes
 up by 0.1 with every big release. Small fixes keep the same number.
 
+## 1.4 · 22 December 2026
+
+- **Every notification opens exactly what it's about.** In Admin, a new rider,
+  rider details, a rating or dropped bookings open that rider's card; a new
+  customer opens their card; a bank change, a withdrawal or an account change
+  scrolls to that exact line and outlines it in orange; tips and failed refunds
+  open the order. Riders and customers land on the right screen too (approval,
+  tips, bonuses, Rider Change, name changes).
+- **Home** no longer has a search bar; search lives in the Search tab.
+
 ## 1.3 · 22 December 2026
 
 - **Riders can tell online from offline at a glance.** Online: the background
