@@ -6,6 +6,8 @@ ALTER TABLE public.supermarkets
   ADD COLUMN IF NOT EXISTS opens_at time NOT NULL DEFAULT '08:00',
   ADD COLUMN IF NOT EXISTS closes_at time NOT NULL DEFAULT '21:00',
   ADD COLUMN IF NOT EXISTS open_24h boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'supermarket'
+    CHECK (kind IN ('supermarket', 'restaurant', 'bakery')),
   ADD COLUMN IF NOT EXISTS image_url text
     CHECK (image_url IS NULL OR (image_url ~ '^https://' AND char_length(image_url) <= 500));
 
