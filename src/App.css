@@ -15467,3 +15467,484 @@ body.hk-body { overflow-x: clip; }
   font-weight: 900;
   text-decoration: none;
 }
+
+/* =========================================================
+   SHOPPING WIZARD — 2026 look (website colours: navy + orange)
+   ========================================================= */
+.errand-wizard {
+  --ew-navy: #14213d;
+  --ew-navy2: #1d3564;
+  --ew-orange: #f97316;
+  --ew-orange2: #fb923c;
+  --ew-cream: #fff7ed;
+  position: relative;
+  isolation: isolate;
+}
+
+/* Soft moving glow behind the whole page. */
+.errand-wizard::before,
+.errand-wizard::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  border-radius: 50%;
+  filter: blur(70px);
+  pointer-events: none;
+}
+.errand-wizard::before {
+  width: 320px; height: 320px; top: -60px; right: -120px;
+  background: rgba(249, 115, 22, 0.22);
+  animation: ew-drift 16s ease-in-out infinite;
+}
+.errand-wizard::after {
+  width: 260px; height: 260px; top: 420px; left: -140px;
+  background: rgba(29, 53, 100, 0.16);
+  animation: ew-drift 20s ease-in-out infinite reverse;
+}
+@keyframes ew-drift {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-30px, 40px) scale(1.12); }
+}
+
+/* Header becomes a navy hero card like hokada.ng. */
+.errand-wizard > .page-header {
+  position: relative;
+  overflow: hidden;
+  padding: 18px 18px 20px;
+  border-radius: 24px;
+  color: #fff;
+  background:
+    radial-gradient(420px 220px at 100% 0%, rgba(249, 115, 22, 0.55), transparent 70%),
+    radial-gradient(300px 200px at 0% 120%, rgba(59, 130, 246, 0.35), transparent 70%),
+    linear-gradient(160deg, var(--ew-navy) 0%, var(--ew-navy2) 100%);
+  box-shadow: 0 18px 40px -18px rgba(20, 33, 61, 0.55);
+}
+.errand-wizard > .page-header::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.12) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: ew-shine 6s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes ew-shine {
+  0%, 60% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+.errand-wizard > .page-header h1 { color: #fff; }
+.errand-wizard > .page-header p { color: rgba(255, 255, 255, 0.82); }
+.errand-wizard > .page-header .eyebrow { color: var(--ew-orange2); }
+.errand-wizard > .page-header .back-button {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  backdrop-filter: blur(8px);
+}
+
+/* Step dots */
+.errand-wizard .wizard-steps li.current .wizard-step-dot {
+  background: var(--ew-orange);
+  color: var(--ew-navy);
+  box-shadow: 0 0 0 5px rgba(249, 115, 22, 0.18);
+  animation: ew-pulse 2.4s ease-in-out infinite;
+}
+.errand-wizard .wizard-steps li.done .wizard-step-dot { background: var(--ew-navy); color: #fff; }
+@keyframes ew-pulse {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.18); }
+  50% { box-shadow: 0 0 0 8px rgba(249, 115, 22, 0.06); }
+}
+
+/* Cards: frosted glass on the glow. */
+.errand-wizard .simple-booking-card {
+  border: 1px solid rgba(20, 33, 61, 0.08);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 30px -14px rgba(20, 33, 61, 0.25);
+  animation: ew-rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes ew-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- Step 1: where to buy ---------- */
+.shop-finder-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border: 1.5px solid #e7e3df;
+  border-radius: 16px;
+  background: #fff;
+  color: var(--ew-navy);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.shop-finder-search:focus-within {
+  border-color: var(--ew-orange);
+  box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.15);
+}
+.shop-finder-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 14px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 16px;
+  color: #211e19;
+}
+.shop-finder-search button {
+  display: grid; place-items: center;
+  width: 28px; height: 28px;
+  border: 0; border-radius: 50%;
+  background: #f1efec; color: #4b463f; cursor: pointer;
+}
+.shop-finder-filters {
+  display: flex;
+  gap: 8px;
+  margin: 12px -4px 14px;
+  padding: 2px 4px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.shop-finder-filters::-webkit-scrollbar { display: none; }
+.shop-finder-filters button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1px solid #e7e3df;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ew-navy);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, transform 0.15s;
+}
+.shop-finder-filters button:active { transform: scale(0.96); }
+.shop-finder-filters button.active { background: var(--ew-navy); border-color: var(--ew-navy); color: #fff; }
+.shop-finder-filters button span {
+  min-width: 20px; padding: 1px 6px; border-radius: 999px;
+  background: #22c55e; color: #fff; font-size: 11px;
+}
+.shop-finder-empty { margin: 6px 0 12px; color: #6b665f; font-size: 14px; }
+
+.errand-wizard .errand-store-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: 10px;
+}
+.errand-wizard .errand-store {
+  position: relative;
+  gap: 12px;
+  padding: 12px;
+  border: 1.5px solid #eeebe7;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 2px 10px -6px rgba(20, 33, 61, 0.18);
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s, border-color 0.2s;
+  animation: ew-rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 35ms);
+}
+@media (hover: hover) {
+  .errand-wizard .errand-store:not(:disabled):hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 24px -12px rgba(20, 33, 61, 0.35);
+    border-color: rgba(249, 115, 22, 0.5);
+  }
+}
+.errand-wizard .errand-store:not(:disabled):active { transform: scale(0.98); }
+.errand-wizard .errand-store.active {
+  border-color: var(--ew-orange);
+  background: linear-gradient(135deg, #fff 0%, var(--ew-cream) 100%);
+  box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.14), 0 12px 24px -14px rgba(249, 115, 22, 0.6);
+}
+.errand-wizard .errand-store.closed { background: #f7f6f4; }
+.errand-wizard .errand-store.closed .store-badge { filter: grayscale(1); opacity: 0.6; }
+.errand-wizard .errand-store:disabled { opacity: 1; cursor: not-allowed; }
+.errand-wizard .errand-store:disabled:not(.closed) { opacity: 0.5; }
+.errand-store-text { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.errand-store-text strong { font-size: 15px; color: var(--ew-navy); }
+.errand-store-text small {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 12px; font-weight: 700;
+}
+.errand-store-text small.is-open { color: #15803d; }
+.errand-store-text small.is-soon { color: #b45309; }
+.errand-store-text small.is-closed { color: #6b665f; }
+.errand-store-tick {
+  display: grid; place-items: center;
+  width: 26px; height: 26px; flex: none;
+  border-radius: 50%;
+  background: var(--ew-orange); color: var(--ew-navy);
+  font-size: 13px; font-weight: 900;
+  animation: ew-pop 0.3s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+@keyframes ew-pop { from { transform: scale(0); } to { transform: scale(1); } }
+
+.store-badge {
+  display: grid; place-items: center; flex: none;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--badge, var(--ew-orange));
+  color: #fff;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  box-shadow: inset 0 -8px 16px rgba(0, 0, 0, 0.12);
+}
+.store-badge-md { width: 48px; height: 48px; font-size: 16px; }
+.store-badge-sm { width: 34px; height: 34px; font-size: 12px; border-radius: 10px; }
+.store-badge img { width: 100%; height: 100%; object-fit: cover; background: #fff; }
+
+/* ---------- Step 2: what to buy ---------- */
+.errand-wizard .grocery-search {
+  border-radius: 16px;
+  border-width: 1.5px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.errand-wizard .grocery-search:focus-within {
+  border-color: var(--ew-orange);
+  box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.15);
+}
+.errand-wizard .grocery-category-tile {
+  border-radius: 18px;
+  transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+  animation: ew-rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (hover: hover) {
+  .errand-wizard .grocery-category-tile:hover {
+    transform: translateY(-2px);
+    border-color: rgba(249, 115, 22, 0.5);
+    box-shadow: 0 12px 22px -14px rgba(20, 33, 61, 0.4);
+  }
+}
+.errand-wizard .grocery-category-emoji {
+  display: grid; place-items: center;
+  width: 46px; height: 46px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--ew-cream), #ffedd5);
+}
+.errand-wizard .grocery-product {
+  border-radius: 18px;
+  animation: ew-rise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.grocery-product > header { display: flex; align-items: center; gap: 12px; }
+.grocery-product-title { display: grid; gap: 2px; min-width: 0; }
+.product-picture {
+  display: grid; place-items: center; flex: none;
+  overflow: hidden;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fff7ed, #ffedd5);
+  border: 1px solid #fde4cc;
+}
+.product-picture-md { width: 56px; height: 56px; }
+.product-picture-sm { width: 38px; height: 38px; border-radius: 10px; }
+.product-picture img { width: 100%; height: 100%; object-fit: cover; }
+.product-picture-emoji { font-size: 28px; line-height: 1; }
+.product-picture-sm .product-picture-emoji { font-size: 20px; }
+.errand-wizard .grocery-add {
+  border-radius: 999px;
+  background: var(--ew-orange);
+  color: var(--ew-navy);
+  font-weight: 800;
+  transition: transform 0.15s, box-shadow 0.2s;
+}
+.errand-wizard .grocery-add:not(:disabled):active { transform: scale(0.94); }
+.errand-wizard li.in-basket { background: var(--ew-cream); }
+
+.menu-picker-intro {
+  display: flex; gap: 12px; align-items: flex-start;
+  padding: 14px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, var(--ew-cream), #ffedd5);
+  color: #3f3a33;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.menu-picker-intro > span { font-size: 30px; line-height: 1; }
+.menu-picker-intro p { margin: 0; }
+.menu-picker-lines { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.menu-picker-lines li {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #eeebe7; border-radius: 14px; background: #fff;
+  animation: ew-rise 0.3s ease both;
+}
+.menu-picker-name { flex: 1; min-width: 0; font-weight: 700; color: var(--ew-navy); }
+
+/* ---------- Step 3: deliver to ---------- */
+.send-to {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 16px 0 10px;
+  padding: 5px;
+  border-radius: 18px;
+  background: #f3f1ee;
+}
+.send-to button {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 11px 6px;
+  border: 0; border-radius: 14px;
+  background: transparent;
+  color: #4b463f;
+  font: inherit; font-size: 13px; font-weight: 800;
+  cursor: pointer;
+  transition: background 0.25s, color 0.25s, box-shadow 0.25s, transform 0.15s;
+}
+.send-to button:active { transform: scale(0.96); }
+.send-to button.active {
+  background: #fff;
+  color: var(--ew-navy);
+  box-shadow: 0 6px 16px -8px rgba(20, 33, 61, 0.35);
+}
+.send-to button.active svg { color: var(--ew-orange); }
+.send-to-help {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--ew-cream);
+  color: #5b4a38;
+  font-size: 13px;
+  line-height: 1.45;
+  animation: ew-rise 0.3s ease both;
+}
+.gift-note { position: relative; animation: ew-rise 0.3s ease both; }
+.gift-note textarea {
+  width: 100%;
+  padding: 12px 13px;
+  border: 1.5px dashed var(--ew-orange2);
+  border-radius: 14px;
+  background: var(--ew-cream);
+  font: inherit;
+  color: #211e19;
+  resize: vertical;
+  outline: none;
+}
+.gift-note textarea:focus { border-style: solid; box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.15); }
+.gift-note-count { justify-self: end; color: #6b665f; font-size: 12px; }
+.errand-gift-preview { display: block; margin-top: 4px; font-style: italic; color: #9a3412 !important; }
+
+.errand-wizard .simple-booking-field input,
+.errand-wizard .simple-booking-field select {
+  border-radius: 14px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.errand-wizard .simple-booking-field input:focus,
+.errand-wizard .simple-booking-field select:focus {
+  border-color: var(--ew-orange);
+  box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.15);
+}
+
+/* Footer button */
+.errand-wizard .wizard-next {
+  background: linear-gradient(135deg, var(--ew-orange) 0%, var(--ew-orange2) 100%);
+  color: var(--ew-navy);
+  box-shadow: 0 12px 24px -12px rgba(249, 115, 22, 0.8);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .errand-wizard *,
+  .errand-wizard::before,
+  .errand-wizard::after,
+  .errand-wizard > .page-header::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.rider-gift-note {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1.5px dashed #fb923c;
+  border-radius: 16px;
+  background: #fff7ed;
+  color: #3f3a33;
+}
+.rider-gift-note strong { color: #9a3412; }
+.rider-gift-note p { margin: 4px 0 0; font-size: 13px; }
+.rider-gift-note blockquote {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff;
+  font-style: italic;
+  font-size: 15px;
+  color: #14213d;
+}
+.rider-gift-note blockquote small { display: block; margin-top: 6px; font-style: normal; font-size: 12px; color: #6b665f; }
+
+.hokada-change-add {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin: 4px 0 10px;
+  padding: 10px 16px;
+  border: 0; border-radius: 999px;
+  background: linear-gradient(135deg, #f97316, #fb923c);
+  color: #14213d;
+  font: inherit; font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 10px 20px -12px rgba(249, 115, 22, 0.8);
+}
+.hokada-change-topup {
+  display: grid; gap: 10px;
+  margin: 4px 0 12px;
+  padding: 14px;
+  border: 1px solid #fde4cc;
+  border-radius: 18px;
+  background: #fff7ed;
+}
+.hokada-change-topup label { display: grid; gap: 4px; font-size: 13px; font-weight: 700; }
+.hokada-change-topup input {
+  padding: 12px; border: 1.5px solid #e7e3df; border-radius: 12px;
+  font: inherit; font-size: 16px; background: #fff;
+}
+.hokada-change-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.hokada-change-chips button {
+  padding: 8px 12px; border: 1px solid #fdba74; border-radius: 999px;
+  background: #fff; color: #14213d; font: inherit; font-weight: 800; cursor: pointer;
+}
+.hokada-change-chips button.active { background: #14213d; border-color: #14213d; color: #fff; }
+.hokada-change-topup-rule { margin: 0; font-size: 13px; line-height: 1.45; color: #5b4a38; }
+.hokada-change-topup-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+.my-addresses { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.my-addresses li {
+  display: flex; gap: 12px;
+  padding: 12px;
+  border: 1px solid #eeebe7; border-radius: 16px; background: #fff;
+}
+.my-addresses-pin {
+  display: grid; place-items: center; flex: none;
+  width: 36px; height: 36px; border-radius: 12px;
+  background: #fff7ed; color: #f97316;
+}
+.my-addresses-text { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.my-addresses-text strong { color: #14213d; font-size: 14px; overflow-wrap: anywhere; }
+.my-addresses-text small { color: #6b665f; font-size: 12px; }
+.my-addresses-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.my-addresses-actions button {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 7px 12px; border-radius: 999px;
+  font: inherit; font-size: 13px; font-weight: 800; cursor: pointer;
+}
+.my-addresses-again { border: 0; background: #f97316; color: #14213d; }
+.my-addresses-here { border: 1px solid #14213d; background: #fff; color: #14213d; }
+.my-addresses-empty { margin: 0; color: #6b665f; font-size: 14px; }
+.errand-wizard .grocery-product > header { justify-content: flex-start; text-align: left; }
+.errand-wizard .grocery-custom-row input {
+  min-width: 0;
+  padding: 12px;
+  border: 1.5px solid #e7e3df;
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+}
+.errand-wizard .grocery-custom-row input:focus { border-color: #f97316; box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.15); }
+.errand-wizard .shop-finder-filters { margin: 10px -4px 6px; }

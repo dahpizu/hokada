@@ -7,6 +7,11 @@ import {
   Check,
   ChevronRight,
   ChevronUp,
+  Clock,
+  Gift,
+  Search,
+  User,
+  Users,
   X,
   MapPin,
   ShoppingBasket,
@@ -34,12 +39,12 @@ import {
 
 const STEPS = [
   {
-    title: "Supermarket",
-    heading: "Which supermarket?",
-    help: "Pick the store you want the rider to shop at. Need things from two shops? Pick both.",
+    title: "Where to buy",
+    heading: "Where should we buy?",
+    help: "Pick a supermarket, restaurant or bakery. Need things from two places? Pick both.",
   },
   { title: "What to buy", heading: "What should we buy?", help: "Add items from the price list. Prices are estimates." },
-  { title: "Deliver to", heading: "Where should we deliver?", help: "Tell us where to bring your shopping." },
+  { title: "Deliver to", heading: "Where should we deliver?", help: "For you, for someone else, or as a gift." },
   { title: "Pay", heading: "Check and pay", help: "Confirm your order, then pay securely with Paystack." },
 ];
 
@@ -63,6 +68,9 @@ const EMPTY_ERRAND = {
   addressDetails: "",
   recipientName: "",
   recipientPhone: "",
+  // "me", "someone" (send it as a package) or "gift" (a note and no prices).
+  sendTo: "me",
+  giftMessage: "",
   packageSize: "Small",
   deliveryType: "Standard",
   notes: "",
@@ -87,6 +95,42 @@ function draftFromRepeat(repeat) {
   };
 }
 
+const STORE_FILTERS = [
+  { id: "all", label: "All" },
+  { id: "open", label: "Open now" },
+  { id: "supermarket", label: "🛒 Supermarkets" },
+  { id: "restaurant", label: "🍽️ Food" },
+  { id: "bakery", label: "🎂 Cakes" },
+];
+
+const SEND_TO = [
+  { id: "me", label: "For me", icon: User },
+  { id: "someone", label: "Someone else", icon: Users },
+  { id: "gift", label: "A gift", icon: Gift },
+];
+
+// Brand colours for a store's badge when it has no picture yet.
+const BADGE_COLOURS = ["#f97316", "#14213d", "#0f766e", "#b91c1c", "#7c3aed", "#1d4ed8", "#a16207", "#be185d"];
+
+function storeInitials(name) {
+  const words = String(name || "").replace(/[^A-Za-z0-9\s]/g, "").split(/\s+/).filter(Boolean);
+  return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || "?").slice(0, 2)).toUpperCase();
+}
+
+export function StoreBadge({ store, size = "md" }) {
+  const [failed, setFailed] = useState(false);
+  const colour = BADGE_COLOURS[[...String(store.name)].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % BADGE_COLOURS.length];
+  return (
+    <span className={`store-badge store-badge-${size}`} style={{ "--badge": colour }} aria-hidden="true">
+      {store.imageUrl && !failed ? (
+        <img src={store.imageUrl} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+      ) : (
+        <span>{storeInitials(store.name)}</span>
+      )}
+    </span>
+  );
+}
+
 export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, wallet, repeat = null }) {
   // A repeated order opens on its list, ready to check and change.
   const [step, setStep] = useState(() => (repeat?.supermarketIds?.length ? 1 : 0));
@@ -105,6 +149,8 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
   const [listOpen, setListOpen] = useState(false);
   const [activeShop, setActiveShop] = useState(0);
   const [discount, setDiscount] = useState({ code: "", amount: 0, label: null });
+  const [storeQuery, setStoreQuery] = useState("");
+  const [storeFilter, setStoreFilter] = useState("all");
 
   const update = (field, value) =>
     setErrand((previous) => ({
@@ -164,6 +210,19 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
   const itemCount = errand.basket.reduce((sum, line) => sum + line.quantity, 0);
   const chosenStores = supermarketIds.map((id) => stores?.find((entry) => entry.id === id)).filter(Boolean);
   const shopNames = chosenStores.map((entry) => entry.name);
+  const visibleStores = useMemo(() => {
+    const words = storeQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return (stores || [])
+      .filter((entry) => {
+        if (storeFilter === "open" && !entry.open) return false;
+        if (["supermarket", "restaurant", "bakery"].includes(storeFilter) && (entry.kind || "supermarket") !== storeFilter) return false;
+        const text = `${entry.name} ${entry.kind || ""}`.toLowerCase();
+        return words.every((word) => text.includes(word));
+      })
+      // Open places first; closed ones stay visible with their opening time.
+      .sort((a, b) => Number(b.open !== false) - Number(a.open !== false));
+  }, [stores, storeQuery, storeFilter]);
+  const openCount = (stores || []).filter((entry) => entry.open !== false).length;
   const twoShops = supermarketIds.length > 1;
   // The picker works with plain item keys; the basket keeps one key per shop.
   const shopBasket = errand.basket
@@ -212,7 +271,11 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
 
   // The first problem that stops the customer leaving a given step.
   function problemForStep(index) {
-    if (index === 0) return errand.supermarketIds.length ? "" : "Choose a supermarket.";
+    if (index === 0) {
+      if (!errand.supermarketIds.length) return "Choose where to buy.";
+      const closed = chosenStores.find((entry) => entry.open === false);
+      return closed ? `${closed.name} is closed now (${closed.hoursLabel.replace("Closed · ", "")}). Pick a place that’s open.` : "";
+    }
     if (index === 1) {
       if (!errand.basket.length) return "Add at least one item to your list.";
       const emptyShop = shopNames.findIndex((_name, shop) => !errand.basket.some((line) => (line.shop ?? 0) === shop));
@@ -230,7 +293,9 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
     if (index === 2) {
       if (!errand.dropoffCoords) return "Confirm your address: type it in full or pick a suggestion.";
       if (addressProblem(errand.dropoff)) return addressProblem(errand.dropoff);
-      if (!errand.recipientName.trim()) return "Enter who will receive the shopping.";
+      if (!errand.recipientName.trim()) {
+        return errand.sendTo === "me" ? "Enter your name." : "Enter the name of the person receiving it.";
+      }
       if (!/^0[789]\d{9}$/.test(normalizePhone(errand.recipientPhone))) {
         return "Enter a valid Nigerian mobile number, e.g. 08012345678.";
       }
@@ -294,6 +359,8 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
           package_type: packageSize,
           delivery_type: "Standard",
           notes: errand.notes.trim() || null,
+          is_gift: errand.sendTo === "gift",
+          gift_message: errand.sendTo === "gift" ? errand.giftMessage.trim() || undefined : undefined,
           discount_code: discount.code || undefined,
         }),
       });
@@ -348,50 +415,94 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
       </ol>
 
       {step === 0 && (
-        <section className="simple-booking-card">
+        <section className="simple-booking-card shop-finder">
+          <div className="shop-finder-search">
+            <Search size={18} aria-hidden="true" />
+            <input
+              type="search"
+              value={storeQuery}
+              onChange={(event) => setStoreQuery(event.target.value)}
+              placeholder="Search shops, e.g. Jendol, Chicken Republic"
+              aria-label="Search shops and restaurants"
+            />
+            {storeQuery && (
+              <button type="button" onClick={() => setStoreQuery("")} aria-label="Clear search">
+                <X size={16} />
+              </button>
+            )}
+          </div>
+          <div className="shop-finder-filters" role="group" aria-label="Filter places">
+            {STORE_FILTERS.map((filter) => (
+              <button
+                key={filter.id}
+                type="button"
+                aria-pressed={storeFilter === filter.id}
+                className={storeFilter === filter.id ? "active" : ""}
+                onClick={() => setStoreFilter(filter.id)}
+              >
+                {filter.label}
+                {filter.id === "open" && stores ? <span>{openCount}</span> : null}
+              </button>
+            ))}
+          </div>
+
           {storesError && <p className="live-price-hint live-price-error">{storesError}</p>}
-          {stores === null && !storesError && (
-            <HokadaLoader compact message="Loading supermarkets…" />
-          )}
+          {stores === null && !storesError && <HokadaLoader compact message="Loading shops…" />}
           {stores?.length === 0 && (
-            <p className="simple-booking-help">
-              No approved supermarkets are available yet. Please check back soon.
-            </p>
+            <p className="simple-booking-help">No shops are available yet. Please check back soon.</p>
           )}
-          <div className="errand-store-list" role="group" aria-label="Supermarkets">
-            {stores?.map((entry) => {
+          {stores?.length > 0 && visibleStores.length === 0 && (
+            <p className="shop-finder-empty">No place matches “{storeQuery.trim() || "this filter"}”. Try another name.</p>
+          )}
+
+          <div className="errand-store-list" role="group" aria-label="Shops">
+            {visibleStores.map((entry, index) => {
               const position = supermarketIds.indexOf(entry.id);
               const chosen = position !== -1;
+              const closed = entry.open === false;
               const full = !chosen && supermarketIds.length >= MAX_SHOPS;
               return (
                 <button
                   key={entry.id}
                   type="button"
                   aria-pressed={chosen}
-                  disabled={full}
-                  className={`errand-store ${chosen ? "active" : ""}`}
+                  disabled={full || (closed && !chosen)}
+                  className={`errand-store ${chosen ? "active" : ""} ${closed ? "closed" : ""}`}
+                  style={{ "--i": Math.min(index, 12) }}
                   onClick={() => toggleShop(entry.id)}
                 >
-                  {chosen && twoShops ? <span className="errand-store-number">{position + 1}</span> : <Store size={20} />}
-                  <strong>{entry.name}</strong>
+                  <StoreBadge store={entry} />
+                  <span className="errand-store-text">
+                    <strong>{entry.name}</strong>
+                    {entry.hoursLabel && (
+                      <small className={closed ? "is-closed" : entry.closingSoon ? "is-soon" : "is-open"}>
+                        <Clock size={12} aria-hidden="true" /> {entry.hoursLabel}
+                      </small>
+                    )}
+                  </span>
+                  {chosen && (
+                    <span className="errand-store-tick" aria-hidden="true">
+                      {twoShops ? position + 1 : <Check size={14} />}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </div>
           {supermarketIds.length === 1 && (
             <p className="errand-two-shops-hint">
-              Need things from another shop too? Tap a second supermarket. One rider gets both, for{" "}
+              Need things from another place too? Tap a second one. One rider gets both, for{" "}
               {formatNaira(EXTRA_STOP_FEE)} extra.
             </p>
           )}
           {twoShops && (
             <p className="errand-two-shops-hint chosen">
-              ✓ One rider shops at both and brings everything together ({formatNaira(EXTRA_STOP_FEE)} extra for the second
-              shop). Tap a shop again to remove it.
+              ✓ One rider buys from both and brings everything together ({formatNaira(EXTRA_STOP_FEE)} extra for the
+              second place). Tap one again to remove it.
             </p>
           )}
           <p className="simple-booking-help">
-            We send the rider to the branch closest to your address.
+            We send the rider to the branch closest to your address. Late at night only 24-hour places take orders.
           </p>
         </section>
       )}
@@ -431,7 +542,13 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
               Adding to the <strong>{shopNames[activeShop]}</strong> list. Switch above to add things from the other shop.
             </p>
           )}
-          <GroceryPicker key={activeShop} basket={shopBasket} onChange={setShopBasket} />
+          <GroceryPicker
+            key={activeShop}
+            basket={shopBasket}
+            onChange={setShopBasket}
+            storeKind={chosenStores[activeShop]?.kind || "supermarket"}
+            storeName={chosenStores[activeShop]?.name || ""}
+          />
         </section>
       )}
 
@@ -463,29 +580,71 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
             />
           </label>
 
+          <div className="send-to" role="radiogroup" aria-label="Who is it for?">
+            {SEND_TO.map((option) => {
+              const Icon = option.icon;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={errand.sendTo === option.id}
+                  className={errand.sendTo === option.id ? "active" : ""}
+                  onClick={() => update("sendTo", option.id)}
+                >
+                  <Icon size={18} aria-hidden="true" />
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+          {errand.sendTo !== "me" && (
+            <p className="send-to-help">
+              {errand.sendTo === "gift"
+                ? "🎁 We deliver it as a gift: the rider hands over your note, and the receiver never sees prices or the receipt."
+                : "📦 We deliver it to them. Put their address above and their name and phone below."}
+            </p>
+          )}
+
           <div className="simple-booking-fields-grid">
             <label className="simple-booking-field">
-              <span>Recipient name</span>
+              <span>{errand.sendTo === "me" ? "Your name" : "Their name"}</span>
               <input
                 value={errand.recipientName}
                 onChange={(event) => update("recipientName", event.target.value)}
-                placeholder="Who will receive it?"
-                autoComplete="name"
+                placeholder={errand.sendTo === "me" ? "Your name" : "Who will receive it?"}
+                autoComplete={errand.sendTo === "me" ? "name" : "off"}
               />
             </label>
             <label className="simple-booking-field">
-              <span>Recipient phone</span>
+              <span>{errand.sendTo === "me" ? "Your phone" : "Their phone"}</span>
               <input
                 value={errand.recipientPhone}
                 onChange={(event) => update("recipientPhone", event.target.value)}
                 placeholder="08012345678"
                 type="tel"
                 inputMode="tel"
-                autoComplete="tel"
+                autoComplete={errand.sendTo === "me" ? "tel" : "off"}
                 maxLength={14}
               />
             </label>
           </div>
+
+          {errand.sendTo === "gift" && (
+            <label className="simple-booking-field gift-note">
+              <span>
+                Gift note <small className="optional-tag">Optional</small>
+              </span>
+              <textarea
+                value={errand.giftMessage}
+                onChange={(event) => update("giftMessage", event.target.value)}
+                placeholder="e.g. Happy birthday Mummy! Love, Tobi 💛"
+                rows="2"
+                maxLength={300}
+              />
+              <small className="gift-note-count">{errand.giftMessage.length}/300</small>
+            </label>
+          )}
 
           <div className="simple-booking-options">
             <label className="simple-booking-field">
@@ -552,8 +711,12 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
                   {[errand.addressDetails.trim(), errand.dropoff].filter(Boolean).join(", ")}
                 </strong>
                 <small>
+                  {errand.sendTo === "gift" ? "🎁 Gift for " : errand.sendTo === "someone" ? "For " : ""}
                   {errand.recipientName} · {errand.recipientPhone}
                 </small>
+                {errand.sendTo === "gift" && errand.giftMessage.trim() && (
+                  <small className="errand-gift-preview">“{errand.giftMessage.trim()}”</small>
+                )}
               </div>
               <button type="button" className="link-button" onClick={() => setStep(2)}>Change</button>
             </div>

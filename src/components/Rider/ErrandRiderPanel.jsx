@@ -33,6 +33,18 @@ export function ErrandJobDetails({ delivery, onUpdated, onClosed }) {
         <ShoppingBasket size={16} />
         {stops ? `GROCERY ERRAND · ${stops.length} SHOPS` : "GROCERY ERRAND"}
       </div>
+      {delivery.is_gift && (
+        <div className="rider-gift-note">
+          <strong>🎁 This is a gift</strong>
+          <p>Don’t show the receiver the prices or the receipt. Keep the receipt in your bag.</p>
+          {delivery.gift_message && (
+            <blockquote>
+              “{delivery.gift_message}”
+              <small>Read or show this note to {delivery.recipient_name || "the receiver"} when you hand it over.</small>
+            </blockquote>
+          )}
+        </div>
+      )}
       {stops && !shopping && (
         <ol className="rider-errand-shops">
           {stops.map((stop) => (

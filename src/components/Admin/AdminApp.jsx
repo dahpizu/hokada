@@ -37,6 +37,8 @@ import {
   Wallet,
   ChevronDown,
   MapPin,
+  ImagePlus,
+  Store,
 } from "lucide-react";
 import NotificationPrompt from "../NotificationPrompt";
 import { WhatsAppIcon } from "../WhatsAppButton";
@@ -51,6 +53,8 @@ import { VerificationBars } from "../Rider/VerificationLevel";
 import { riderVerificationSteps } from "../../lib/riderVerification";
 import { errandStops } from "../../../shared/errandStops.js";
 import { RIDER_LEVELS } from "../../../shared/riderTrust.js";
+import { compressPhoto } from "../../lib/compressPhoto";
+import { productEmoji } from "../../../shared/productIcon.js";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -2745,6 +2749,189 @@ function PromoCodes() {
   );
 }
 
+// Uploads a picture for a grocery item or shop, then saves it on the record.
+async function uploadCatalogPicture(target, id, file) {
+  const blob = await compressPhoto(file, 800);
+  const { path, token, bucket } = await customerApiRequest("/api/admin/catalog-image-upload", {
+    method: "POST",
+    body: JSON.stringify({ target, id, contentType: "image/jpeg" }),
+  });
+  const { error } = await supabase.storage.from(bucket).uploadToSignedUrl(path, token, blob, { contentType: "image/jpeg" });
+  if (error) throw error;
+  return path;
+}
+
+function PictureButton({ imageUrl, fallback, label, busy, onPick, onRemove }) {
+  return (
+    <div className="admin-picture">
+      <label className="admin-picture-thumb" title={`Change picture of ${label}`}>
+        {imageUrl ? <img src={imageUrl} alt="" loading="lazy" /> : <span>{fallback}</span>}
+        <span className="admin-picture-add">{busy ? "…" : <ImagePlus size={13} />}</span>
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          hidden
+          disabled={busy}
+          aria-label={`Upload picture of ${label}`}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) onPick(file);
+          }}
+        />
+      </label>
+      {imageUrl && onRemove && (
+        <button type="button" className="admin-picture-remove" onClick={onRemove} disabled={busy}>
+          Remove
+        </button>
+      )}
+    </div>
+  );
+}
+
+const STORE_KIND_LABELS = { supermarket: "Supermarket", restaurant: "Restaurant", bakery: "Bakery / cakes" };
+
+// Shops: opening hours (only 24-hour shops take orders at night), type and picture.
+function Shops() {
+  const { data, setData, error, loading, reload } = useAdminData("/api/admin/supermarkets");
+  const [busy, setBusy] = useState(null);
+  const [saveError, setSaveError] = useState("");
+  const [query, setQuery] = useState("");
+  const [drafts, setDrafts] = useState({});
+  const stores = (data?.stores || []).filter((store) => store.name.toLowerCase().includes(query.trim().toLowerCase()));
+
+  async function save(store, change) {
+    setBusy(store.id);
+    setSaveError("");
+    try {
+      const result = await customerApiRequest(`/api/admin/supermarkets/${store.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(change),
+      });
+      setData((previous) => ({ stores: previous.stores.map((entry) => (entry.id === store.id ? result.store : entry)) }));
+      setDrafts((previous) => {
+        const next = { ...previous };
+        delete next[store.id];
+        return next;
+      });
+    } catch (saveFailure) {
+      setSaveError(`${store.name}: ${saveFailure.message}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function picture(store, file) {
+    setBusy(store.id);
+    setSaveError("");
+    try {
+      const imagePath = await uploadCatalogPicture("store", store.id, file);
+      await save(store, { imagePath });
+    } catch (uploadError) {
+      setSaveError(`${store.name}: ${uploadError.message}`);
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section>
+      <SectionHeader title="Shops & opening hours" loading={loading} onReload={reload} />
+      <p className="admin-footnote">
+        Customers can only order from a shop while it’s open (orders stop 45 minutes before closing). At night only
+        shops marked 24 hours show as open. Times are Lagos time.
+      </p>
+      <div className="admin-search">
+        <Search size={17} />
+        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search shops" aria-label="Search shops" />
+      </div>
+      <Notice error={error || saveError} />
+      <div className="admin-shops">
+        {stores.map((store) => {
+          const draft = drafts[store.id] || {};
+          const opensAt = draft.opensAt ?? store.opens_at?.slice(0, 5);
+          const closesAt = draft.closesAt ?? store.closes_at?.slice(0, 5);
+          const changed = opensAt !== store.opens_at?.slice(0, 5) || closesAt !== store.closes_at?.slice(0, 5);
+          const branches = store.supermarket_branches || [];
+          return (
+            <div key={store.id} className={`admin-shop ${store.is_active ? "" : "hidden-item"}`}>
+              <PictureButton
+                imageUrl={store.image_url}
+                fallback={<Store size={20} />}
+                label={store.name}
+                busy={busy === store.id}
+                onPick={(file) => picture(store, file)}
+                onRemove={() => save(store, { imagePath: null })}
+              />
+              <div className="admin-shop-main">
+                <div className="admin-shop-title">
+                  <strong>{store.name}</strong>
+                  <span className={store.status?.open ? "admin-shop-open" : "admin-shop-closed"}>
+                    {store.status?.open ? "Open now" : "Closed now"}
+                  </span>
+                </div>
+                <small>
+                  {branches.filter((branch) => branch.is_active).length} branches ·{" "}
+                  <select
+                    value={store.kind || "supermarket"}
+                    disabled={busy === store.id}
+                    onChange={(event) => save(store, { kind: event.target.value })}
+                    aria-label={`Type of ${store.name}`}
+                  >
+                    {Object.entries(STORE_KIND_LABELS).map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                </small>
+                <div className="admin-shop-hours">
+                  <label className="admin-shop-24">
+                    <input
+                      type="checkbox"
+                      checked={store.open_24h}
+                      disabled={busy === store.id}
+                      onChange={(event) => save(store, { open24h: event.target.checked })}
+                    />
+                    24 hours
+                  </label>
+                  {!store.open_24h && (
+                    <>
+                      <input
+                        type="time"
+                        value={opensAt || ""}
+                        onChange={(event) => setDrafts((previous) => ({ ...previous, [store.id]: { ...draft, opensAt: event.target.value } }))}
+                        aria-label={`${store.name} opens`}
+                      />
+                      <span>to</span>
+                      <input
+                        type="time"
+                        value={closesAt || ""}
+                        onChange={(event) => setDrafts((previous) => ({ ...previous, [store.id]: { ...draft, closesAt: event.target.value } }))}
+                        aria-label={`${store.name} closes`}
+                      />
+                      {changed && (
+                        <button type="button" className="admin-save" disabled={busy === store.id} onClick={() => save(store, { opensAt, closesAt })}>
+                          Save
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="admin-toggle"
+                    disabled={busy === store.id}
+                    onClick={() => save(store, { isActive: !store.is_active })}
+                  >
+                    {store.is_active ? "Hide" : "Show"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function Prices() {
   const { data, setData, error, loading, reload } = useAdminData("/api/admin/grocery-items");
   const [query, setQuery] = useState("");
@@ -2789,10 +2976,23 @@ function Prices() {
     }
   }
 
+  async function picture(item, file) {
+    setSaving(item.id);
+    setSaveError("");
+    try {
+      const imagePath = await uploadCatalogPicture("item", item.id, file);
+      await save(item, { imagePath });
+    } catch (uploadError) {
+      setSaveError(`${item.name}: ${uploadError.message}`);
+      setSaving(null);
+    }
+  }
+
   return (
     <section>
       <DeliveryPrices />
       <PromoCodes />
+      <Shops />
       <SectionHeader title="Grocery prices" loading={loading} onReload={reload}>
         <button type="button" className="admin-add-button" onClick={() => setAdding((open) => !open)}>
           {adding ? "Close" : <><Plus size={16} /> Add item</>}
@@ -2846,6 +3046,14 @@ function Prices() {
           const changed = draft !== undefined && Number(draft) !== Number(item.estimated_price);
           return (
             <div key={item.id} className={`admin-price-row ${item.is_active ? "" : "hidden-item"}`}>
+              <PictureButton
+                imageUrl={item.image_url}
+                fallback={productEmoji(item.name, item.category)}
+                label={item.name}
+                busy={saving === item.id}
+                onPick={(file) => picture(item, file)}
+                onRemove={() => save(item, { imagePath: null })}
+              />
               <div className="admin-price-name">
                 <strong>{item.name}</strong>
                 <span>

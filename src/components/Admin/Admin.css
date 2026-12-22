@@ -2330,3 +2330,45 @@
 .admin-bank-warn { font-style: normal; color: #b45309; font-weight: 800; font-size: 12.5px; }
 .admin-bank-meta { color: #64748b; font-size: 12.5px; }
 .admin-bank-meta a { color: #1d3564; font-weight: 700; }
+
+.admin-price-row { grid-template-columns: 44px 1fr 104px 62px; }
+.admin-picture { display: grid; justify-items: center; gap: 2px; }
+.admin-picture-thumb {
+  position: relative;
+  display: grid; place-items: center;
+  width: 44px; height: 44px;
+  border: 1px solid #fde4cc; border-radius: 12px;
+  background: #fff7ed;
+  font-size: 22px;
+  cursor: pointer;
+  overflow: visible;
+}
+.admin-picture-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 11px; }
+.admin-picture-add {
+  position: absolute; right: -5px; bottom: -5px;
+  display: grid; place-items: center;
+  width: 20px; height: 20px; border-radius: 50%;
+  background: #f97316; color: #14213d; font-size: 11px;
+  box-shadow: 0 0 0 2px #fff;
+}
+.admin-picture-remove {
+  border: 0; background: none; padding: 0;
+  color: #b91c1c; font: inherit; font-size: 11px; cursor: pointer;
+}
+.admin-shops { display: grid; gap: 10px; margin-bottom: 24px; }
+.admin-shop {
+  display: flex; gap: 12px; align-items: flex-start;
+  padding: 12px;
+  border: 1px solid #eeeeee; border-radius: 14px; background: #fff;
+}
+.admin-shop.hidden-item { opacity: 0.55; }
+.admin-shop-main { display: grid; gap: 6px; flex: 1; min-width: 0; }
+.admin-shop-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.admin-shop-open, .admin-shop-closed { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+.admin-shop-open { background: #dcfce7; color: #166534; }
+.admin-shop-closed { background: #f1f1f1; color: #555; }
+.admin-shop-main small { color: #666; }
+.admin-shop-main select { font: inherit; font-size: 12px; padding: 2px 4px; border-radius: 6px; }
+.admin-shop-hours { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.admin-shop-hours input[type="time"] { padding: 6px 8px; border: 1px solid #ddd; border-radius: 8px; font: inherit; }
+.admin-shop-24 { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }

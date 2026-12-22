@@ -43,6 +43,8 @@ import { SHARE_STATUS_TEXT, createHandover } from "./handover.js";
 import { WITHDRAW_MIN, isWithdrawalReference, registerRiderWithdrawals, withdrawalsAsPayments } from "./riderWithdrawals.js";
 import { adminNewDeviceEmail, adminNewRiderEmail, createEmailService, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
 import { accountNameMatches } from "../shared/nameMatch.js";
+import { storeStatus, timeToMinutes } from "../shared/storeHours.js";
+import { createWalletTopups, isTopupReference } from "./walletTopups.js";
 import {
   currentStopIndex,
   errandStops,
@@ -848,6 +850,11 @@ app.post(
         return res.sendStatus(200);
       }
 
+      if (event.event === "charge.success" && isTopupReference(event.data?.reference)) {
+        const topup = await walletTopups.settleTopup(event.data.reference);
+        return res.sendStatus(topup.status === "missing" ? 400 : 200);
+      }
+
       if (event.event === "charge.success" && isTipReference(event.data?.reference)) {
         const tip = await rewards.recordTip(event.data.reference);
         if (!tip.verified) console.error("Tip webhook not matched:", event.data.reference);
@@ -1167,7 +1174,7 @@ const RIDER_ACTIVE_STATUSES = [
 ];
 const RIDER_AVAILABLE_STATUSES = ["searching", "pending"];
 const DELIVERY_SELECT =
-  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, float_sent, float_sent_at, scheduled_start, scheduled_end, wallet_paid_kobo, service_fee, errand_stops, rider_share";
+  "id, customer_id, customer_name, rider_id, rider_name, pickup_address, dropoff_address, recipient_name, recipient_phone, package_type, delivery_type, notes, status, payment_status, delivery_fee, rider_earnings, created_at, updated_at, delivery_kind, shopping_list, goods_budget, goods_spent, goods_estimate, errand_items, receipt_path, distance_km, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, float_sent, float_sent_at, scheduled_start, scheduled_end, wallet_paid_kobo, service_fee, errand_stops, rider_share, is_gift, gift_message";
 
 // The rider's share saved on the delivery (80% on older ones).
 function riderShareOf(delivery) {
@@ -3762,7 +3769,7 @@ app.get("/api/places/reverse", placesLimiter, requireCustomer, async (req, res) 
   }
 });
 
-const GROCERY_ITEM_COLUMNS = "id, name, size, category, estimated_price";
+const GROCERY_ITEM_COLUMNS = "id, name, size, category, estimated_price, image_url";
 
 // The price list customers build their basket from.
 app.get("/api/grocery-items", requireCustomer, async (_req, res) => {
@@ -4069,18 +4076,37 @@ function sortSupermarkets(list) {
   return [...list].sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
 }
 
+const STORE_PUBLIC_COLUMNS = "id, name, kind, image_url, opens_at, closes_at, open_24h";
+
+// What customers see about a store, with whether it takes orders right now.
+function publicStore(store) {
+  const status = storeStatus(store);
+  return {
+    id: store.id,
+    name: store.name,
+    kind: store.kind || "supermarket",
+    imageUrl: store.image_url || null,
+    open24h: store.open_24h,
+    opensAt: store.opens_at?.slice(0, 5) || null,
+    closesAt: store.closes_at?.slice(0, 5) || null,
+    open: status.open,
+    closingSoon: status.closingSoon,
+    hoursLabel: status.label,
+  };
+}
+
 app.get("/api/supermarkets", requireCustomer, async (_req, res) => {
   try {
     const { data, error } = await supabase
       .from("supermarkets")
-      .select("id, name, supermarket_branches!inner(id)")
+      .select(`${STORE_PUBLIC_COLUMNS}, supermarket_branches!inner(id)`)
       .eq("is_active", true)
       .eq("supermarket_branches.is_active", true)
       .order("name");
 
     if (error) throw error;
     return res.json({
-      supermarkets: sortSupermarkets((data || []).map(({ id, name }) => ({ id, name }))),
+      supermarkets: sortSupermarkets((data || []).map(publicStore)),
     });
   } catch (error) {
     console.error("Could not load supermarkets:", error.message);
@@ -4093,7 +4119,7 @@ async function findNearestBranch(supermarketId, dropoffLat, dropoffLng) {
   if (!isUuid(supermarketId)) return null;
   const { data, error } = await supabase
     .from("supermarkets")
-    .select("id, name, supermarket_branches!inner(id, label, address, lat, lng)")
+    .select("id, name, opens_at, closes_at, open_24h, supermarket_branches!inner(id, label, address, lat, lng)")
     .eq("id", supermarketId)
     .eq("is_active", true)
     .eq("supermarket_branches.is_active", true)
@@ -4112,6 +4138,7 @@ async function findNearestBranch(supermarketId, dropoffLat, dropoffLng) {
     ? {
         supermarketId: data.id,
         supermarketName: data.name,
+        status: storeStatus(data),
         branchId: nearest.id,
         branchLabel: nearest.label,
         address: nearest.address,
@@ -4160,6 +4187,11 @@ async function errandShops(body) {
     chosen.ids.map((id) => findNearestBranch(id, body.dropoff_lat, body.dropoff_lng))
   );
   if (branches.some((branch) => !branch)) return { error: "Choose an approved supermarket." };
+  // At night only 24-hour stores take orders.
+  const closed = branches.find((branch) => !branch.status.open);
+  if (closed) {
+    return { error: `${closed.supermarketName} is closed now (${closed.status.label.replace("Closed · ", "")}). Choose a store that’s open.` };
+  }
   const order = visitOrder(branches, body.dropoff_lat, body.dropoff_lng);
   return { shops: order.map((choice) => ({ ...branches[choice], choice })) };
 }
@@ -4229,6 +4261,8 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
     if (notes != null && (typeof notes !== "string" || notes.length > 2000)) {
       return res.status(400).json({ error: "Notes must be 2,000 characters or fewer." });
     }
+    const isGift = body.is_gift === true;
+    const giftMessage = isGift && typeof body.gift_message === "string" ? body.gift_message.trim().slice(0, 300) : "";
 
     const { shops, error: shopError } = await errandShops(body);
     if (shopError) return res.status(400).json({ error: shopError });
@@ -4322,9 +4356,11 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
         recipient_name: recipient_name.trim(),
         recipient_phone: phone,
         package_type: body.package_type,
-        package_description: "Groceries",
+        package_description: isGift ? "Groceries (gift)" : "Groceries",
         delivery_type: "Standard",
         notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
+        is_gift: isGift,
+        gift_message: giftMessage || null,
 
         delivery_fee: pricing.total,
         rider_share: riderShareFor(body.package_type),
@@ -4547,6 +4583,47 @@ app.post("/api/rider/deliveries/:deliveryId/receipt", requireRider, async (req, 
   } catch (error) {
     console.error("Could not save receipt:", error.message);
     return res.status(500).json({ error: "Could not save the receipt." });
+  }
+});
+
+// Every address the customer has had things delivered to, newest first, with
+// the last order there (for "order again").
+app.get("/api/my-addresses", requireCustomer, async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from("deliveries")
+      .select("id, dropoff_address, dropoff_lat, dropoff_lng, recipient_name, recipient_phone, delivery_kind, status, created_at")
+      .eq("customer_id", req.customer.id)
+      .not("dropoff_address", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(300);
+    if (error) throw error;
+    const places = new Map();
+    for (const order of data || []) {
+      const key = String(order.dropoff_address).trim().toLowerCase().replace(/\s+/g, " ");
+      if (!key) continue;
+      const place = places.get(key);
+      if (place) {
+        place.orders += 1;
+        if (order.status === "delivered") place.delivered += 1;
+        continue;
+      }
+      places.set(key, {
+        address: order.dropoff_address.trim(),
+        coords: order.dropoff_lat != null && order.dropoff_lng != null ? { lat: Number(order.dropoff_lat), lng: Number(order.dropoff_lng) } : null,
+        recipientName: order.recipient_name || "",
+        recipientPhone: order.recipient_phone || "",
+        lastOrderId: order.id,
+        lastKind: order.delivery_kind || "parcel",
+        lastUsed: order.created_at,
+        orders: 1,
+        delivered: order.status === "delivered" ? 1 : 0,
+      });
+    }
+    res.json({ addresses: [...places.values()].slice(0, 50) });
+  } catch (error) {
+    console.error("Could not load addresses:", error.message);
+    res.status(500).json({ error: "Could not load your addresses." });
   }
 });
 
@@ -4994,6 +5071,28 @@ app.get(
   async (req, res) => {
     try {
       const reference = req.params.reference;
+
+      // Money added to Hokada Change.
+      if (isTopupReference(reference)) {
+        const { data: owned, error: ownedError } = await supabase
+          .from("wallet_topups")
+          .select("id")
+          .eq("reference", reference)
+          .eq("customer_id", req.customer.id)
+          .maybeSingle();
+        if (ownedError) throw ownedError;
+        if (!owned) return res.status(404).json({ error: "Payment not found for your account." });
+        const topup = await walletTopups.settleTopup(reference);
+        const amount = `₦${Math.round(Number(topup.amountKobo || 0) / 100).toLocaleString("en-NG")}`;
+        if (topup.status === "credited") return res.json({ success: true, topup: true, message: `${amount} added to your Hokada Change.` });
+        if (topup.status === "pending") {
+          return res.status(202).json({ success: false, status: "pending", error: "Your transfer is still on its way. Check again in a minute." });
+        }
+        if (topup.status === "refunded" || topup.status === "refunding" || topup.status === "refund_failed") {
+          return res.json({ success: true, topup: true, returned: true, message: `${topup.reason} Your ${amount} is being sent back.` });
+        }
+        return res.status(400).json({ success: false, status: "unverified", error: "This top-up wasn't paid. You haven't been charged." });
+      }
 
       // A tip for the rider (paid after delivery).
       if (typeof reference === "string" && /^hokada_tip_[0-9a-f-]{36}$/i.test(reference)) {
@@ -6020,11 +6119,90 @@ app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
   }
 });
 
+const CATALOG_BUCKET = "catalog-images";
+const STORE_KINDS = ["supermarket", "restaurant", "bakery"];
+const ADMIN_STORE_COLUMNS = "id, name, kind, is_active, image_url, opens_at, closes_at, open_24h, supermarket_branches(id, label, is_active)";
+
+function catalogImageUrl(path) {
+  return supabase.storage.from(CATALOG_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+// A picture the admin just uploaded: only our own bucket, in the right folder.
+function uploadedImageUrl(path, folder, id) {
+  if (typeof path !== "string" || !new RegExp(`^${folder}/${id}-[0-9a-f-]{36}\\.(jpg|png|webp)$`).test(path)) return null;
+  return catalogImageUrl(path);
+}
+
+app.post("/api/admin/catalog-image-upload", ...admin, async (req, res) => {
+  const folder = { item: "items", store: "stores" }[req.body?.target];
+  const extension = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[req.body?.contentType];
+  if (!folder || !extension || !isUuid(req.body?.id)) return res.status(400).json({ error: "Upload a JPEG, PNG or WebP picture." });
+  try {
+    const path = `${folder}/${req.body.id}-${crypto.randomUUID()}.${extension}`;
+    const { data, error } = await supabase.storage.from(CATALOG_BUCKET).createSignedUploadUrl(path);
+    if (error) throw error;
+    res.json({ path: data.path, token: data.token, bucket: CATALOG_BUCKET });
+  } catch (error) {
+    console.error("Catalog upload prepare failed:", error.message);
+    res.status(500).json({ error: "Could not prepare the picture upload." });
+  }
+});
+
+app.get("/api/admin/supermarkets", ...admin, async (_req, res) => {
+  try {
+    const { data, error } = await supabase.from("supermarkets").select(ADMIN_STORE_COLUMNS).order("name");
+    if (error) throw error;
+    res.json({ stores: (data || []).map((store) => ({ ...store, status: storeStatus(store) })) });
+  } catch (error) {
+    console.error("Admin store list failed:", error.message);
+    res.status(500).json({ error: "Could not load the shops." });
+  }
+});
+
+app.patch("/api/admin/supermarkets/:storeId", ...admin, async (req, res) => {
+  const id = req.params.storeId;
+  if (!isUuid(id)) return res.status(400).json({ error: "Invalid shop." });
+  const body = req.body ?? {};
+  const update = {};
+  for (const field of ["opensAt", "closesAt"]) {
+    if (body[field] === undefined) continue;
+    if (timeToMinutes(body[field]) == null) return res.status(400).json({ error: "Enter times like 08:00 or 21:30." });
+    update[field === "opensAt" ? "opens_at" : "closes_at"] = body[field];
+  }
+  if (body.open24h !== undefined) {
+    if (typeof body.open24h !== "boolean") return res.status(400).json({ error: "Invalid 24-hour setting." });
+    update.open_24h = body.open24h;
+  }
+  if (body.isActive !== undefined) {
+    if (typeof body.isActive !== "boolean") return res.status(400).json({ error: "Invalid visibility." });
+    update.is_active = body.isActive;
+  }
+  if (body.kind !== undefined) {
+    if (!STORE_KINDS.includes(body.kind)) return res.status(400).json({ error: "Invalid shop type." });
+    update.kind = body.kind;
+  }
+  if (body.imagePath !== undefined) {
+    const url = body.imagePath === null ? null : uploadedImageUrl(body.imagePath, "stores", id);
+    if (body.imagePath !== null && !url) return res.status(400).json({ error: "Upload the picture again." });
+    update.image_url = url;
+  }
+  if (!Object.keys(update).length) return res.status(400).json({ error: "Nothing to change." });
+  try {
+    const { data, error } = await supabase.from("supermarkets").update(update).eq("id", id).select(ADMIN_STORE_COLUMNS).maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(404).json({ error: "Shop not found." });
+    res.json({ store: { ...data, status: storeStatus(data) } });
+  } catch (error) {
+    console.error("Admin store update failed:", error.message);
+    res.status(500).json({ error: "Could not save this shop." });
+  }
+});
+
 app.get("/api/admin/grocery-items", ...admin, async (_req, res) => {
   try {
     const { data, error } = await supabase
       .from("grocery_items")
-      .select("id, name, size, category, estimated_price, is_active, updated_at")
+      .select("id, name, size, category, estimated_price, is_active, updated_at, image_url")
       .order("category")
       .order("name");
     if (error) throw error;
@@ -6072,7 +6250,7 @@ app.post("/api/admin/grocery-items", ...admin, async (req, res) => {
         estimated_price: price,
         sort_order: (last?.sort_order ?? 0) + 1,
       })
-      .select("id, name, size, category, estimated_price, is_active, updated_at")
+      .select("id, name, size, category, estimated_price, is_active, updated_at, image_url")
       .single();
 
     if (error?.code === "23505") {
@@ -6102,6 +6280,11 @@ app.patch("/api/admin/grocery-items/:itemId", ...admin, async (req, res) => {
     if (typeof req.body.isActive !== "boolean") return res.status(400).json({ error: "Invalid visibility." });
     update.is_active = req.body.isActive;
   }
+  if (req.body?.imagePath !== undefined) {
+    const url = req.body.imagePath === null ? null : uploadedImageUrl(req.body.imagePath, "items", req.params.itemId);
+    if (req.body.imagePath !== null && !url) return res.status(400).json({ error: "Upload the picture again." });
+    update.image_url = url;
+  }
   if (Object.keys(update).length === 0) return res.status(400).json({ error: "Nothing to change." });
 
   try {
@@ -6109,7 +6292,7 @@ app.patch("/api/admin/grocery-items/:itemId", ...admin, async (req, res) => {
       .from("grocery_items")
       .update(update)
       .eq("id", req.params.itemId)
-      .select("id, name, size, category, estimated_price, is_active, updated_at")
+      .select("id, name, size, category, estimated_price, is_active, updated_at, image_url")
       .maybeSingle();
     if (error) throw error;
     if (!data) return res.status(404).json({ error: "Item not found." });
@@ -7395,6 +7578,24 @@ registerRewardRoutes(app, {
     message: { error: "Too many tries. Wait a few minutes and try again." },
   }),
 });
+
+const walletTopups = createWalletTopups({
+  app,
+  supabase,
+  paystackRequest,
+  paystackRefund,
+  requireCustomer,
+  push,
+  callbackUrl: () => currentUrl(process.env.PAYSTACK_CALLBACK_URL) || `${SITE_URL}/app/payment-callback`,
+  limiter: rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 20,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { error: "Too many tries. Wait a few minutes and try again." },
+  }),
+});
+setInterval(() => walletTopups.expireOldTopups().catch((error) => console.error("Top-up sweep failed:", error.message)), 60 * 60 * 1000).unref();
 
 const riderWithdrawals = registerRiderWithdrawals(app, {
   supabase,

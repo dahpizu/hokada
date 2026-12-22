@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import BankAccountFields from "../BankAccountFields";
-import { Wallet } from "lucide-react";
+import { Plus, Wallet } from "lucide-react";
 import { customerApiRequest } from "../../lib/customerApi";
 
 function formatNaira(kobo) {
@@ -58,10 +58,11 @@ export function HokadaChangeCard() {
       </div>
 
       <p className="hokada-change-help">
-        Change from your shopping and refunds are saved here. Use it to pay for any order, or withdraw it to
-        your bank.
+        Change from your shopping, refunds and money you add are saved here. Use it to pay for any order, or
+        withdraw it to your bank.
       </p>
 
+      {wallet && <AddMoney wallet={wallet} />}
       {wallet && <Withdrawals wallet={wallet} onChanged={reload} />}
 
       {error && <p className="live-price-hint live-price-error">{error}</p>}
@@ -102,6 +103,8 @@ function describeEntry(entry) {
   if (entry.kind === "card_refund") return `Refund: order${order} was cancelled`;
   if (entry.kind === "cancellation_fee") return `Cancellation fee for order${order} (paid to the rider)`;
   if (entry.kind === "withdrawal") return "Withdrawn to your bank";
+  if (entry.kind === "topup") return "Money you added by bank transfer";
+  if (entry.kind === "tip") return `Tip for your rider${order}`;
   if (entry.kind === "withdrawal_returned") return "Withdrawal not sent, money returned";
   return entry.description;
 }
@@ -123,6 +126,97 @@ function visibleHistory(transactions = []) {
     const item = net.get(entry.delivery_id);
     return !(item && item.payment && item.refund && item.sum === 0);
   });
+}
+
+const TOPUP_AMOUNTS = [2000, 5000, 10000, 20000];
+
+// "Add money": a bank transfer through Paystack. It must come from an account
+// in the customer's own name (and their saved account, if they have one), or
+// it is sent straight back.
+function AddMoney({ wallet }) {
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const bank = wallet.bank;
+
+  async function start(event) {
+    event.preventDefault();
+    const naira = Math.round(Number(amount));
+    if (!Number.isInteger(naira) || naira < 500 || naira > 200000) {
+      setError("Enter an amount from ₦500 to ₦200,000.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const { authorizationUrl } = await customerApiRequest("/api/wallet/topup", {
+        method: "POST",
+        body: JSON.stringify({ amount: naira }),
+      });
+      window.location.assign(authorizationUrl);
+    } catch (startError) {
+      setError(startError.message);
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <button type="button" className="hokada-change-add" onClick={() => setOpen(true)}>
+        <Plus size={17} /> Add money
+      </button>
+    );
+  }
+
+  return (
+    <form className="hokada-change-topup" onSubmit={start}>
+      <strong>Add money to Hokada Change</strong>
+      <div className="hokada-change-chips">
+        {TOPUP_AMOUNTS.map((value) => (
+          <button
+            key={value}
+            type="button"
+            className={Number(amount) === value ? "active" : ""}
+            onClick={() => setAmount(String(value))}
+          >
+            ₦{value.toLocaleString("en-NG")}
+          </button>
+        ))}
+      </div>
+      <label>
+        <span>Amount (₦)</span>
+        <input
+          type="number"
+          inputMode="numeric"
+          min="500"
+          max="200000"
+          value={amount}
+          onChange={(event) => setAmount(event.target.value)}
+          placeholder="e.g. 5000"
+        />
+      </label>
+      <p className="hokada-change-topup-rule">
+        🔒 Pay by bank transfer from an account in <strong>your own name</strong>
+        {bank ? (
+          <>
+            {" "}
+            — your saved account, {bank.bankName} ····{String(bank.accountNumber).slice(-4)} ({bank.accountName})
+          </>
+        ) : null}
+        . If the sender’s name doesn’t match your profile, we send the money straight back.
+      </p>
+      {error && <p className="live-price-hint live-price-error">{error}</p>}
+      <div className="hokada-change-topup-actions">
+        <button type="button" className="secondary-button" onClick={() => setOpen(false)} disabled={busy}>
+          Cancel
+        </button>
+        <button type="submit" className="primary-button" disabled={busy}>
+          {busy ? "Opening Paystack…" : "Continue to pay"}
+        </button>
+      </div>
+    </form>
+  );
 }
 
 const WITHDRAWAL_STATUS = {

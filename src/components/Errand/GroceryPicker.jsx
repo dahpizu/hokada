@@ -9,6 +9,7 @@ import {
   MAX_ITEM_QUANTITY,
   MIN_CUSTOM_ITEM_PRICE,
 } from "../../../shared/pricing.js";
+import { productEmoji } from "../../../shared/productIcon.js";
 
 const CATEGORY_ICONS = {
   "Rice & grains": "🍚",
@@ -49,16 +50,35 @@ function groupProducts(items) {
   for (const item of items) {
     const key = `${item.category}::${item.name}`;
     if (!products.has(key)) {
-      products.set(key, { key, name: item.name, category: item.category, sizes: [] });
+      products.set(key, { key, name: item.name, category: item.category, sizes: [], imageUrl: null });
     }
-    products.get(key).sizes.push(item);
+    const product = products.get(key);
+    product.sizes.push(item);
+    if (!product.imageUrl && item.image_url) product.imageUrl = item.image_url;
   }
   return [...products.values()];
 }
 
 // basket: [{ key, itemId, name, size, unitPrice, quantity }]
 // itemId is null for items the customer adds with their own price estimate.
-export default function GroceryPicker({ basket, onChange }) {
+// A product photo when there is one; otherwise a matching emoji.
+export function ProductPicture({ name, category, imageUrl, size = "md" }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className={`product-picture product-picture-${size}`} aria-hidden="true">
+      {imageUrl && !failed ? (
+        <img src={imageUrl} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+      ) : (
+        <span className="product-picture-emoji">{productEmoji(name, category)}</span>
+      )}
+    </span>
+  );
+}
+
+// storeKind: "supermarket" shows the price list; a restaurant or bakery has
+// its own menu, so the customer types what they want with a price guess.
+export default function GroceryPicker({ basket, onChange, storeKind = "supermarket", storeName = "" }) {
+  const menuOnly = storeKind !== "supermarket";
   const [items, setItems] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [query, setQuery] = useState("");
@@ -68,6 +88,7 @@ export default function GroceryPicker({ basket, onChange }) {
   const [customError, setCustomError] = useState("");
 
   useEffect(() => {
+    if (menuOnly) return undefined;
     let active = true;
     customerApiRequest("/api/grocery-items")
       .then(({ items: list }) => active && setItems(list))
@@ -75,7 +96,7 @@ export default function GroceryPicker({ basket, onChange }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [menuOnly]);
 
   const categories = useMemo(() => {
     const counts = new Map();
@@ -158,6 +179,57 @@ export default function GroceryPicker({ basket, onChange }) {
 
   const showCategoryGrid = !searching && !category;
 
+  if (menuOnly) {
+    return (
+      <div className="grocery-picker menu-picker">
+        <div className="menu-picker-intro">
+          <span aria-hidden="true">{storeKind === "bakery" ? "🎂" : "🍽️"}</span>
+          <p>
+            Type what you want from <strong>{storeName || "the menu"}</strong> and roughly what it costs. The rider
+            buys it at the counter and you only pay the real price. Any change goes to your Hokada Change.
+          </p>
+        </div>
+        {basket.length > 0 && (
+          <ul className="menu-picker-lines">
+            {basket.map((line) => (
+              <li key={line.key}>
+                <span className="menu-picker-name">{line.name}</span>
+                <span className="grocery-price">~{formatNaira(line.unitPrice)}</span>
+                <Stepper quantity={line.quantity} label={line.name} onChange={(next) => setQuantity(line.key, next)} />
+              </li>
+            ))}
+          </ul>
+        )}
+        <form className="grocery-custom" onSubmit={addCustomItem}>
+          <span className="grocery-section-title">Add to your order</span>
+          <div className="grocery-custom-row">
+            <input
+              value={customName}
+              onChange={(event) => setCustomName(event.target.value)}
+              placeholder={storeKind === "bakery" ? "e.g. Red velvet cake, 8 inch" : "e.g. Refuel meal with extra chicken"}
+              maxLength={80}
+              aria-label="What to buy"
+            />
+            <input
+              value={customPrice}
+              onChange={(event) => setCustomPrice(event.target.value)}
+              placeholder="Price ₦"
+              type="number"
+              inputMode="numeric"
+              min={MIN_CUSTOM_ITEM_PRICE}
+              max={MAX_CUSTOM_ITEM_PRICE}
+              aria-label="Estimated price in naira"
+            />
+            <button type="submit" className="grocery-add">
+              <Plus size={16} /> Add
+            </button>
+          </div>
+          {customError && <p className="live-price-hint live-price-error">{customError}</p>}
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="grocery-picker">
       <div className="grocery-search">
@@ -225,8 +297,11 @@ export default function GroceryPicker({ basket, onChange }) {
             {products.map((product) => (
               <article key={product.key} className="grocery-product">
                 <header>
-                  <strong>{product.name}</strong>
-                  {searching && <small>{product.category}</small>}
+                  <ProductPicture name={product.name} category={product.category} imageUrl={product.imageUrl} />
+                  <div className="grocery-product-title">
+                    <strong>{product.name}</strong>
+                    {searching && <small>{product.category}</small>}
+                  </div>
                 </header>
                 <ul>
                   {product.sizes.map((item) => {

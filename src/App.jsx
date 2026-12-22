@@ -20,6 +20,7 @@ import { VEHICLE_TYPES } from "../shared/vehicles.js";
 import { canCustomerCancel, canRefundCancel, cancellationFeeFor } from "../shared/cancellation.js";
 import ErrandBookingPage from "./components/Errand/ErrandBookingPage";
 import { CustomerBankAccount, HokadaChangeBadge, HokadaChangeCard } from "./components/Wallet/HokadaChange";
+import MyAddresses from "./components/MyAddresses";
 import { supportWhatsAppLink } from "../shared/support.js";
 import { WhatsAppIcon } from "./components/WhatsAppButton";
 import { rememberAccount } from "./lib/recentAccounts";
@@ -253,6 +254,10 @@ function verifyPaystackReference(reference) {
       `/api/payments/verify/${encodeURIComponent(reference)}`
     );
 
+    if (result.success && result.topup) {
+      return { success: true, topup: true, returned: result.returned === true, message: result.message };
+    }
+
     if (!result.success || !result.deliveryId) {
       const error = new Error(
         result.error || "Your payment could not be confirmed."
@@ -287,7 +292,7 @@ function verifyPaystackReference(reference) {
  * =========================================================
  */
 
-function PaymentCallback({ onVerified, onTipVerified, onReturnHome }) {
+function PaymentCallback({ onVerified, onTipVerified, onTopupVerified, onReturnHome }) {
   const [message, setMessage] = useState("Verifying your payment...");
   const [error, setError] = useState("");
   const [isPending, setIsPending] = useState(false);
@@ -322,6 +327,19 @@ function PaymentCallback({ onVerified, onTipVerified, onReturnHome }) {
 
         if (!active) return;
 
+        if (payment.topup) {
+          setMessage(payment.message || "Money added to your Hokada Change.");
+          if (payment.returned) {
+            setError(payment.message);
+            return;
+          }
+          hasCompleted.current = true;
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          if (!active) return;
+          onTopupVerified();
+          return;
+        }
+
         setMessage(
           payment.tip ? "Payment confirmed! Thank you for tipping your rider." : "Payment confirmed! Opening your delivery..."
         );
@@ -352,7 +370,7 @@ function PaymentCallback({ onVerified, onTipVerified, onReturnHome }) {
     return () => {
       active = false;
     };
-  }, [onVerified, onTipVerified, retryKey]);
+  }, [onVerified, onTipVerified, onTopupVerified, retryKey]);
 
   return (
     <main className="payment-callback">
@@ -1149,6 +1167,12 @@ function App() {
     [customerUser?.id]
   );
 
+  // Back from adding money: show the wallet with its new balance.
+  const openWalletAfterTopup = useCallback(() => {
+    window.history.replaceState({}, "", `${APP_HOME_PATH}#/wallet`);
+    setPage("wallet");
+  }, []);
+
   // Back from paying a tip by card: show the order with its thank-you.
   const handleTipVerified = useCallback(
     async (deliveryId) => {
@@ -1459,6 +1483,7 @@ function App() {
         <PaymentCallback
           onVerified={handlePaymentVerified}
           onTipVerified={handleTipVerified}
+          onTopupVerified={openWalletAfterTopup}
           onReturnHome={returnHomeFromPayment}
         />
       </div>
@@ -1630,6 +1655,9 @@ function App() {
           <ProfilePage
             customerUser={customerUser}
             onBack={goHome}
+            repeating={repeating}
+            onOrderAgain={(deliveryId) => orderAgain({ id: deliveryId })}
+            onDeliverHere={goHome}
             onLogout={async () => {
               if (supabase) {
                 // Local sign-out also works after the account was deleted.
@@ -2985,8 +3013,9 @@ function CustomerNameChange({ customerUser, profile, onChanged }) {
   );
 }
 
-function ProfilePage({ customerUser, onBack, onLogout }) {
+function ProfilePage({ customerUser, onBack, onLogout, onOrderAgain, onDeliverHere, repeating }) {
   const [profile, setProfile] = useState(null);
+  const [showAddresses, setShowAddresses] = useState(false);
   const [showBank, setShowBank] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
 
@@ -3069,6 +3098,27 @@ function ProfilePage({ customerUser, onBack, onLogout }) {
               profile={profile}
               onChanged={(next) => setProfile((previous) => ({ ...previous, ...next }))}
             />
+          </div>
+        )}
+
+        <button
+          type="button"
+          className={`profile-menu-item profile-menu-button${showAddresses ? " open" : ""}`}
+          onClick={() => setShowAddresses((open) => !open)}
+          aria-expanded={showAddresses}
+        >
+          <MapPin size={20} />
+
+          <div>
+            <strong>My addresses</strong>
+            <span>Places you’ve delivered to · order again</span>
+          </div>
+
+          <ChevronRight size={18} className="profile-menu-caret" />
+        </button>
+        {showAddresses && (
+          <div className="profile-menu-panel">
+            <MyAddresses onOrderAgain={onOrderAgain} onDeliverHere={onDeliverHere} repeating={repeating} />
           </div>
         )}
 
