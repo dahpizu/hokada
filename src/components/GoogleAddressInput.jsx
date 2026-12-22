@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, History, LocateFixed, MapPin, Search, X } from "lucide-react";
-import { rememberAddress, useSavedAddresses } from "../lib/savedAddresses";
+import { Check, ChevronDown, History, LocateFixed, MapPin, Search, Trash2, X } from "lucide-react";
+import { forgetAddress, rememberAddress, useSavedAddresses } from "../lib/savedAddresses";
 import { customerApiRequest } from "../lib/customerApi";
 import AddressMatches from "./AddressMatches";
 import { matchAddresses } from "../lib/addressMatches";
@@ -195,6 +195,18 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
   const parts = addressParts(value);
   // Past addresses that fit what's typed so far, e.g. "22" → "22 Adeola Street…".
   const typedMatches = focused ? matchAddresses(savedAddresses.map((entry) => entry.address), value) : [];
+
+  // Delete a saved address: gone from this phone, and from the account's
+  // address list too (it comes back only if a new order goes there).
+  async function removeSaved(address) {
+    if (!window.confirm(`Delete this saved address?\n\n${address}`)) return;
+    forgetAddress(address);
+    try {
+      await customerApiRequest("/api/my-addresses", { method: "DELETE", body: JSON.stringify({ address }) });
+    } catch {
+      // Not signed in, or never ordered there: removing it from this phone is enough.
+    }
+  }
 
   function pickSaved(address) {
     const entry = savedAddresses.find((item) => item.address === address);
@@ -545,15 +557,26 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
             <ChevronDown size={17} aria-hidden="true" className={savedOpen ? "flipped" : ""} />
           </button>
           {savedOpen && savedAddresses.slice(0, 4).map((entry) => (
-            <button
-              key={entry.address}
-              type="button"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => confirm(entry.address, entry.coords)}
-            >
-              <History size={17} aria-hidden="true" />
-              <span>{entry.address}</span>
-            </button>
+            <div key={entry.address} className="address-saved-row">
+              <button
+                type="button"
+                className="address-saved-pick"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => confirm(entry.address, entry.coords)}
+              >
+                <History size={17} aria-hidden="true" />
+                <span>{entry.address}</span>
+              </button>
+              <button
+                type="button"
+                className="address-saved-delete"
+                aria-label={`Delete ${entry.address}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => removeSaved(entry.address)}
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
           ))}
         </div>
       )}

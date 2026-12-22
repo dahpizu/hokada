@@ -11598,10 +11598,28 @@ body:has(.customer-tabs) .app-footer {
 }
 
 .address-saved button span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
+
+/* Saved address row: tap the address to use it, the bin to delete it. */
+.address-saved-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.address-saved .address-saved-row .address-saved-pick { flex: 1; min-width: 0; }
+.address-saved .address-saved-row .address-saved-delete {
+  flex: none;
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+.address-saved .address-saved-row .address-saved-delete svg { color: #b91c1c; }
 
 .address-saved .address-saved-toggle {
   border-style: dashed;
