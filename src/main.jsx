@@ -1,3 +1,10 @@
+// Nunito is bundled with the app (no request to Google before the page shows).
+import "@fontsource/nunito/latin-400.css";
+import "@fontsource/nunito/latin-500.css";
+import "@fontsource/nunito/latin-600.css";
+import "@fontsource/nunito/latin-700.css";
+import "@fontsource/nunito/latin-800.css";
+import "@fontsource/nunito/latin-900.css";
 import { StrictMode, Suspense, lazy } from "react";
 import HokadaLoader from "./components/HokadaLoader";
 import SplashScreen from "./components/SplashScreen";

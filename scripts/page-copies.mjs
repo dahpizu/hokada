@@ -28,18 +28,18 @@ const pages = {
   "404.html": page,
   // Root address: the Download front page.
   "index.html": withPreview(page, {
-    title: "Download HOKADA — Delivery across Lagos",
-    description: "Get HOKADA to send parcels and shopping across Lagos, or HOKADA Rider to deliver and earn.",
+    title: "HOKADA — Buy anything. We'll bring it.",
+    description: "Supermarket shopping, parcels and pets delivered across Lagos. Free app for Android and iPhone, no app store needed.",
     url: `${SITE}/`,
   }),
   "app/index.html": withPreview(page, {
     title: "HOKADA — Fast. Safe. Delivered.",
-    description: "Parcels and supermarket shopping delivered across Lagos.",
+    description: "Supermarket shopping, parcels and pets delivered across Lagos. Track your rider live.",
     url: `${SITE}/app/`,
   }),
   "rider/index.html": withPreview(page, {
     title: "HOKADA Rider — Deliver. Earn. Grow.",
-    description: "Deliver parcels and shopping across Lagos. Withdraw your earnings any time.",
+    description: "Riders wanted in Lagos. Deliver parcels, shopping and pets with your bike, and withdraw your earnings any time.",
     url: `${SITE}/rider/`,
     image: `${SITE}/hokada-rider-share.png`,
     icon: "/hokada-rider-icon.svg",
