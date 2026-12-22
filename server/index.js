@@ -1721,7 +1721,8 @@ setInterval(sweepStaleOrders, 5 * 60 * 1000).unref();
 // A paid order nobody has accepted after 5 minutes: tell approved riders who
 // are offline (and whose vehicle suits the job) to go online. Once per order.
 // Instant orders don't wake riders between 10pm and 6am Lagos time.
-const OFFLINE_NUDGE_AFTER_MS = 5 * 60 * 1000;
+// Offline riders hear about a waiting job about a minute after online riders.
+const OFFLINE_NUDGE_AFTER_MS = 60 * 1000;
 
 function isLagosQuietHours(now = Date.now()) {
   const hour = new Date(now + 60 * 60 * 1000).getUTCHours(); // Lagos is UTC+1
@@ -1792,7 +1793,7 @@ async function nudgeOfflineRiders() {
     console.error("Offline rider alert failed:", error.message);
   }
 }
-setInterval(nudgeOfflineRiders, 2 * 60 * 1000).unref();
+setInterval(nudgeOfflineRiders, 30 * 1000).unref();
 setTimeout(releaseScheduledDeliveries, 15 * 1000).unref();
 
 async function announceNewOrder(deliveryId) {

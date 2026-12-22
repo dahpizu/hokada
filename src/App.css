@@ -16945,3 +16945,103 @@ body:has(.home-bg) .app-footer a { color: #fdba74; }
   color: #4b5563;
   font-size: 13px;
 }
+
+/* Rider: "New job" pop-up */
+.rider-job-alert-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9600;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(10, 15, 26, 0.55);
+  animation: announcement-fade 0.2s ease both;
+}
+.rider-job-alert {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 380px;
+  padding: 26px 20px 18px;
+  border-radius: 26px;
+  background: #fff;
+  color: #14213d;
+  text-align: center;
+  box-shadow: 0 24px 60px rgba(10, 15, 26, 0.4);
+  animation: announcement-rise 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rider-job-alert-icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  color: #fff;
+  animation: hk-rider-pulse 1.6s ease-in-out infinite;
+}
+.rider-job-alert h2 { margin: 4px 0 0; font-size: 21px; }
+.rider-job-alert-km { margin: 0; color: #c2410c; font-weight: 800; }
+.rider-job-alert-route {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin: 6px 0 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: #fff7ed;
+  list-style: none;
+  text-align: left;
+}
+.rider-job-alert-route li { display: flex; gap: 8px; align-items: flex-start; font-weight: 700; font-size: 14.5px; }
+.rider-job-alert-route svg { flex: none; margin-top: 2px; color: #ea580c; }
+.rider-job-alert-route small { display: block; color: #6b7280; font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
+.rider-job-alert-view {
+  width: 100%;
+  min-height: 52px;
+  border: 0;
+  border-radius: 16px;
+  background: #14213d;
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.rider-job-alert-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: #f1f5f9;
+  color: #14213d;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rider-job-alert-backdrop, .rider-job-alert, .rider-job-alert-icon { animation: none; }
+}
+
+/* Live tracking / "Finding your rider": same side margins as other pages,
+   boxes fit the screen, and the LIVE badge is a full pill (not the tiny dot). */
+.tracking-page .page-content { display: grid; gap: 14px; min-width: 0; }
+.tracking-page .page-content > * { margin-top: 0; margin-bottom: 0; min-width: 0; }
+.tracking-page .section-heading h1 { font-size: clamp(26px, 7vw, 34px); line-height: 1.15; margin: 4px 0 0; }
+.tracking-page .tracking-status-text { flex: 1; min-width: 0; }
+.tracking-page .tracking-status-card .live-dot {
+  flex: none;
+  width: auto;
+  height: auto;
+  box-shadow: none;
+  animation: none;
+  background: #fff4e9;
+  color: #c2410c;
+}
+.tracking-page .tracking-status-card .live-dot::before { animation: livePulse 1.8s infinite; }
+.tracking-page .success-banner { margin: 0; }

@@ -2619,7 +2619,7 @@ function TrackingPage({
   }
 
   return (
-    <div className="page-shell">
+    <div className="page page-shell tracking-page">
       <div className="page-content">
         {isMatchingRider && (
           <div className="success-banner">

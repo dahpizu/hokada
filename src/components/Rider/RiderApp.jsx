@@ -26,6 +26,7 @@ import { scrollToTop } from "../../lib/scrollToTop";
 import NotificationPrompt from "../NotificationPrompt";
 import InstallPrompt from "../InstallPrompt";
 import AnnouncementBanner from "../AnnouncementBanner";
+import RiderJobAlert from "./RiderJobAlert";
 import { describeSchedule } from "../../../shared/deliverySlots.js";
 import { isChatAvailableStatus } from "../../../shared/deliveryState.js";
 import { isPet, packageLabel } from "../../../shared/pricing.js";
@@ -808,6 +809,15 @@ export default function RiderApp() {
         <NotificationPrompt app="rider" apiRequest={riderApiRequest} />
         <PasskeyOffer client={supabase} app="rider" />
         <AnnouncementBanner audience="riders" apiRequest={riderApiRequest} />
+        {isOnline && !activeDelivery && (
+          <RiderJobAlert
+            job={availableDelivery}
+            onView={() => {
+              setTab("jobs");
+              window.setTimeout(() => document.querySelector(".rider-job-card")?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+            }}
+          />
+        )}
 
         {riderProfile?.approval_status === "approved" && (
           <button
