@@ -940,6 +940,40 @@ async function personName(userId, role) {
   return data?.full_name || null;
 }
 
+// Wrong delivery codes are saved in the activity log too, so the lock still
+// holds after the server restarts.
+const WRONG_CODE_KIND = "delivery_code_wrong";
+async function checkDeliveryCode(delivery, riderId, typed) {
+  try {
+    const { data } = await supabase
+      .from("activity_log")
+      .select("created_at")
+      .eq("user_id", riderId)
+      .eq("kind", WRONG_CODE_KIND)
+      .like("summary", `%(order ${delivery.id})`)
+      .gte("created_at", new Date(Date.now() - 10 * 60 * 1000).toISOString())
+      .limit(20);
+    handover.rememberWrong(delivery.id, (data || []).map((row) => Date.parse(row.created_at)));
+  } catch (error) {
+    console.error("Wrong-code history failed:", error.message);
+  }
+  let counted = false;
+  const problem = handover.checkCode(delivery.id, typed, () => {
+    counted = true;
+  });
+  if (counted) {
+    const { error } = await supabase.from("activity_log").insert({
+      user_id: riderId,
+      user_role: "rider",
+      user_name: delivery.rider_name || null,
+      kind: WRONG_CODE_KIND,
+      summary: `Typed a wrong delivery code (order ${delivery.id})`,
+    });
+    if (error) console.error("Wrong-code log failed:", error.message);
+  }
+  return problem;
+}
+
 function logActivity({ userId, role, name, byAdmin = false, kind, summary }) {
   if (!supabase) return;
   (async () => {
@@ -2711,7 +2745,7 @@ app.post("/api/rider/deliveries/:deliveryId/status", requireRider, async (req, r
       return res.status(409).json({ error: "Payment must be confirmed before completing this delivery." });
     }
     if (nextStatus === "delivered" && handover.needsCode(current)) {
-      const problem = handover.checkCode(current.id, req.body?.code);
+      const problem = await checkDeliveryCode(current, req.rider.id, req.body?.code);
       if (problem) {
         if (/Too many/.test(problem)) {
           push.toAdmins({

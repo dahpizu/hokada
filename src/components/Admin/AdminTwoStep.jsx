@@ -1,6 +1,25 @@
 import { useEffect, useState } from "react";
 import { KeyRound, Smartphone } from "lucide-react";
+import QRCode from "qrcode";
 import { supabase } from "../../lib/supabase";
+
+// Supabase's own QR picture is raw SVG text that some browsers won't show,
+// so draw a clean QR picture from the authenticator link instead.
+async function qrPicture(totp) {
+  if (totp?.uri) {
+    try {
+      return await QRCode.toDataURL(totp.uri, { width: 480, margin: 1, errorCorrectionLevel: "M" });
+    } catch {
+      // Fall back to Supabase's picture below.
+    }
+  }
+  const raw = String(totp?.qr_code || "");
+  const comma = raw.indexOf(",");
+  if (raw.startsWith("data:image/svg+xml") && comma > 0 && !/;base64,/.test(raw.slice(0, comma + 1))) {
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(raw.slice(comma + 1))}`;
+  }
+  return raw;
+}
 
 /*
  * Two-step login for the admin: the first time, scan a QR code with an
@@ -37,7 +56,7 @@ export default function AdminTwoStep({ email, onDone, onSignOut, leaveLabel = "S
         if (enrollError) throw enrollError;
         if (active) {
           setFactorId(enrolled.id);
-          setSetup({ qr: enrolled.totp.qr_code, secret: enrolled.totp.secret });
+          setSetup({ qr: await qrPicture(enrolled.totp), secret: enrolled.totp.secret });
         }
       } catch (prepareError) {
         if (active) setError(prepareError.message || "Could not start two-step login.");

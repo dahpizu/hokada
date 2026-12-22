@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { riderSupabase as supabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
-import CheckEmail, { CreatingAccount } from "../CheckEmail";
+import CheckEmail, { CreatingAccount, ResetLinkSent } from "../CheckEmail";
 import { emailHasAccount, friendlySignUpError, isExistingAccount, signInFailure, wrongPasswordOrNew } from "../../lib/signUp";
 import NewHereHint from "../NewHereHint";
 import { PasskeySignIn } from "../PasskeyButtons";
@@ -52,6 +52,7 @@ export default function RiderAuth({ onLogin }) {
   const [showPassword, setShowPassword] = useState(false);
   // Still waiting for an email link tapped since sign-up? Keep waiting here.
   const [sentTo, setSentTo] = useState(() => loadSignupWait("rider")?.email || "");
+  const [resetSentTo, setResetSentTo] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
   const [maybeNew, setMaybeNew] = useState(false);
   const emailError = emailTouched ? emailProblem(email) : null;
@@ -258,9 +259,7 @@ export default function RiderAuth({ onLogin }) {
         throw resetError;
       }
 
-      setMessage(
-        "Password reset link sent. Check your email and follow the link to create a new password."
-      );
+      setResetSentTo(email.trim());
     } catch (resetError) {
       setError(
         resetError.message || "Could not send the password reset email."
@@ -291,7 +290,17 @@ export default function RiderAuth({ onLogin }) {
           </p>
         </div>
 
-        {sentTo ? (
+        {resetSentTo ? (
+          <ResetLinkSent
+            client={supabase}
+            email={resetSentTo}
+            redirectTo={`${window.location.origin}${window.location.pathname}`}
+            onBack={() => {
+              setResetSentTo("");
+              switchMode("login");
+            }}
+          />
+        ) : sentTo ? (
           <CheckEmail
             client={supabase}
             app="rider"

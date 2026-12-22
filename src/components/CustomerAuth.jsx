@@ -6,7 +6,7 @@ import { ArrowRight, Bike, Eye, EyeOff, Lock, Mail, Phone, User } from "lucide-r
 import { supabase } from "../lib/supabase";
 import SocialSignIn from "./SocialSignIn";
 import { PasskeySignIn } from "./PasskeyButtons";
-import CheckEmail, { CreatingAccount } from "./CheckEmail";
+import CheckEmail, { CreatingAccount, ResetLinkSent } from "./CheckEmail";
 import { emailHasAccount, friendlySignUpError, isExistingAccount, signInFailure, wrongPasswordOrNew } from "../lib/signUp";
 import NewHereHint from "./NewHereHint";
 import { isStrongPassword } from "../lib/passwordRules";
@@ -57,6 +57,7 @@ export default function CustomerAuth({ onAuthenticated }) {
   const [successMessage, setSuccessMessage] = useState("");
   // Still waiting for an email link tapped since sign-up? Keep waiting here.
   const [sentTo, setSentTo] = useState(() => loadSignupWait("customer")?.email || "");
+  const [resetSentTo, setResetSentTo] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
   const [maybeNew, setMaybeNew] = useState(false);
   const emailError = emailTouched ? emailProblem(email) : null;
@@ -96,6 +97,8 @@ export default function CustomerAuth({ onAuthenticated }) {
     turnstileRef.current?.reset();
   }
 
+  const resetRedirect = `${window.location.origin}${import.meta.env.BASE_URL}app/`;
+
   async function handleForgotPassword() {
     setErrorMessage("");
     setSuccessMessage("");
@@ -116,13 +119,11 @@ export default function CustomerAuth({ onAuthenticated }) {
     try {
       setLoading(true);
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-        redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}app/`,
+        redirectTo: resetRedirect,
         captchaToken,
       });
       if (error) throw error;
-      setSuccessMessage(
-        `If ${email.trim()} has a HOKADA account, we've sent it a link to reset your password. Check your inbox and spam folder.`
-      );
+      setResetSentTo(email.trim().toLowerCase());
     } catch (error) {
       setErrorMessage(error?.message || "Could not send the reset email. Please try again.");
     } finally {
@@ -322,7 +323,19 @@ export default function CustomerAuth({ onAuthenticated }) {
             </p>
           </div>
 
-          {sentTo ? (
+          {resetSentTo ? (
+            <ResetLinkSent
+              client={supabase}
+              email={resetSentTo}
+              redirectTo={resetRedirect}
+              onBack={() => {
+                setResetSentTo("");
+                setMode("login");
+                setErrorMessage("");
+                setSuccessMessage("");
+              }}
+            />
+          ) : sentTo ? (
             <CheckEmail
               client={supabase}
               app="customer"

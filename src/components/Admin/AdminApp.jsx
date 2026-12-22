@@ -3,6 +3,8 @@ import { applyPrices } from "../../lib/prices";
 import HokadaLoader from "../HokadaLoader";
 import { Turnstile } from "@marsidev/react-turnstile";
 import AdminTwoStep from "./AdminTwoStep";
+import { PasskeyOffer, PasskeySettings, PasskeySignIn } from "../PasskeyButtons";
+import { passkeysSupported } from "../../lib/passkeys";
 import {
   ShieldCheck,
   Activity as ActivityIcon,
@@ -39,6 +41,8 @@ import {
   MapPin,
   ImagePlus,
   Store,
+  ScanFace,
+  X,
 } from "lucide-react";
 import NotificationPrompt from "../NotificationPrompt";
 import { WhatsAppIcon } from "../WhatsAppButton";
@@ -194,6 +198,7 @@ function AdminSignIn() {
   return (
     <form className="admin-signin" onSubmit={signIn}>
       {idleNote && <p className="admin-idle-note">You were signed out after 30 minutes without activity, to keep HOKADA safe.</p>}
+      <PasskeySignIn client={supabase} app="admin" />
       <label>
         Email
         <input
@@ -254,6 +259,7 @@ export default function AdminApp() {
   const [twoStepDone, setTwoStepDone] = useState(false);
   const [twoStepOn, setTwoStepOn] = useState(false);
   const [settingUpTwoStep, setSettingUpTwoStep] = useState(false);
+  const [faceIdOpen, setFaceIdOpen] = useState(false);
   const [adminCheck, setAdminCheck] = useState(0);
   const [tab, setTab] = useState(() => {
     // "#/money/banks" opens Money at the bank accounts list.
@@ -365,6 +371,12 @@ export default function AdminApp() {
         </div>
         <span className="admin-header-right">
           <span className="admin-email">{session.user.email}</span>
+          {passkeysSupported() && (
+            <button type="button" className="admin-signout" aria-label="Face ID sign-in" onClick={() => setFaceIdOpen(true)}>
+              <ScanFace size={16} />
+              <span className="admin-signout-text">Face ID</span>
+            </button>
+          )}
           <button
             type="button"
             className="admin-signout"
@@ -409,6 +421,22 @@ export default function AdminApp() {
               }}
               onSignOut={() => setSettingUpTwoStep(false)}
             />
+          </div>
+        </div>
+      )}
+
+      {/* Once per device: offer Face ID / fingerprint instead of the password. */}
+      {!settingUpTwoStep && !faceIdOpen && <PasskeyOffer client={supabase} app="admin" />}
+      {faceIdOpen && (
+        <div className="admin-two-step-overlay" role="dialog" aria-modal="true" aria-label="Face ID sign-in">
+          <div className="admin-gate-card admin-faceid-card">
+            <button type="button" className="admin-faceid-close" onClick={() => setFaceIdOpen(false)} aria-label="Close">
+              <X size={18} />
+            </button>
+            <PasskeySettings client={supabase} app="admin" />
+            {twoStepOn && (
+              <p className="admin-faceid-note">Two-step login is on, so the 6-digit code is still asked after Face ID.</p>
+            )}
           </div>
         </div>
       )}

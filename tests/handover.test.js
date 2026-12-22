@@ -44,3 +44,22 @@ test("share token with odd characters is refused, not a crash", () => {
   assert.equal(h.readShareToken(`${id}.${"é".repeat(22)}`), null);
   assert.equal(h.readShareToken(`${id}.${"é".repeat(11)}`), null);
 });
+
+test("wrong codes saved before a restart still lock the order", () => {
+  const before = createHandover("secret-a");
+  const wrongCode = before.code(id) === "0000" ? "1111" : "0000";
+  let saved = 0;
+  for (let i = 0; i < 3; i += 1) before.checkCode(id, wrongCode, () => (saved += 1));
+  assert.equal(saved, 3);
+
+  const after = createHandover("secret-a"); // fresh server
+  const now = Date.now();
+  after.rememberWrong(id, [now - 60000, now - 30000, now - 1000]);
+  assert.match(after.checkCode(id, wrongCode), /1 try left/);
+  assert.match(after.checkCode(id, wrongCode), /Too many/);
+  assert.match(after.checkCode(id, after.code(id)), /Too many/);
+
+  const old = createHandover("secret-a");
+  old.rememberWrong(id, [now - 11 * 60000, now - 11 * 60000]); // over 10 minutes ago
+  assert.equal(old.checkCode(id, old.code(id)), null);
+});

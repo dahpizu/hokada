@@ -41,8 +41,16 @@ export function createHandover(secret) {
     showCode(delivery) {
       return this.needsCode(delivery) && (ACTIVE.includes(delivery.status) || delivery.status === "delivered");
     },
-    // Returns null when right, or the message to show the rider.
-    checkCode(deliveryId, typed) {
+    // After a restart: rebuild the wrong-code count from saved attempt times (ms).
+    rememberWrong(deliveryId, times) {
+      if (wrong.has(deliveryId)) return;
+      const now = Date.now();
+      const recent = (times || []).filter((time) => Number.isFinite(time) && time > now - LOCK_MS).sort((a, b) => a - b);
+      if (recent.length) wrong.set(deliveryId, { count: recent.length, until: recent[0] + LOCK_MS });
+    },
+    // Returns null when right, or the message to show the rider. onWrong runs
+    // for each wrong code that counts towards the lock.
+    checkCode(deliveryId, typed, onWrong) {
       const now = Date.now();
       const tries = wrong.get(deliveryId);
       if (tries && tries.until > now && tries.count >= MAX_WRONG) {
@@ -58,6 +66,7 @@ export function createHandover(secret) {
       }
       const next = tries && tries.until > now ? { count: tries.count + 1, until: tries.until } : { count: 1, until: now + LOCK_MS };
       wrong.set(deliveryId, next);
+      onWrong?.();
       const left = MAX_WRONG - next.count;
       return left > 0
         ? `That code isn't right. Check it with the receiver (${left} ${left === 1 ? "try" : "tries"} left).`
