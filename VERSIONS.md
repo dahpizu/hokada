@@ -3,6 +3,14 @@
 The version shown in the apps ("Version 1.1" at the bottom of the screen) goes
 up by 0.1 with every big release. Small fixes keep the same number.
 
+## 1.2 · 22 December 2026
+
+- **Rider app, new look.** The rider app now uses the hokada.ng colours: navy
+  background with the Lagos skyline, orange buttons and highlights, glass header
+  and bottom tabs. Cards rise in gently, the active delivery has a moving orange
+  edge and route line, and the trip steps glow as the rider moves through them.
+- **Live GPS card** is tidier, with plain messages when location is off or slow.
+
 ## 1.1 · 22 December 2026
 
 - **Find a rider first, then pay.** Express deliveries and shopping go to riders

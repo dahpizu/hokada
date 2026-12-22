@@ -7,6 +7,7 @@ import { PasskeyOffer } from "../PasskeyButtons";
 import SetNewPassword from "../SetNewPassword";
 import { riderApiRequest } from "../../lib/riderApi";
 import NotificationBell from "../NotificationBell";
+import LagosSkyline from "../LagosSkyline.jsx";
 import { VEHICLE_TYPES } from "../../../shared/vehicles.js";
 import RiderTrackingChat from "./RiderTrackingChat";
 import RiderAuth from "./RiderAuth";
@@ -150,7 +151,7 @@ export default function RiderApp() {
     root.classList.toggle("rider-offline", !isOnline);
     const meta = document.querySelector('meta[name="theme-color"]');
     const previous = meta?.getAttribute("content");
-    meta?.setAttribute("content", isOnline ? "#047857" : "#334155");
+    meta?.setAttribute("content", "#14213d");
     return () => {
       root.classList.remove("rider-online", "rider-offline");
       if (meta && previous) meta.setAttribute("content", previous);
@@ -742,6 +743,13 @@ export default function RiderApp() {
 
   return (
     <div className={`rider-app ${isOnline ? "is-online" : "is-offline"}`}>
+      {/* hokada.ng background: navy sky, slow glowing colours, Lagos skyline. */}
+      <div className="rider-bg" aria-hidden="true">
+        <span className="rider-bg-blob rider-bg-blob-a" />
+        <span className="rider-bg-blob rider-bg-blob-b" />
+        <span className="rider-bg-blob rider-bg-blob-c" />
+        <LagosSkyline className="rider-bg-skyline" />
+      </div>
       <header className="rider-header">
         <div className="rider-header-brand">
           <img src={`${import.meta.env.BASE_URL}hokada-rider-icon.svg`} alt="" className="rider-header-icon" />

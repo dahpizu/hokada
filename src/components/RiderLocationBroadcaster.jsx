@@ -24,7 +24,7 @@ export default function RiderLocationBroadcaster({
 
     if (!supabase) {
       setStatus("offline");
-      setError("Supabase has not been configured.");
+      setError("Live tracking isn't available right now.");
       return;
     }
 
@@ -104,7 +104,13 @@ export default function RiderLocationBroadcaster({
           );
 
           setStatus("error");
-          setError(locationError.message);
+          setError(
+            locationError.code === 1
+              ? "Location is off for HOKADA Rider. Allow location in your phone settings so the customer can follow the trip."
+              : locationError.code === 2
+                ? "Your phone can't find your location. Move somewhere with open sky."
+                : "GPS is slow to answer. Still trying…"
+          );
         },
         {
           enableHighAccuracy: true,
@@ -138,7 +144,7 @@ export default function RiderLocationBroadcaster({
           <Radio size={18} />
         </div>
 
-        <div>
+        <div className="hokada-rider-gps-title">
           <strong>Live GPS tracking</strong>
 
           <span>
@@ -147,7 +153,7 @@ export default function RiderLocationBroadcaster({
               : status === "error"
               ? "GPS connection problem"
               : status === "offline"
-              ? "Supabase unavailable"
+              ? "Live tracking unavailable"
               : status === "connecting"
               ? "Starting GPS..."
               : "Connecting to GPS..."}
@@ -159,29 +165,13 @@ export default function RiderLocationBroadcaster({
         </div>
       </div>
 
-      {lastLocation && (
-        <div className="hokada-rider-gps-location">
-          <div>
-            <span>Latitude</span>
-            <strong>{lastLocation.lat.toFixed(6)}</strong>
-          </div>
-
-          <div>
-            <span>Longitude</span>
-            <strong>{lastLocation.lng.toFixed(6)}</strong>
-          </div>
-
-          <div>
-            <span>Accuracy</span>
-            <strong>{Math.round(lastLocation.accuracy || 0)} m</strong>
-          </div>
-        </div>
-      )}
-
       {status === "connected" && (
         <div className="hokada-rider-gps-secure">
           <ShieldCheck size={15} />
-          <span>Location sharing is active</span>
+          <span>
+            Location sharing is on
+            {lastLocation?.accuracy ? ` · accurate to about ${Math.round(lastLocation.accuracy)} m` : ""}
+          </span>
         </div>
       )}
 

@@ -17617,3 +17617,284 @@ body:has(.home-bg) .app-footer a { color: #fdba74; }
   box-shadow: none !important;
   background: transparent !important;
 }
+
+/* =========================================================
+   Rider app, hokada.ng look (v1.2): navy sky with slow orange and blue
+   glows and the Lagos skyline behind white cards; orange actions.
+   ========================================================= */
+.rider-app.is-online,
+.rider-app.is-offline {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+}
+.rider-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(700px 420px at 90% -10%, #2a4a8a 0%, transparent 60%),
+    linear-gradient(180deg, #14213d 0%, #1d3564 100%);
+  transition: filter 0.6s ease;
+}
+.rider-app.is-offline .rider-bg { filter: saturate(0.55) brightness(0.85); }
+.rider-bg-blob { position: absolute; border-radius: 50%; filter: blur(60px); }
+.rider-bg-blob-a {
+  width: 340px; height: 340px; left: -140px; top: 120px;
+  background: #f97316; opacity: 0.38;
+  animation: hk-float 14s ease-in-out infinite;
+}
+.rider-bg-blob-b {
+  width: 300px; height: 300px; right: -120px; top: 42%;
+  background: #3b82f6; opacity: 0.3;
+  animation: hk-float 18s ease-in-out infinite reverse;
+}
+.rider-bg-blob-c {
+  width: 220px; height: 220px; left: 35%; bottom: 120px;
+  background: #fb923c; opacity: 0.22;
+  animation: hk-float 11s ease-in-out infinite;
+}
+.rider-app.is-online .rider-bg-blob-b { background: #10b981; opacity: 0.22; }
+.rider-bg-skyline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  width: 100%;
+  height: 150px;
+  fill: #fff;
+  opacity: 0.08;
+}
+.rider-bg-skyline .hk-rib { fill: none; stroke: #fdba74; stroke-width: 3; }
+.rider-bg-skyline .hk-window { fill: #fdba74; }
+
+/* Top bar: dark glass over the sky; brand never cut off. */
+.rider-app.is-online .rider-header,
+.rider-app.is-offline .rider-header {
+  background: rgba(20, 33, 61, 0.78);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  animation: none;
+}
+.rider-app .rider-brand,
+.rider-app .rider-brand span,
+.rider-app .rider-subtitle { color: #fff; }
+.rider-app .rider-brand span { color: #fb923c; }
+.rider-app .rider-subtitle { opacity: 0.7; }
+.rider-app .rider-header-brand { min-width: 0; }
+.rider-app .rider-header-brand > div { min-width: 0; }
+.rider-app .rider-brand { white-space: nowrap; }
+@media (max-width: 430px) {
+  .rider-app .rider-subtitle { display: none; }
+  .rider-app .rider-brand { font-size: 17px; }
+  .rider-app .rider-header-actions .app-update-mid { display: none; }
+  .rider-app .rider-header-actions .app-update-short { display: inline; }
+}
+
+/* Online strip: glass, with a pulsing dot. */
+.rider-app.is-online .rider-status-strip,
+.rider-app.is-offline .rider-status-strip {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.rider-app.is-online .rider-status-dot { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); animation: rider-dot-pulse 1.8s ease-out infinite; }
+@keyframes rider-dot-pulse {
+  70% { box-shadow: 0 0 0 9px rgba(16, 185, 129, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}
+
+/* Headings that sit on the sky are white. */
+.rider-app .rider-section-heading h1 { color: #fff; }
+.rider-app .rider-section-heading .rider-eyebrow { color: #fdba74; }
+.rider-app .rider-section-heading .rider-refresh-button,
+.rider-app .rider-section-heading > button {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+.rider-app .app-footer { background: transparent; color: rgba(255, 255, 255, 0.6); }
+
+/* Big online switch: navy glass, green when online. */
+.rider-app .rider-big-switch.online {
+  background: linear-gradient(135deg, rgba(4, 120, 87, 0.92), rgba(16, 185, 129, 0.88));
+  box-shadow: 0 18px 40px rgba(4, 120, 87, 0.35);
+}
+.rider-app .rider-big-switch.offline {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+/* Cards: white, rounded, lifted off the sky; they rise in one after another. */
+.rider-app .rider-active-card,
+.rider-app .rider-pickup-section,
+.rider-app .rider-dropoff-section,
+.rider-app .hokada-rider-gps-card,
+.rider-app .rider-job-card,
+.rider-app .rider-empty-card,
+.rider-app .rider-waiting-pay {
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 24px;
+  box-shadow: 0 22px 50px rgba(5, 10, 25, 0.35);
+}
+.rider-app .rider-content > * { animation: hk-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.rider-app .rider-content > *:nth-child(2) { animation-delay: 0.06s; }
+.rider-app .rider-content > *:nth-child(3) { animation-delay: 0.12s; }
+.rider-app .rider-content > *:nth-child(4) { animation-delay: 0.18s; }
+.rider-app .rider-content > *:nth-child(5) { animation-delay: 0.24s; }
+.rider-app .rider-content > *:nth-child(n + 6) { animation-delay: 0.3s; }
+
+/* Active delivery card: orange top edge, orange pickup, navy drop-off,
+   and a moving dashed line between them. */
+.rider-app .rider-active-card {
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+}
+.rider-app .rider-active-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 5px;
+  background: linear-gradient(90deg, #f97316, #fb923c, #fdba74, #f97316);
+  background-size: 300% 100%;
+  animation: hk-shine 5s linear infinite;
+}
+.rider-app .rider-status-pill {
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1px solid #fed7aa;
+}
+.rider-app .rider-route-icon.pickup { background: #fff7ed; color: #f97316; }
+.rider-app .rider-route-icon.dropoff { background: #eef2ff; color: #1d3564; }
+.rider-app .rider-route-line {
+  background: none;
+  border-left: 2px dashed #fdba74;
+  animation: rider-route-flow 1.2s linear infinite;
+}
+@keyframes rider-route-flow { to { border-left-color: #f97316; } }
+.rider-app .rider-call-button {
+  background: #fff7ed;
+  color: #f97316;
+  transition: transform 0.15s ease;
+}
+.rider-app .rider-call-button:active { transform: scale(0.92); }
+
+/* Pickup and drop-off: orange header icon, progress that glows, and a navy
+   action panel with an orange button that shines. */
+.rider-app .rider-pickup-icon,
+.rider-app .rider-dropoff-icon {
+  background: linear-gradient(135deg, #f97316, #fb923c);
+  color: #fff;
+  box-shadow: 0 10px 22px rgba(249, 115, 22, 0.35);
+}
+.rider-app .rider-pickup-step.completed .rider-pickup-step-icon,
+.rider-app .rider-dropoff-step.active .rider-dropoff-step-icon {
+  background: #f97316;
+  border-color: #f97316;
+  color: #fff;
+  box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.5);
+  animation: rider-step-glow 2s ease-out infinite;
+}
+.rider-app .rider-pickup-step.completed::after { background: #f97316; }
+@keyframes rider-step-glow {
+  70% { box-shadow: 0 0 0 10px rgba(249, 115, 22, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0); }
+}
+.rider-app .rider-pickup-action,
+.rider-app .rider-dropoff-action {
+  background: linear-gradient(135deg, #14213d, #1d3564);
+  border-radius: 20px;
+}
+.rider-app .rider-pickup-action-icon,
+.rider-app .rider-dropoff-action-icon {
+  background: rgba(249, 115, 22, 0.16);
+  color: #fb923c;
+}
+.rider-app .rider-pickup-button,
+.rider-app .rider-dropoff-button {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #f97316, #fb923c);
+  color: #fff;
+  box-shadow: 0 12px 26px rgba(249, 115, 22, 0.4);
+}
+.rider-app .rider-pickup-button::after,
+.rider-app .rider-dropoff-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: rider-button-shine 3.2s ease-in-out infinite;
+}
+@keyframes rider-button-shine { 60%, 100% { transform: translateX(100%); } }
+.rider-app .rider-pickup-button:disabled,
+.rider-app .rider-dropoff-button:disabled { opacity: 0.6; box-shadow: none; }
+
+/* GPS card: white like the rest, status in plain words. */
+.rider-app .hokada-rider-gps-card { background: #fff; color: #14213d; }
+.rider-app .hokada-rider-gps-header { display: flex; align-items: center; gap: 12px; }
+.rider-app .hokada-rider-gps-title { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.rider-app .hokada-rider-gps-title strong { color: #14213d; }
+.rider-app .hokada-rider-gps-title span { color: #6b7280; }
+.rider-app .hokada-rider-gps-icon { background: #fff7ed; color: #f97316; }
+.rider-app .hokada-rider-gps-status { color: #9ca3af; }
+.rider-app .hokada-rider-gps-error {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.rider-app .hokada-rider-gps-secure { color: #047857; }
+
+/* Bottom tabs: white glass. */
+.rider-app .rider-tabs {
+  background: rgba(255, 255, 255, 0.94);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rider-bg-blob,
+  .rider-app .rider-content > *,
+  .rider-app .rider-active-card::before,
+  .rider-app .rider-route-line,
+  .rider-app .rider-pickup-button::after,
+  .rider-app .rider-dropoff-button::after,
+  .rider-app .rider-status-dot,
+  .rider-app .rider-pickup-step.completed .rider-pickup-step-icon,
+  .rider-app .rider-dropoff-step.active .rider-dropoff-step-icon { animation: none; }
+}
+
+/* Rider app (v1.2): navy behind the whole page, online or offline; GPS card header in one row. */
+html.rider-online,
+html.rider-online body,
+html.rider-offline,
+html.rider-offline body {
+  background: #14213d;
+}
+.rider-app .hokada-rider-gps-header {
+  flex-direction: row;
+  align-items: center;
+  text-align: left;
+}
+.rider-app.is-online .rider-tabs,
+.rider-app.is-offline .rider-tabs {
+  background: rgba(20, 33, 61, 0.86);
+  border-top-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 -12px 30px rgba(10, 18, 36, 0.35);
+}
+.rider-app .rider-tabs button { color: rgba(255, 255, 255, 0.62); background: transparent; }
+.rider-app .rider-tabs button.active {
+  color: #fff;
+  background: linear-gradient(135deg, #f97316, #fb923c);
+  box-shadow: 0 8px 20px rgba(249, 115, 22, 0.35);
+}
