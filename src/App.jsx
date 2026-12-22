@@ -21,6 +21,7 @@ import { canCustomerCancel, canRefundCancel, cancellationFeeFor } from "../share
 import ErrandBookingPage from "./components/Errand/ErrandBookingPage";
 import { CustomerBankAccount, HokadaChangeBadge, HokadaChangeCard } from "./components/Wallet/HokadaChange";
 import RiderArt from "./components/RiderArt.jsx";
+import LagosSkyline from "./components/LagosSkyline.jsx";
 import MyAddresses from "./components/MyAddresses";
 import { supportWhatsAppLink } from "../shared/support.js";
 import { WhatsAppIcon } from "./components/WhatsAppButton";
@@ -57,7 +58,7 @@ import {
   packageLabel,
 } from "../shared/pricing.js";
 import AppUpdateButton from "./components/AppUpdateButton";
-import { trackVisit } from "./lib/visits";
+import { trackVisit, trackVisitsOnReturn } from "./lib/visits";
 import HandoverCard from "./components/Orders/HandoverCard";
 import { addressProblem } from "../shared/addressCheck.js";
 
@@ -548,6 +549,8 @@ function App() {
     if (authLoading) return;
     trackVisit("customer", supabase);
   }, [authLoading, visitUserId]);
+
+  useEffect(() => trackVisitsOnReturn("customer", supabase), []);
 
   // New customers get a welcome email (the server sends it once).
   useEffect(() => {
@@ -1737,6 +1740,12 @@ function HomeBackdrop() {
       <span className="home-bg-blob home-bg-blob-b" aria-hidden="true" />
       <span className="home-bg-blob home-bg-blob-c" aria-hidden="true" />
       <div className="home-bg-bottom">
+        <div className="home-bg-lagos" aria-hidden="true">
+          <div className="home-bg-lagos-track">
+            <LagosSkyline className="home-bg-skyline" />
+            <LagosSkyline className="home-bg-skyline" />
+          </div>
+        </div>
         <div className="home-bg-road" aria-hidden="true">
           <div className="home-bg-rider">
             <RiderArt />

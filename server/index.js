@@ -5391,6 +5391,7 @@ async function usageFacts(userIds, appName) {
   const visitRows = [];
   const notified = new Set();
   const faceId = new Set();
+  const appleApp = new Set();
   // In batches, so the request stays short however many people there are.
   for (let start = 0; start < ids.length; start += 150) {
     const batch = ids.slice(start, start + 150);
@@ -5404,17 +5405,21 @@ async function usageFacts(userIds, appName) {
           .order("created_at", { ascending: false })
           .order("id")
       ),
-      supabase.from("push_subscriptions").select("user_id").eq("app", appName).in("user_id", batch),
+      supabase.from("push_subscriptions").select("user_id, endpoint").eq("app", appName).in("user_id", batch),
       supabase.from("passkeys").select("user_id").in("user_id", batch),
     ]);
     for (const result of [visits, subs, keys]) if (result.error) throw result.error;
     visitRows.push(...visits.data);
-    for (const row of subs.data) notified.add(row.user_id);
+    for (const row of subs.data) {
+      notified.add(row.user_id);
+      // On iPhone and iPad, notifications only work in the installed app.
+      if (/^https:\/\/web\.push\.apple\.com\//.test(row.endpoint || "")) appleApp.add(row.user_id);
+    }
     for (const row of keys.data) faceId.add(row.user_id);
   }
   visitRows.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   for (const id of ids) {
-    facts.set(id, { mode: null, usedApp: false, device: null, browser: null, lastSeen: null, notifications: notified.has(id), faceId: faceId.has(id) });
+    facts.set(id, { mode: null, usedApp: appleApp.has(id), device: null, browser: null, lastSeen: null, notifications: notified.has(id), faceId: faceId.has(id) });
   }
   for (const visit of visitRows) {
     const fact = facts.get(visit.user_id);
@@ -5428,6 +5433,11 @@ async function usageFacts(userIds, appName) {
         lastSeen: visit.created_at,
       });
     }
+  }
+  // Notifications on from an iPhone app, but no visit seen yet: they have the app.
+  for (const id of appleApp) {
+    const fact = facts.get(id);
+    if (fact && !fact.mode) fact.mode = "app";
   }
   return facts;
 }

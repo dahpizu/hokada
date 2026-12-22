@@ -16600,3 +16600,38 @@ body:has(.home-bg) .app-footer a { color: #fdba74; }
   .customer-app .home-choice-page > .home-choice-card { min-height: 92px; }
   .customer-app .home-choice-page .home-bg-pill { padding: 4px 10px; font-size: 12px; }
 }
+
+/* Lagos skyline behind the moving rider (drifts slowly: riding across Lagos) */
+.customer-app .home-bg-lagos {
+  position: relative;
+  height: 110px;
+  margin-bottom: -84px; /* sits behind the rider, on the road's edge */
+  overflow: hidden;
+}
+.customer-app .home-bg-lagos-track {
+  display: flex;
+  width: max-content;
+  height: 100%;
+  animation: hk-marquee 70s linear infinite;
+}
+.customer-app .home-bg-skyline {
+  display: block;
+  width: 610px;
+  height: 110px;
+  flex: none;
+  fill: #fff;
+  opacity: 0.16;
+}
+.customer-app .home-bg-skyline .hk-rib { fill: none; stroke: #fdba74; stroke-width: 3; }
+.customer-app .home-bg-skyline .hk-window { fill: #fdba74; }
+.customer-app .home-bg-road { z-index: 1; }
+.customer-app .home-choice-page { padding-bottom: 238px; } /* room for the rider and the Lagos skyline */
+.customer-app .home-bg-skyline { opacity: 0.2; }
+.customer-app .home-bg-lagos { margin-bottom: -54px; } /* skyline stands on the road's edge */
+.customer-app .home-choice-page > .home-choice-card { min-height: auto; }
+@media (min-height: 761px) {
+  .customer-app .home-choice-page > .home-choice-card { min-height: 132px; }
+}
+@media (max-height: 760px) {
+  .customer-app .home-choice-page { padding-bottom: 214px; }
+}

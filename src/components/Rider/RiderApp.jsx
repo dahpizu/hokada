@@ -15,7 +15,7 @@ import RiderMoneyCard from "./RiderMoneyCard";
 import RiderInvite from "./RiderInvite";
 import RiderHandover from "./RiderHandover";
 import { orderNeedsCode } from "../../../shared/handover.js";
-import { trackVisit } from "../../lib/visits";
+import { trackVisit, trackVisitsOnReturn } from "../../lib/visits";
 import RiderProfilePage from "./RiderProfilePage";
 import RiderVerification from "./RiderVerification";
 import AppUpdateButton from "../AppUpdateButton";
@@ -328,6 +328,8 @@ export default function RiderApp() {
     if (authLoading) return;
     trackVisit("rider", supabase);
   }, [authLoading, visitUserId]);
+
+  useEffect(() => trackVisitsOnReturn("rider", supabase), []);
 
   async function handleLogout() {
     if (!supabase) return;

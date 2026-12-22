@@ -34,7 +34,13 @@ export async function trackVisit(app, client) {
   let token = null;
   let userId = "";
   try {
-    const { data } = (await client?.auth.getSession()) || {};
+    let { data } = (await client?.auth.getSession()) || {};
+    // An app reopened after a while can hold an expired sign-in; refresh it
+    // first, or the visit is saved without knowing who it was.
+    const expiresAt = Number(data?.session?.expires_at || 0) * 1000;
+    if (data?.session && expiresAt && expiresAt < Date.now() + 60 * 1000) {
+      ({ data } = await client.auth.refreshSession());
+    }
     token = data?.session?.access_token || null;
     userId = data?.session?.user?.id || "";
   } catch {
@@ -50,7 +56,10 @@ export async function trackVisit(app, client) {
   }
   const base = import.meta.env.BASE_URL.replace(/\/+$/, "");
   const page = window.location.pathname.startsWith(base) ? window.location.pathname.slice(base.length) : window.location.pathname;
-  const installed = Boolean(window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone);
+  const installed = Boolean(
+    window.matchMedia?.("(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)").matches ||
+      window.navigator.standalone
+  );
   try {
     await fetch(`${API_URL}/api/visit`, {
       method: "POST",
@@ -68,4 +77,15 @@ export async function trackVisit(app, client) {
   } catch {
     // Counting visits must never get in the way.
   }
+}
+
+// Count a visit again when the installed app is brought back to the front
+// (phones keep it open in the background for days). Repeats within 30
+// minutes are skipped above.
+export function trackVisitsOnReturn(app, client) {
+  const onVisible = () => {
+    if (document.visibilityState === "visible") trackVisit(app, client);
+  };
+  document.addEventListener("visibilitychange", onVisible);
+  return () => document.removeEventListener("visibilitychange", onVisible);
 }
