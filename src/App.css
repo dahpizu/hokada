@@ -16674,10 +16674,18 @@ body:has(.home-bg) .app-footer a { color: #fdba74; }
 .customer-app .home-choice-page { padding-bottom: 238px; } /* room for the rider and the Lagos skyline */
 .customer-app .home-bg-skyline { opacity: 0.2; }
 .customer-app .home-bg-lagos { margin-bottom: -54px; } /* skyline stands on the road's edge */
-.customer-app .home-choice-page > .home-choice-card { min-height: auto; }
-@media (min-height: 761px) {
-  .customer-app .home-choice-page > .home-choice-card { min-height: 132px; }
+/* Never shorter than its own text (min-content: the card clips for its shine,
+   so "auto" would let it shrink), so the last line always
+   sits inside the box; extra room is still shared between the two cards. */
+.customer-app .home-choice-page > .home-choice-cards {
+  flex: 1 1 0;
+  min-height: min-content;
+  max-height: 616px;
+  display: grid;
+  grid-template-rows: 1fr 1fr; /* equal: both as tall as the taller one needs */
+  gap: inherit;
 }
+.customer-app .home-choice-page .home-choice-cards > .home-choice-card { min-height: 0; max-height: none; }
 @media (max-height: 760px) {
   .customer-app .home-choice-page { padding-bottom: 214px; }
 }
@@ -16797,3 +16805,5 @@ body:has(.home-bg) .app-footer a { color: #fdba74; }
   color: #6b7280;
   font-size: 13px;
 }
+/* Even line breaks: "Need anything? / We'll get it." rather than a lone "it." */
+.customer-app .home-choice-page .home-choice-text > * { text-wrap: balance; }

@@ -1787,33 +1787,36 @@ function HomePage({ name, onShop, onBook, onWallet }) {
       <HomeGreeting name={name} />
       <AnnouncementBanner audience="customers" apiRequest={paymentApiRequest} />
       <HokadaChangeBadge onOpen={onWallet} />
-      <button className="home-choice-card home-choice-dispatch" onClick={onBook}>
-        <span className="home-choice-icon">
-          <Bike size={34} />
-        </span>
-        <span className="home-choice-text">
-          <strong>DELIVERY</strong>
-          <span className="home-choice-tagline">Send anything, anywhere.</span>
-          <span>You’ve got it, we’ll deliver it.</span>
-        </span>
-        <span className="home-choice-go" aria-hidden="true">
-          <ChevronRight size={22} />
-        </span>
-      </button>
+      {/* Both cards share the space and are always the same height. */}
+      <div className="home-choice-cards">
+        <button className="home-choice-card home-choice-dispatch" onClick={onBook}>
+          <span className="home-choice-icon">
+            <Bike size={34} />
+          </span>
+          <span className="home-choice-text">
+            <strong>DELIVERY</strong>
+            <span className="home-choice-tagline">Send anything, anywhere.</span>
+            <span>You’ve got it, we’ll deliver it.</span>
+          </span>
+          <span className="home-choice-go" aria-hidden="true">
+            <ChevronRight size={22} />
+          </span>
+        </button>
 
-      <button className="home-choice-card home-choice-errand" onClick={onShop}>
-        <span className="home-choice-icon">
-          <ShoppingBasket size={34} />
-        </span>
-        <span className="home-choice-text">
-          <strong>SHOPPING AND ERRANDS</strong>
-          <span className="home-choice-tagline">Need anything? We’ll get it.</span>
-          <span>We’ll shop, pick up and run errands for you.</span>
-        </span>
-        <span className="home-choice-go" aria-hidden="true">
-          <ChevronRight size={22} />
-        </span>
-      </button>
+        <button className="home-choice-card home-choice-errand" onClick={onShop}>
+          <span className="home-choice-icon">
+            <ShoppingBasket size={34} />
+          </span>
+          <span className="home-choice-text">
+            <strong>SHOPPING AND ERRANDS</strong>
+            <span className="home-choice-tagline">Need anything? We’ll get it.</span>
+            <span>We’ll shop, pick up and run errands for you.</span>
+          </span>
+          <span className="home-choice-go" aria-hidden="true">
+            <ChevronRight size={22} />
+          </span>
+        </button>
+      </div>
       <InstallPrompt app="customer" />
       <NotificationPrompt app="customer" apiRequest={paymentApiRequest} />
       <PasskeyOffer client={supabase} app="customer" />
