@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import HokadaLoader from "../HokadaLoader";
 import { ChevronLeft, Plus, Search, X } from "lucide-react";
 import Stepper from "./QuantityStepper";
@@ -84,6 +84,14 @@ export function ProductPicture({ name, category, imageUrl, size = "md" }) {
 
 // storeKind: "supermarket" shows the price list; a restaurant or bakery has
 // its own menu, so the customer types what they want with a price guess.
+// Popular things to tap instead of typing (restaurants, cake shops and
+// pharmacies have their own menus, so there's no fixed price list).
+const MENU_IDEAS = {
+  restaurant: ["Jollof rice and chicken", "Fried rice and chicken", "Amala, ewedu and meat", "Shawarma", "Burger meal", "Small chops", "Pounded yam and egusi", "Chicken and chips"],
+  bakery: ["Birthday cake, 8 inch", "Cupcakes, 6 pieces", "Meat pie", "Doughnuts, 6 pieces", "Sausage roll", "Bread loaf", "Chin chin, 1 pack", "Red velvet cake"],
+  pharmacy: ["Paracetamol, 1 pack", "Vitamin C", "Plasters", "ORS sachets", "Hand sanitiser", "Thermometer", "Cough syrup", "Antiseptic liquid"],
+};
+
 export default function GroceryPicker({ basket, onChange, storeKind = "supermarket", storeName = "" }) {
   const menuOnly = storeKind !== "supermarket";
   const [items, setItems] = useState(null);
@@ -93,6 +101,7 @@ export default function GroceryPicker({ basket, onChange, storeKind = "supermark
   const [customName, setCustomName] = useState("");
   const [customPrice, setCustomPrice] = useState("");
   const [customError, setCustomError] = useState("");
+  const priceRef = useRef(null);
 
   useEffect(() => {
     if (menuOnly) return undefined;
@@ -201,10 +210,27 @@ export default function GroceryPicker({ basket, onChange, storeKind = "supermark
         <div className="menu-picker-intro">
           <span aria-hidden="true">{storeKind === "bakery" ? "🎂" : storeKind === "pharmacy" ? "💊" : "🍽️"}</span>
           <p>
-            Type what you want from <strong>{storeName || "the menu"}</strong> and roughly what it costs. The rider
-            buys it at the counter and you only pay the real price. Any change goes to your Hokada Change.
+            Tap an idea or type what you want from <strong>{storeName || "the menu"}</strong>, with roughly what it
+            costs. The rider buys it at the counter and you only pay the real price. Any change goes to your Hokada
+            Change.
             {storeKind === "pharmacy" && " Over-the-counter medicines and health items only: the rider can’t buy medicine that needs a prescription."}
           </p>
+        </div>
+        <div className="menu-ideas" role="group" aria-label="Ideas">
+          {(MENU_IDEAS[storeKind] || MENU_IDEAS.restaurant).map((idea) => (
+            <button
+              key={idea}
+              type="button"
+              className={customName === idea ? "active" : ""}
+              onClick={() => {
+                setCustomName(idea);
+                setCustomError("");
+                priceRef.current?.focus();
+              }}
+            >
+              {idea}
+            </button>
+          ))}
         </div>
         {basket.length > 0 && (
           <ul className="menu-picker-lines">
@@ -236,6 +262,7 @@ export default function GroceryPicker({ basket, onChange, storeKind = "supermark
             <input
               value={customPrice}
               onChange={(event) => setCustomPrice(event.target.value)}
+              ref={priceRef}
               placeholder="Price ₦"
               type="number"
               inputMode="numeric"
@@ -249,6 +276,12 @@ export default function GroceryPicker({ basket, onChange, storeKind = "supermark
           </div>
           {customError && <p className="live-price-hint live-price-error">{customError}</p>}
         </form>
+        {storeKind === "restaurant" && (
+          <p className="menu-pickup-tip">
+            Already ordered and paid at the restaurant? Go back home and use <strong>Delivery</strong>: the rider just
+            picks it up and brings it to you.
+          </p>
+        )}
       </div>
     );
   }

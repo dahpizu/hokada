@@ -16833,3 +16833,115 @@ body:has(.home-bg) .app-footer a { color: #fdba74; }
   line-height: 1.45;
 }
 .getapp-sheet .getapp-already b { color: #14213d; }
+
+/* Shopping: your picks (remove with ✕), "Buying from … Change", menu ideas */
+.errand-picks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+}
+.errand-picks-label {
+  color: #9a3412;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.errand-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 10px;
+  border-radius: 999px;
+  background: #14213d;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+.errand-pick b {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #f97316;
+  font-size: 12px;
+}
+.errand-pick button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  cursor: pointer;
+}
+.errand-store.full { opacity: 0.6; }
+.errand-buying-from {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1px solid #e5e7eb;
+  color: #4b5563;
+  font-size: 14px;
+}
+.errand-buying-from strong { color: #14213d; }
+.errand-buying-from button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1.5px solid #f97316;
+  border-radius: 999px;
+  background: #fff;
+  color: #c2410c;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.menu-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+.menu-ideas button {
+  padding: 8px 12px;
+  border: 1px solid #fed7aa;
+  border-radius: 999px;
+  background: #fff;
+  color: #14213d;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.menu-ideas button.active {
+  background: #14213d;
+  border-color: #14213d;
+  color: #fff;
+}
+.menu-pickup-tip {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #4b5563;
+  font-size: 13px;
+}

@@ -451,6 +451,21 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
             ))}
           </div>
 
+          {chosenStores.length > 0 && (
+            <div className="errand-picks" aria-label="Your picks">
+              <span className="errand-picks-label">Your {chosenStores.length === 1 ? "pick" : "picks"}</span>
+              {chosenStores.map((entry, position) => (
+                <span key={entry.id} className="errand-pick">
+                  {twoShops && <b>{position + 1}</b>}
+                  {entry.name}
+                  <button type="button" onClick={() => toggleShop(entry.id)} aria-label={`Remove ${entry.name}`}>
+                    <X size={14} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
           {storesError && <p className="live-price-hint live-price-error">{storesError}</p>}
           {stores === null && !storesError && <HokadaLoader compact message="Loading shops…" />}
           {stores?.length === 0 && (
@@ -471,10 +486,14 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
                   key={entry.id}
                   type="button"
                   aria-pressed={chosen}
-                  disabled={full || (closed && !chosen)}
-                  className={`errand-store ${chosen ? "active" : ""} ${closed ? "closed" : ""}`}
+                  disabled={closed && !chosen}
+                  className={`errand-store ${chosen ? "active" : ""} ${closed ? "closed" : ""} ${full ? "full" : ""}`}
                   style={{ "--i": Math.min(index, 12) }}
-                  onClick={() => toggleShop(entry.id)}
+                  onClick={() =>
+                    full
+                      ? setFormError(`You can pick ${MAX_SHOPS} places. Remove one of your picks at the top (✕) to choose ${entry.name}.`)
+                      : toggleShop(entry.id)
+                  }
                 >
                   <StoreBadge store={entry} />
                   <span className="errand-store-text">
@@ -503,7 +522,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
           {twoShops && (
             <p className="errand-two-shops-hint chosen">
               ✓ One rider buys from both and brings everything together ({formatNaira(EXTRA_STOP_FEE)} extra for the
-              second place). Tap one again to remove it.
+              second place). To change one, tap ✕ on it at the top.
             </p>
           )}
           <p className="simple-booking-help">
@@ -521,6 +540,20 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
                 ` ${repeat.missing} ${repeat.missing === 1 ? "item is" : "items are"} no longer on the price list.`}
             </p>
           )}
+          <div className="errand-buying-from">
+            <span>
+              Buying from <strong>{shopNames.join(" + ") || "…"}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setFormError("");
+                setStep(0);
+              }}
+            >
+              <Store size={15} aria-hidden="true" /> Change
+            </button>
+          </div>
           {twoShops && (
             <div className="errand-shop-tabs" role="tablist" aria-label="Which shop's list">
               {shopNames.map((name, shop) => {
