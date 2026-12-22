@@ -637,6 +637,7 @@ export default function Landing() {
           </a>
           <a href={`${base}/terms.html`}>Terms</a>
           <a href={`${base}/privacy.html`}>Privacy</a>
+          <a href={`${base}/image-credits.html`}>Photo credits</a>
         </nav>
       </footer>
 
