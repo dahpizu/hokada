@@ -24,6 +24,7 @@ import { CustomerBankAccount, HokadaChangeBadge, HokadaChangeCard } from "./comp
 import RiderArt from "./components/RiderArt.jsx";
 import LagosSkyline from "./components/LagosSkyline.jsx";
 import HomeSearch from "./components/HomeSearch";
+import NotificationBell from "./components/NotificationBell";
 import MyAddresses from "./components/MyAddresses";
 import { supportWhatsAppLink } from "../shared/support.js";
 import { WhatsAppIcon } from "./components/WhatsAppButton";
@@ -1245,9 +1246,18 @@ function App() {
         if (section === "profile") return setPage("profile");
         if (section === "wallet") return setPage("wallet");
         if (section === "track" && validId) {
-          return await handlePaymentVerified(validId, { requirePaid: false });
+          // A finished or cancelled order opens on its details instead.
+          const { data: state } = await supabase
+            .from("deliveries")
+            .select("status")
+            .eq("id", validId)
+            .eq("customer_id", customerUser.id)
+            .maybeSingle();
+          if (!["delivered", "cancelled"].includes(state?.status)) {
+            return await handlePaymentVerified(validId, { requirePaid: false });
+          }
         }
-        if (section === "orders" && validId) {
+        if ((section === "orders" || section === "track") && validId) {
           const { data, error } = await supabase
             .from("deliveries")
             .select(CUSTOMER_DELIVERY_COLUMNS)
@@ -1528,7 +1538,16 @@ function App() {
           </div>
         </button>
 
-        <AppUpdateButton className="topbar-update" />
+        <span className="topbar-actions">
+          {customerUser?.id && (
+            <NotificationBell
+              apiRequest={paymentApiRequest}
+              path="/api/notifications"
+              storageKey={`customer:${customerUser.id}`}
+            />
+          )}
+          <AppUpdateButton className="topbar-update" />
+        </span>
       </header>
 
       {customerUser?.id && (

@@ -730,7 +730,7 @@ function releasePaidOrder(delivery) {
     push.toAdmins({
       title: "New scheduled delivery 🗓️",
       body: `${describeSchedule(delivery.delivery_type, delivery.scheduled_start, delivery.scheduled_end)} · ${nairaText(Number(delivery.delivery_fee))} paid`,
-      url: ADMIN_ORDERS_URL,
+      url: adminOrderUrl(delivery.id),
       tag: `order-${delivery.id}`,
     });
   } else {
@@ -746,7 +746,7 @@ function afterWalletPayment(delivery) {
     push.toRiders([delivery.rider_id], {
       title: "Paid ✅",
       body: "The customer paid with Hokada Change. Delivery complete!",
-      url: RIDER_APP_URL,
+      url: riderJobUrl(delivery.id),
       tag: `job-${delivery.id}`,
     });
   }
@@ -762,7 +762,7 @@ function startHeldJob(delivery) {
       body: errand
         ? `The customer paid. Head to ${shortPlace(delivery.pickup_address)} to shop.`
         : `The customer paid. Head to the pickup at ${shortPlace(delivery.pickup_address)}.`,
-      url: RIDER_APP_URL,
+      url: riderJobUrl(delivery.id),
       tag: `job-${delivery.id}`,
     });
   }
@@ -777,14 +777,14 @@ function startHeldJob(delivery) {
   push.toAdmins({
     title: errand ? "Shopping order paid 🛒" : "Delivery order paid 📦",
     body: `${delivery.customer_name || "A customer"} · ${shortPlace(delivery.pickup_address)} → ${shortPlace(delivery.dropoff_address)} · ${delivery.rider_name || "a rider"} is going`,
-    url: ADMIN_ORDERS_URL,
+    url: adminOrderUrl(delivery.id),
     tag: `order-${delivery.id}`,
   });
   if (errand) {
     push.toAdmins({
       title: "Send grocery money 💸",
       body: `${delivery.rider_name || "The rider"} is doing a paid shopping order. Send ${nairaText(delivery.goods_budget)} so they can buy it.`,
-      url: ADMIN_ORDERS_URL,
+      url: adminOrderUrl(delivery.id),
       tag: `float-${delivery.id}`,
     });
   }
@@ -1563,8 +1563,18 @@ const ADMIN_ORDERS_URL = `${SITE_URL}/admin/#/orders`;
 const ADMIN_MONEY_URL = `${SITE_URL}/admin/#/money`;
 const ADMIN_RIDERS_URL = `${SITE_URL}/admin/#/riders`;
 
+// Tapping a notification opens what it is about: the customer's live order
+// (or its details once finished), the rider's job, the admin's order.
 function customerOrderUrl(deliveryId) {
-  return `${SITE_URL}/app/#/orders/${deliveryId}`;
+  return `${SITE_URL}/app/#/track/${deliveryId}`;
+}
+
+function riderJobUrl(deliveryId) {
+  return `${RIDER_APP_URL}#/jobs/${deliveryId}`;
+}
+
+function adminOrderUrl(deliveryId) {
+  return `${SITE_URL}/admin/#/orders/${deliveryId}`;
 }
 
 function shortPlace(address) {
@@ -1606,7 +1616,7 @@ async function releaseScheduledDeliveries() {
       push.toRiders([job.rider_id], {
         title: "Your booked job starts soon ⏰",
         body: `Pickup at ${shortPlace(job.pickup_address)}, ${describeSchedule(job.delivery_type, job.scheduled_start, job.scheduled_end)}. Open HOKADA and tap Start job.`,
-        url: RIDER_APP_URL,
+        url: riderJobUrl(job.id),
         tag: `booked-${job.id}`,
       });
     }
@@ -1634,7 +1644,7 @@ async function releaseNoShows() {
     push.toRiders([job.rider_id], {
       title: "Booked job given to another rider",
       body: "You didn't start your booked job within an hour of its time, so it went back to other riders.",
-      url: RIDER_APP_URL,
+      url: riderJobUrl(job.id),
       tag: `booked-${job.id}`,
     });
     push.toCustomer(job.customer_id, {
@@ -1744,7 +1754,7 @@ async function closeUnpaidOrders(now) {
       push.toRiders([order.rider_id], {
         title: "Job closed",
         body: "The customer didn't pay in time, so this job is closed. You're free for the next one.",
-        url: RIDER_APP_URL,
+        url: riderJobUrl(id),
         tag: `job-${id}`,
       });
       push.toCustomer(order.customer_id, {
@@ -1846,6 +1856,12 @@ async function sweepStaleOrders() {
   } catch (error) {
     console.error("Order sweep failed:", error.message);
   }
+  // The bell keeps two months of notifications.
+  await supabase
+    .from("notifications")
+    .delete()
+    .lt("created_at", new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString())
+    .then(({ error }) => error && console.error("Could not tidy notifications:", error.message));
   try {
     await rewards.sweep();
     await remindUnfinishedRiders();
@@ -1927,7 +1943,7 @@ async function nudgeOfflineRiders() {
       push.toRiders(riderIds, {
         title: errand ? "🛒 Shopping job waiting" : "🛵 Delivery waiting",
         body: `${shortPlace(order.pickup_address)} → ${shortPlace(order.dropoff_address)} · you earn about ${nairaText(Number(order.delivery_fee) * riderShareOf(order))}. Go online to accept it.`,
-        url: RIDER_APP_URL,
+        url: riderJobUrl(order.id),
         tag: `job-${order.id}`,
       });
     }
@@ -1957,7 +1973,7 @@ async function announceNewOrder(deliveryId) {
     push.toAdmins({
       title: errand ? "New shopping order 🛒" : "New delivery order 📦",
       body: `${delivery.customer_name || "A customer"} · ${route} · ${nairaText(total)} ${paid ? "paid" : "· finding a rider, pays when one accepts"}`,
-      url: ADMIN_ORDERS_URL,
+      url: adminOrderUrl(delivery.id),
       tag: `order-${delivery.id}`,
     });
     // Unpaid (find the rider first): the customer is watching the
@@ -1991,7 +2007,7 @@ async function announceNewOrder(deliveryId) {
     const alert = {
       title: errand ? "New shopping job 🛒" : isPet(delivery.package_type) ? "New pet delivery 🐾" : "New delivery job 📦",
       body: `${route} · you earn about ${nairaText(Number(delivery.delivery_fee) * riderShareOf(delivery))}`,
-      url: RIDER_APP_URL,
+      url: riderJobUrl(delivery.id),
       tag: `job-${delivery.id}`,
     };
     if (levelGated) {
@@ -2111,7 +2127,7 @@ function notifyAdminsOfStatus(delivery, extra = "") {
     ]
       .filter(Boolean)
       .join(" · "),
-    url: ADMIN_ORDERS_URL,
+    url: adminOrderUrl(delivery.id),
     tag: `order-${delivery.id}`,
   });
 }
@@ -2249,6 +2265,9 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
     // The job that starts nearest the rider comes first; newest when we don't know where they are.
     const withKm = open.map((delivery) => ({ delivery, km: kmToJobStart(riderPosition, delivery) }));
     withKm.sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity));
+    // Opened from a notification about a job: that job first, if it's still open to them.
+    const preferred = withKm.findIndex(({ delivery }) => delivery.id === req.query.prefer);
+    if (preferred > 0) withKm.unshift(...withKm.splice(preferred, 1));
     const availableDelivery = withKm[0]
       ? { ...withKm[0].delivery, km_from_rider: withKm[0].km === null ? null : Number(withKm[0].km.toFixed(1)) }
       : null;
@@ -2852,7 +2871,7 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
       push.toAdmins({
         title: "Send grocery money 💸",
         body: `${riderName} accepted a shopping order. Send ${nairaText(data.goods_budget)} so they can buy it.`,
-        url: ADMIN_ORDERS_URL,
+        url: adminOrderUrl(data.id),
         tag: `float-${data.id}`,
       });
     }
@@ -2918,7 +2937,7 @@ app.post("/api/rider/deliveries/:deliveryId/status", requireRider, async (req, r
           push.toAdmins({
             title: "Wrong delivery codes ⚠️",
             body: `${current.rider_name || "A rider"} typed the wrong code 5 times at ${shortPlace(current.dropoff_address)}. Call the receiver; use Mark delivered if they have it.`,
-            url: ADMIN_ORDERS_URL,
+            url: adminOrderUrl(current.id),
             tag: `order-${current.id}`,
           });
         }
@@ -3552,7 +3571,7 @@ app.post("/api/deliveries/:deliveryId/cancel", requireCustomer, async (req, res)
       push.toAdmins({
         title: "Customer cancelled an order ❌",
         body: `${shortPlace(existing.pickup_address)} · it was paid, so a refund is being sent.`,
-        url: ADMIN_ORDERS_URL,
+        url: adminOrderUrl(existing.id),
         tag: `order-${existing.id}`,
       });
       return cancelPaidOrder(existing, res);
@@ -3586,14 +3605,14 @@ app.post("/api/deliveries/:deliveryId/cancel", requireCustomer, async (req, res)
       push.toRiders([existing.rider_id], {
         title: "Order cancelled",
         body: `The customer cancelled the delivery from ${shortPlace(existing.pickup_address)}.`,
-        url: RIDER_APP_URL,
+        url: riderJobUrl(existing.id),
         tag: `order-${existing.id}`,
       });
     }
     push.toAdmins({
       title: "Customer cancelled an order ❌",
       body: `${shortPlace(existing?.pickup_address)} · it wasn't paid yet.`,
-      url: ADMIN_ORDERS_URL,
+      url: adminOrderUrl(req.params.deliveryId),
       tag: `order-${req.params.deliveryId}`,
     });
     // The code / credit used on this order can be used again.
@@ -3721,7 +3740,7 @@ app.post("/api/deliveries/:deliveryId/messages", chatLimiter, requireCustomer, a
     push.toRiders([delivery.rider_id], {
       title: "New message from your customer 💬",
       body: message.length > 120 ? `${message.slice(0, 119)}…` : message,
-      url: RIDER_APP_URL,
+      url: riderJobUrl(delivery.id),
       tag: `chat-${delivery.id}`,
     });
     return res.status(201).json({ message: data });
@@ -3771,7 +3790,7 @@ function alertRefundProblem(deliveryId) {
   push.toAdmins({
     title: "Refund failed ⚠️",
     body: `A refund for order ${deliveryId.slice(0, 8)} didn't go through. Retry it from Orders.`,
-    url: ADMIN_ORDERS_URL,
+    url: adminOrderUrl(deliveryId),
     tag: `refund-${deliveryId}`,
   });
 }
@@ -3895,7 +3914,7 @@ async function cancelPaidOrder(delivery, res, { reason = "customer" } = {}) {
         feeNaira > 0
           ? `The customer cancelled the delivery from ${shortPlace(delivery.pickup_address)}. You get ${nairaText(feeNaira)} for your time.`
           : `The customer cancelled the delivery from ${shortPlace(delivery.pickup_address)}.`,
-      url: RIDER_APP_URL,
+      url: riderJobUrl(delivery.id),
       tag: `order-${delivery.id}`,
     });
   }
@@ -6156,7 +6175,7 @@ app.post("/api/admin/deliveries/:deliveryId/cancel", ...admin, async (req, res) 
       push.toRiders([existing.rider_id], {
         title: "Order cancelled",
         body: `HOKADA cancelled the order from ${shortPlace(existing.pickup_address)}.`,
-        url: RIDER_APP_URL,
+        url: riderJobUrl(existing.id),
         tag: `order-${existing.id}`,
       });
     }
@@ -6189,7 +6208,7 @@ app.post("/api/admin/deliveries/:deliveryId/mark-delivered", ...admin, async (re
       push.toRiders([data.rider_id], {
         title: "Delivery confirmed ✅",
         body: "HOKADA confirmed the handover. Well done!",
-        url: RIDER_APP_URL,
+        url: riderJobUrl(data.id),
         tag: `job-${data.id}`,
       });
     }
@@ -6782,6 +6801,21 @@ app.patch("/api/admin/grocery-items/:itemId", ...admin, async (req, res) => {
  * PUSH SUBSCRIPTIONS
  * =========================================================
  */
+// The bell in each app: what this person was told lately. Announcements
+// from before they joined are left out.
+async function sendNotificationHistory(res, app, user) {
+  try {
+    const items = await push.history(app, user?.id || null, { since: app === "admin" ? null : user?.created_at || null });
+    res.json({ notifications: items });
+  } catch (error) {
+    console.error("Could not load notifications:", error.message);
+    res.status(500).json({ error: "Could not load your notifications." });
+  }
+}
+app.get("/api/notifications", requireCustomer, (req, res) => sendNotificationHistory(res, "customer", req.customer));
+app.get("/api/rider/notifications", requireRider, (req, res) => sendNotificationHistory(res, "rider", req.rider));
+app.get("/api/admin/notifications", ...adminSignedIn, (req, res) => sendNotificationHistory(res, "admin", null));
+
 app.get("/api/push/public-key", (_req, res) => {
   res.json({ publicKey: push.publicKey });
 });
@@ -7421,7 +7455,7 @@ app.post("/api/admin/deliveries/:deliveryId/float", ...admin, async (req, res) =
     push.toRiders([data.rider_id], {
       title: "Grocery money sent 💸",
       body: `HOKADA sent you ${nairaText(amount)} for this shopping. Use it to pay at the shop.`,
-      url: RIDER_APP_URL,
+      url: riderJobUrl(data.id),
       tag: `float-${data.id}`,
     });
     res.json({ delivery: data });
@@ -7638,7 +7672,7 @@ app.post("/api/deliveries/:deliveryId/items/:index/choice", chatLimiter, require
       push.toRiders([delivery.rider_id], {
         title: choice === "similar" ? "Customer wants a similar item" : "Customer says skip it",
         body: text,
-        url: RIDER_APP_URL,
+        url: riderJobUrl(delivery.id),
         tag: `item-${delivery.id}-${index}`,
       });
     }

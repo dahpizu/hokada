@@ -68,16 +68,55 @@ export function createPushService({ supabase, publicKey, privateKey, subject }) 
     if (data?.length) await sendToRows(data, app, payload);
   }
 
+  // Kept for the bell (notification history), even when push is off on
+  // the phone. userIds null = everyone in that app.
+  async function record(app, payload, userIds) {
+    if (!supabase) return;
+    const base = {
+      app,
+      title: String(payload.title || "HOKADA").slice(0, 200),
+      body: String(payload.body || "").slice(0, 1000),
+      url: payload.url ? String(payload.url).slice(0, 500) : null,
+      tag: payload.tag ? String(payload.tag).slice(0, 200) : null,
+    };
+    const ids = Array.isArray(userIds) ? [...new Set(userIds.filter(Boolean))] : [null];
+    if (ids.length === 0) return;
+    const { error } = await supabase.from("notifications").insert(ids.map((userId) => ({ ...base, user_id: userId })));
+    if (error) throw error;
+  }
+
   // Fire and forget: a notification must never slow down or break a request.
   function notify(app, payload, userIds) {
+    record(app, payload, userIds).catch((error) => {
+      console.error(`Could not save ${app} notification:`, error.message);
+    });
     send(app, payload, userIds).catch((error) => {
       console.error(`Could not send ${app} notification:`, error.message);
     });
   }
 
+  // The bell: what this person was told lately (their own and everyone's).
+  async function history(app, userId, { limit = 40, since = null } = {}) {
+    if (!supabase) return [];
+    let query = supabase
+      .from("notifications")
+      .select("id, title, body, url, created_at")
+      .eq("app", app)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    query = userId ? query.or(`user_id.eq.${userId},user_id.is.null`) : query.is("user_id", null);
+    if (since) query = query.gte("created_at", since);
+    const { data, error } = await query;
+    if (error) throw error;
+    return data || [];
+  }
+
   // Everyone who turned on notifications in an app, in pages. Returns the
   // number of phones it was sent to.
   async function broadcast(app, payload) {
+    await record(app, payload, null).catch((error) =>
+      console.error(`Could not save ${app} announcement:`, error.message)
+    );
     if (!enabled) return 0;
     let sent = 0;
     for (let from = 0; from < 50000; from += 500) {
@@ -129,6 +168,7 @@ export function createPushService({ supabase, publicKey, privateKey, subject }) 
     toRiders: (riderIds, payload) => notify("rider", payload, riderIds),
     toAdmins: (payload) => notify("admin", payload),
     broadcast,
+    history,
     saveSubscription,
     removeSubscription,
   };

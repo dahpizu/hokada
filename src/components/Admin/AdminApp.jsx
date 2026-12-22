@@ -49,6 +49,7 @@ import { WhatsAppIcon } from "../WhatsAppButton";
 import { scrollToTop } from "../../lib/scrollToTop";
 import { supabase } from "../../lib/supabase";
 import { customerApiRequest } from "../../lib/customerApi";
+import NotificationBell from "../NotificationBell";
 import { describeOrder, formatNaira, orderTime, orderTotal } from "../Orders/orderStatus";
 import { VEHICLE_TYPES } from "../../../shared/vehicles.js";
 import { describeSchedule } from "../../../shared/deliverySlots.js";
@@ -266,6 +267,15 @@ export default function AdminApp() {
     const saved = window.location.hash.replace("#/", "").split("/")[0];
     return TABS.some((item) => item.id === saved) ? saved : "overview";
   });
+  // A notification tapped while Admin is open changes only the address's #.
+  useEffect(() => {
+    const onHashChange = () => {
+      const saved = window.location.hash.replace("#/", "").split("/")[0];
+      if (TABS.some((item) => item.id === saved)) setTab(saved);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   useEffect(() => {
     document.title = "HOKADA Admin";
@@ -371,6 +381,11 @@ export default function AdminApp() {
         </div>
         <span className="admin-header-right">
           <span className="admin-email">{session.user.email}</span>
+          <NotificationBell
+            apiRequest={customerApiRequest}
+            path="/api/admin/notifications"
+            storageKey={`admin:${session.user.id}`}
+          />
           {passkeysSupported() && (
             <button type="button" className="admin-signout" aria-label="Face ID sign-in" onClick={() => setFaceIdOpen(true)}>
               <ScanFace size={16} />
@@ -1687,8 +1702,25 @@ function Customers() {
 
 /* ---------------------------------------------------------------- */
 
+// "#/orders/<id>" (from a notification): the order it was about.
+function orderFromHash() {
+  const match = window.location.hash.match(/^#\/?orders\/([0-9a-f-]{36})$/i);
+  return match ? match[1] : null;
+}
+
 function Orders() {
-  const [filter, setFilter] = useState("attention");
+  const [focusId, setFocusId] = useState(orderFromHash);
+  const [filter, setFilter] = useState(() => (orderFromHash() ? "all" : "attention"));
+  useEffect(() => {
+    const onHashChange = () => {
+      const id = orderFromHash();
+      if (!id) return;
+      setFocusId(id);
+      setFilter("all");
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
   const { data, error, loading, reload } = useAdminData(`/api/admin/deliveries?filter=${filter}`);
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState({ error: "", message: "" });
@@ -1792,16 +1824,31 @@ function Orders() {
         </p>
       )}
 
+      {focusId && !loading && deliveries.length > 0 && !deliveries.some((d) => d.id === focusId) && (
+        <p className="admin-empty">Order {shortId(focusId)} isn't in the recent list. It may be older.</p>
+      )}
+
       <div className="admin-list">
         {deliveries.map((delivery) => (
-          <OrderRow key={delivery.id} delivery={delivery} busy={busy} onAct={act} onFloat={recordFloat} />
+          <OrderRow
+            key={delivery.id}
+            delivery={delivery}
+            busy={busy}
+            onAct={act}
+            onFloat={recordFloat}
+            focused={delivery.id === focusId}
+          />
         ))}
       </div>
     </section>
   );
 }
 
-function OrderRow({ delivery, busy, onAct, onFloat }) {
+function OrderRow({ delivery, busy, onAct, onFloat, focused = false }) {
+  const rowRef = useRef(null);
+  useEffect(() => {
+    if (focused) rowRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [focused]);
   const status = describeOrder(delivery);
   const errand = delivery.delivery_kind === "errand";
   const isBusy = (action) => busy === `${delivery.id}:${action}`;
@@ -1816,7 +1863,7 @@ function OrderRow({ delivery, busy, onAct, onFloat }) {
       (errand && delivery.payment_status === "paid" && delivery.status === "searching" && !delivery.rider_id));
 
   return (
-    <article className="admin-card">
+    <article className={`admin-card${focused ? " is-focused" : ""}`} ref={rowRef}>
       <div className="admin-card-top">
         <span className="admin-kind">
           {errand ? <ShoppingBasket size={15} /> : "📦"} {errand ? "Shopping" : "Parcel"} ·{" "}

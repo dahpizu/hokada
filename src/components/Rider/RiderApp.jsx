@@ -6,6 +6,7 @@ import { openedFromPasswordReset, riderSupabase as supabase } from "../../lib/su
 import { PasskeyOffer } from "../PasskeyButtons";
 import SetNewPassword from "../SetNewPassword";
 import { riderApiRequest } from "../../lib/riderApi";
+import NotificationBell from "../NotificationBell";
 import { VEHICLE_TYPES } from "../../../shared/vehicles.js";
 import RiderTrackingChat from "./RiderTrackingChat";
 import RiderAuth from "./RiderAuth";
@@ -58,8 +59,14 @@ const RIDER_TABS = [
 ];
 
 function tabFromHash() {
-  const id = window.location.hash.replace(/^#\/?/, "");
+  const id = window.location.hash.replace(/^#\/?/, "").split("/")[0];
   return RIDER_TABS.some((tab) => tab.id === id) ? id : "jobs";
+}
+
+// "#/jobs/<id>" (from a notification): the job it was about.
+function jobFromHash() {
+  const match = window.location.hash.match(/^#\/?jobs\/([0-9a-f-]{36})$/i);
+  return match ? match[1] : null;
 }
 
 const ACTIVE_STATUSES = [
@@ -129,6 +136,8 @@ export default function RiderApp() {
     const onHashChange = () => {
       setTabState(tabFromHash());
       scrollToTop();
+      // Opened from a notification about a job: show that job.
+      if (jobFromHash()) void loadDeliveryRef.current?.(false);
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
@@ -407,15 +416,21 @@ export default function RiderApp() {
         availableDelivery: available,
         tripSuggestions: suggestions = [],
       } = await riderApiRequest(
-        positionRef.current
-          ? `/api/rider/deliveries?lat=${positionRef.current.lat.toFixed(5)}&lng=${positionRef.current.lng.toFixed(5)}`
-          : "/api/rider/deliveries"
+        `/api/rider/deliveries?${new URLSearchParams({
+          ...(positionRef.current
+            ? { lat: positionRef.current.lat.toFixed(5), lng: positionRef.current.lng.toFixed(5) }
+            : {}),
+          ...(jobFromHash() ? { prefer: jobFromHash() } : {}),
+        })}`
       );
 
       const allActive = activeDeliveries.length ? activeDeliveries : serverActive ? [serverActive] : [];
       setTrip(allActive);
       setTripSuggestions(suggestions);
-      // Stay on the delivery the rider was looking at, if it's still active.
+      // Stay on the delivery the rider was looking at (or the one a
+      // notification was about), if it's still active.
+      const linked = allActive.find((item) => item.id === jobFromHash());
+      if (linked) focusIdRef.current = linked.id;
       const active = allActive.find((item) => item.id === focusIdRef.current) || allActive[0] || null;
       if (active) focusIdRef.current = active.id;
 
@@ -739,6 +754,13 @@ export default function RiderApp() {
         </div>
 
         <div className="rider-header-actions">
+          {session?.user?.id && (
+            <NotificationBell
+              apiRequest={riderApiRequest}
+              path="/api/rider/notifications"
+              storageKey={`rider:${session.user.id}`}
+            />
+          )}
           <AppUpdateButton
             onRefresh={() =>
               session?.user?.id
