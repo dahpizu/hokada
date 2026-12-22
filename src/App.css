@@ -16020,8 +16020,13 @@ body.hk-body { overflow-x: clip; }
 .customer-app .back-button:hover { transform: translateX(-3px); }
 
 /* Pages rise in when you open them */
-.customer-app .page { animation: hk-app-rise 0.5s var(--hk-ease) both; }
-.customer-app .page > * { animation: hk-app-rise 0.55s var(--hk-ease) both; }
+/* The page itself only fades: a moved page would stop the Next/Pay bar
+   sticking to the bottom of the screen. Sections rise, and keep no transform
+   once done ("backwards", not "both"), for the same reason. */
+.customer-app .page { animation: hk-app-fade 0.4s var(--hk-ease) backwards; }
+.customer-app .page > * { animation: hk-app-rise 0.55s var(--hk-ease) backwards; }
+.customer-app .page > .wizard-footer { animation: none; }
+@keyframes hk-app-fade { from { opacity: 0; } to { opacity: 1; } }
 .customer-app .page > *:nth-child(2) { animation-delay: 0.04s; }
 .customer-app .page > *:nth-child(3) { animation-delay: 0.08s; }
 .customer-app .page > *:nth-child(4) { animation-delay: 0.12s; }
@@ -16453,7 +16458,7 @@ body:has(.home-bg) .app-footer a { color: #fdba74; }
 .rider-app .rider-empty-card > svg { animation: hk-bob 4s ease-in-out infinite; color: var(--hk-orange2); }
 
 /* Sections rise in */
-.rider-app .rider-content > * { animation: hk-app-rise 0.5s var(--hk-ease) both; }
+.rider-app .rider-content > * { animation: hk-app-rise 0.5s var(--hk-ease) backwards; }
 .rider-app .rider-content > *:nth-child(2) { animation-delay: 0.04s; }
 .rider-app .rider-content > *:nth-child(3) { animation-delay: 0.08s; }
 .rider-app .rider-content > *:nth-child(4) { animation-delay: 0.12s; }
