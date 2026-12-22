@@ -41,7 +41,7 @@ const STEPS = [
   {
     title: "Where to buy",
     heading: "Where should we buy?",
-    help: "Pick a supermarket, restaurant or bakery. Need things from two places? Pick both.",
+    help: "Pick a supermarket, restaurant, bakery or pharmacy. Need things from two places? Pick both.",
   },
   { title: "What to buy", heading: "What should we buy?", help: "Add items from the price list. Prices are estimates." },
   { title: "Deliver to", heading: "Where should we deliver?", help: "For you, for someone else, or as a gift." },
@@ -74,6 +74,7 @@ const EMPTY_ERRAND = {
   packageSize: "Small",
   deliveryType: "Standard",
   notes: "",
+  adultConfirmed: false,
 };
 
 // "Order again": turn a past order's copy (from the server) into this page's draft.
@@ -101,6 +102,7 @@ const STORE_FILTERS = [
   { id: "supermarket", label: "🛒 Supermarkets" },
   { id: "restaurant", label: "🍽️ Food" },
   { id: "bakery", label: "🎂 Cakes" },
+  { id: "pharmacy", label: "💊 Pharmacy" },
 ];
 
 const SEND_TO = [
@@ -207,6 +209,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
   }, [shopsKey, dropoffCoords, packageSize]);
 
   const basketTotals = useMemo(() => priceBasket(errand.basket), [errand.basket]);
+  const adultOrder = errand.basket.some((line) => line.adult);
   const itemCount = errand.basket.reduce((sum, line) => sum + line.quantity, 0);
   const chosenStores = supermarketIds.map((id) => stores?.find((entry) => entry.id === id)).filter(Boolean);
   const shopNames = chosenStores.map((entry) => entry.name);
@@ -215,7 +218,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
     return (stores || [])
       .filter((entry) => {
         if (storeFilter === "open" && !entry.open) return false;
-        if (["supermarket", "restaurant", "bakery"].includes(storeFilter) && (entry.kind || "supermarket") !== storeFilter) return false;
+        if (["supermarket", "restaurant", "bakery", "pharmacy"].includes(storeFilter) && (entry.kind || "supermarket") !== storeFilter) return false;
         const text = `${entry.name} ${entry.kind || ""}`.toLowerCase();
         return words.every((word) => text.includes(word));
       })
@@ -302,6 +305,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
       return "";
     }
     if (!quote) return quoteError || "Wait for the delivery price to load.";
+    if (adultOrder && !errand.adultConfirmed) return "Your list has 18+ items. Tick the box to confirm you’re 18 or older.";
     return "";
   }
 
@@ -359,6 +363,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
           package_type: packageSize,
           delivery_type: "Standard",
           notes: errand.notes.trim() || null,
+          adult_confirmed: adultOrder ? errand.adultConfirmed : undefined,
           is_gift: errand.sendTo === "gift",
           gift_message: errand.sendTo === "gift" ? errand.giftMessage.trim() || undefined : undefined,
           discount_code: discount.code || undefined,
@@ -761,6 +766,19 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, isPaying, 
                 <span>{discount.label || "Discount"}</span>
                 <strong>−{formatNaira(discountOff)}</strong>
               </div>
+            )}
+            {adultOrder && (
+              <label className="errand-adult-check">
+                <input
+                  type="checkbox"
+                  checked={errand.adultConfirmed}
+                  onChange={(event) => update("adultConfirmed", event.target.checked)}
+                />
+                <span>
+                  🔞 I’m 18 or older. The rider will check that whoever receives the order is an adult, and won’t hand over
+                  18+ items otherwise.
+                </span>
+              </label>
             )}
             {quote && <DiscountCode feeNaira={feesNaira} value={discount} onChange={setDiscount} />}
             {totalDue > 0 && <WalletPayToggle wallet={wallet} amountNaira={totalDue} />}

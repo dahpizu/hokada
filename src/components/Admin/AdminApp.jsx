@@ -1334,6 +1334,167 @@ function UsageChips({ usage }) {
   );
 }
 
+const TOPUP_STATUS = { pending: "Waiting", credited: "Added", refunding: "Sending back", refunded: "Sent back", refund_failed: "Refund failed", abandoned: "Not paid" };
+
+function CopyText({ value }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="admin-copy"
+      onClick={async () => {
+        await navigator.clipboard?.writeText(value).catch(() => {});
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }}
+    >
+      <b>{value}</b> <small>{copied ? "Copied ✓" : "Copy"}</small>
+    </button>
+  );
+}
+
+function BankFact({ title, bank }) {
+  return (
+    <div>
+      <dt>{title}</dt>
+      <dd>
+        {bank ? (
+          <span className="admin-bank-fact">
+            <strong>{bank.accountName}</strong>
+            <span>{bank.bankName}</span>
+            <CopyText value={bank.accountNumber} />
+            {!bank.nameMatches && <span className="admin-warning-text">⚠️ Name doesn’t match their profile</span>}
+          </span>
+        ) : (
+          "Not added"
+        )}
+      </dd>
+    </div>
+  );
+}
+
+// Full details of a customer or rider, loaded when their card is opened.
+function PersonDetails({ userId, role }) {
+  const { data, error, loading } = useAdminData(`/api/admin/people/${userId}/details`);
+  if (loading && !data) return <HokadaLoader compact message="Loading details…" />;
+  if (error) return <Notice error={error} />;
+  if (!data) return null;
+  const { account, profile, customerBank, rider, kyc, wallet, orders, addresses } = data;
+  return (
+    <div className="admin-person">
+      <h4>Account</h4>
+      <dl className="admin-facts">
+        <div><dt>Full name</dt><dd>{profile.fullName || "—"}{profile.nameLockedAt ? " 🔒" : ""}</dd></div>
+        {account.signUpName && account.signUpName !== profile.fullName && (
+          <div><dt>Sign-up name</dt><dd>{account.signUpName}</dd></div>
+        )}
+        <div><dt>Email</dt><dd>{account.email || "—"} {account.emailConfirmed ? "✓" : "(not confirmed)"}</dd></div>
+        <div><dt>Phone</dt><dd>{profile.phone || "Not given"}</dd></div>
+        <div><dt>Signs in with</dt><dd>{account.signInMethods.join(", ") || "email"}</dd></div>
+        <div><dt>Joined</dt><dd>{whenLabel(account.createdAt)}</dd></div>
+        <div><dt>Last signed in</dt><dd>{account.lastSignInAt ? whenLabel(account.lastSignInAt) : "Never"}</dd></div>
+        {profile.referralCode && <div><dt>Invite code</dt><dd>{profile.referralCode}</dd></div>}
+      </dl>
+
+      <h4>Bank account</h4>
+      <dl className="admin-facts">
+        {role !== "rider" && <BankFact title="For Hokada Change" bank={customerBank} />}
+        {rider && <BankFact title="For rider pay" bank={rider.bank} />}
+      </dl>
+
+      {rider && (
+        <>
+          <h4>Vehicle</h4>
+          <dl className="admin-facts">
+            <div><dt>Type</dt><dd>{rider.vehicleType || "—"}</dd></div>
+            <div><dt>Model</dt><dd>{rider.bikeModel || "—"}</dd></div>
+            <div><dt>Plate</dt><dd>{rider.plateNumber || "—"}</dd></div>
+          </dl>
+        </>
+      )}
+
+      {kyc && (
+        <>
+          <h4>ID form ({kyc.status})</h4>
+          <dl className="admin-facts">
+            <div><dt>Legal name</dt><dd>{kyc.legalName || "—"}</dd></div>
+            <div><dt>Date of birth</dt><dd>{kyc.dateOfBirth || "—"}</dd></div>
+            <div><dt>Phone</dt><dd>{kyc.phone || "—"}</dd></div>
+            <div><dt>Home address</dt><dd>{kyc.homeAddress || "—"}</dd></div>
+            <div><dt>NIN</dt><dd>{kyc.ninLast4 ? `••••••• ${kyc.ninLast4} (full in Verification)` : "—"}</dd></div>
+            {kyc.licenceNumber && <div><dt>Licence</dt><dd>{kyc.licenceNumber}</dd></div>}
+            {kyc.guarantor && (
+              <div><dt>Guarantor</dt><dd>{kyc.guarantor.name} ({kyc.guarantor.relationship}) · {kyc.guarantor.phone}<br />{kyc.guarantor.address}</dd></div>
+            )}
+            {kyc.emergency && <div><dt>Emergency</dt><dd>{kyc.emergency.name} · {kyc.emergency.phone}</dd></div>}
+          </dl>
+        </>
+      )}
+
+      <h4>Orders & money</h4>
+      <dl className="admin-facts">
+        <div>
+          <dt>Orders</dt>
+          <dd>{orders.count} total · {orders.paid} paid · {orders.delivered} delivered · {orders.cancelled} cancelled</dd>
+        </div>
+        <div><dt>Spent</dt><dd>{formatNaira(orders.spentKobo / 100)}</dd></div>
+        <div><dt>Hokada Change</dt><dd>{formatNaira(wallet.balanceKobo / 100)}</dd></div>
+        {wallet.topups.length > 0 && (
+          <div>
+            <dt>Money added</dt>
+            <dd>
+              {wallet.topups.map((topup) => (
+                <span key={topup.created_at} className="admin-person-line">
+                  {formatNaira(topup.amount_kobo / 100)} · {TOPUP_STATUS[topup.status] || topup.status}
+                  {topup.sender_name ? ` · from ${topup.sender_name}${topup.sender_bank ? ` (${topup.sender_bank})` : ""}` : ""} · {whenLabel(topup.created_at)}
+                </span>
+              ))}
+            </dd>
+          </div>
+        )}
+        {wallet.withdrawals.length > 0 && (
+          <div>
+            <dt>Withdrawals</dt>
+            <dd>
+              {wallet.withdrawals.map((entry) => (
+                <span key={entry.created_at} className="admin-person-line">
+                  {formatNaira(entry.amount_kobo / 100)} · {entry.status} · {entry.bank_name} ····{String(entry.account_number).slice(-4)} · {whenLabel(entry.created_at)}
+                </span>
+              ))}
+            </dd>
+          </div>
+        )}
+        {orders.recent.length > 0 && (
+          <div>
+            <dt>Latest orders</dt>
+            <dd>
+              {orders.recent.map((order) => (
+                <span key={order.id} className="admin-person-line">
+                  #{order.id.slice(0, 8).toUpperCase()} · {order.kind === "errand" ? "Shopping" : "Parcel"} · {order.status}
+                  {order.paid ? " · paid" : ""} · {whenLabel(order.createdAt)}
+                </span>
+              ))}
+            </dd>
+          </div>
+        )}
+      </dl>
+
+      {addresses.length > 0 && (
+        <>
+          <h4>Addresses used</h4>
+          <ul className="admin-person-addresses">
+            {addresses.map((place) => (
+              <li key={place.address}>
+                <MapPin size={14} /> {place.address} <small>· {place.times}×</small>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Customers() {
   const { data, setData, error, loading, reload } = useAdminData("/api/admin/customers");
   const [query, setQuery] = useState("");
@@ -1481,6 +1642,7 @@ function Customers() {
                 <dd>{whenLabel(customer.createdAt)}</dd>
               </div>
             </dl>
+            <PersonDetails userId={customer.id} role="customer" />
             {!customer.emailConfirmed && (
               <div className="admin-actions">
                 <ConfirmEmailButton userId={customer.id} onConfirmed={() => markConfirmed(customer.id)} />
@@ -2374,6 +2536,10 @@ function Riders() {
                       {rider.bank_checked_at ? "Bank ✓" : "No bank"}
                     </span>
                     <UsageChips usage={rider.usage} />
+                    <details className="admin-person-more">
+                      <summary>All details (bank, ID form, orders)</summary>
+                      <PersonDetails userId={rider.id} role="rider" />
+                    </details>
                     <dl className="admin-facts">
                       <div>
                         <dt>Phone</dt>
@@ -2789,7 +2955,7 @@ function PictureButton({ imageUrl, fallback, label, busy, onPick, onRemove }) {
   );
 }
 
-const STORE_KIND_LABELS = { supermarket: "Supermarket", restaurant: "Restaurant", bakery: "Bakery / cakes" };
+const STORE_KIND_LABELS = { supermarket: "Supermarket", restaurant: "Restaurant", bakery: "Bakery / cakes", pharmacy: "Pharmacy" };
 
 // Shops: opening hours (only 24-hour shops take orders at night), type and picture.
 function Shops() {
@@ -2941,6 +3107,7 @@ function Prices() {
   const [saveError, setSaveError] = useState("");
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState("");
+  const [editing, setEditing] = useState(null);
 
   const items = useMemo(() => data?.items || [], [data]);
   const categories = useMemo(() => [...new Set(items.map((item) => item.category))], [items]);
@@ -2969,8 +3136,10 @@ function Prices() {
         delete next[item.id];
         return next;
       });
+      return true;
     } catch (updateError) {
       setSaveError(`${item.name}: ${updateError.message}`);
+      return false;
     } finally {
       setSaving(null);
     }
@@ -3036,7 +3205,7 @@ function Prices() {
       </select>
       <Notice error={error || saveError} message={added} />
       <p className="admin-footnote">
-        Change a price and tap Save. Hidden items don’t show to customers. Prices apply to new orders
+        Change a price and tap Save. Tap an item’s name to fix its name, size or category. Hidden items don’t show to customers. Prices apply to new orders
         only.
       </p>
 
@@ -3054,12 +3223,18 @@ function Prices() {
                 onPick={(file) => picture(item, file)}
                 onRemove={() => save(item, { imagePath: null })}
               />
-              <div className="admin-price-name">
+              <button
+                type="button"
+                className="admin-price-name"
+                onClick={() => setEditing((open) => (open === item.id ? null : item.id))}
+                aria-expanded={editing === item.id}
+                title="Edit name, size or category"
+              >
                 <strong>{item.name}</strong>
                 <span>
-                  {item.size} · {item.category}
+                  {item.size} · {item.category} <PencilLine size={12} aria-hidden="true" />
                 </span>
-              </div>
+              </button>
               <label className="admin-price-input">
                 ₦
                 <input
@@ -3093,6 +3268,17 @@ function Prices() {
                   </button>
                 )}
               </div>
+              {editing === item.id && (
+                <EditItemForm
+                  item={item}
+                  categories={categories}
+                  busy={saving === item.id}
+                  onCancel={() => setEditing(null)}
+                  onSave={async (change) => {
+                    if (await save(item, change)) setEditing(null);
+                  }}
+                />
+              )}
             </div>
           );
         })}
@@ -3103,6 +3289,63 @@ function Prices() {
 }
 
 const NEW_CATEGORY = "__new__";
+
+function EditItemForm({ item, categories, busy, onCancel, onSave }) {
+  const [form, setForm] = useState({ name: item.name, size: item.size || "", category: item.category, newCategory: "" });
+  const update = (field) => (event) => setForm((previous) => ({ ...previous, [field]: event.target.value }));
+
+  function submit(event) {
+    event.preventDefault();
+    const category = form.category === NEW_CATEGORY ? form.newCategory.trim() : form.category;
+    const change = {};
+    if (form.name.trim() !== item.name) change.name = form.name;
+    if (form.size.trim() !== (item.size || "")) change.size = form.size;
+    if (category && category !== item.category) change.category = category;
+    if (Object.keys(change).length === 0) {
+      onCancel();
+      return;
+    }
+    onSave(change);
+  }
+
+  return (
+    <form className="admin-edit-item" onSubmit={submit}>
+      <label>
+        Name
+        <input value={form.name} onChange={update("name")} maxLength={120} required />
+      </label>
+      <label>
+        Size
+        <input value={form.size} onChange={update("size")} maxLength={60} placeholder="e.g. 1 pack, 50cl" />
+      </label>
+      <label>
+        Category
+        <select value={form.category} onChange={update("category")}>
+          {categories.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+          <option value={NEW_CATEGORY}>New category…</option>
+        </select>
+      </label>
+      {form.category === NEW_CATEGORY && (
+        <label>
+          New category
+          <input value={form.newCategory} onChange={update("newCategory")} maxLength={60} required />
+        </label>
+      )}
+      <div className="admin-edit-item-actions">
+        <button type="button" className="admin-toggle" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" className="admin-save" disabled={busy}>
+          {busy ? "…" : "Save"}
+        </button>
+      </div>
+    </form>
+  );
+}
 
 function AddItemForm({ categories, defaultCategory, onAdded }) {
   const [form, setForm] = useState({ name: "", size: "", category: defaultCategory, newCategory: "", price: "" });

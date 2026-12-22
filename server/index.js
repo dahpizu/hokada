@@ -42,8 +42,9 @@ import { browserFrom, deviceFrom, registerVisitRoutes } from "./visits.js";
 import { SHARE_STATUS_TEXT, createHandover } from "./handover.js";
 import { WITHDRAW_MIN, isWithdrawalReference, registerRiderWithdrawals, withdrawalsAsPayments } from "./riderWithdrawals.js";
 import { adminNewDeviceEmail, adminNewRiderEmail, createEmailService, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
-import { accountNameMatches } from "../shared/nameMatch.js";
+import { accountNameMatches, hasFirstAndSurname } from "../shared/nameMatch.js";
 import { storeStatus, timeToMinutes } from "../shared/storeHours.js";
+import { hasAdultItems, isAdultCategory } from "../shared/adultItems.js";
 import { createWalletTopups, isTopupReference } from "./walletTopups.js";
 import {
   currentStopIndex,
@@ -4034,6 +4035,7 @@ async function buildBasket(rawItems) {
         unitPrice: row.estimated_price,
         quantity: item.quantity,
         stop: item.stop ?? 0,
+        ...(isAdultCategory(row.category) ? { adult: true } : {}),
       });
       continue;
     }
@@ -4280,6 +4282,11 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
     if (basket.error) {
       return res.status(400).json({ error: basket.error });
     }
+    // Drinks with alcohol and smoking items: adults only.
+    const adultOrder = hasAdultItems(basket.lines);
+    if (adultOrder && body.adult_confirmed !== true) {
+      return res.status(400).json({ error: "Your list has 18+ items. Confirm you’re 18 or older to order them.", field: "adult" });
+    }
     // Big or heavy lists need a bigger shopping size (and a rider who can carry it).
     body.package_type = biggerSize(body.package_type, suggestedShoppingSize(basket.lines));
     // Money for shopping bags at the till goes into the grocery money (unspent comes back as Hokada Change).
@@ -4358,7 +4365,10 @@ app.post("/api/errands", deliveryLimiter, requireCustomer, async (req, res) => {
         package_type: body.package_type,
         package_description: isGift ? "Groceries (gift)" : "Groceries",
         delivery_type: "Standard",
-        notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
+        notes:
+          [adultOrder ? "🔞 18+ items: check the receiver is 18 or older before handing over." : "", typeof notes === "string" ? notes.trim() : ""]
+            .filter(Boolean)
+            .join("\n") || null,
         is_gift: isGift,
         gift_message: giftMessage || null,
 
@@ -4588,8 +4598,35 @@ app.post("/api/rider/deliveries/:deliveryId/receipt", requireRider, async (req, 
 
 // Every address the customer has had things delivered to, newest first, with
 // the last order there (for "order again").
+function addressKey(address) {
+  return String(address || "").trim().toLowerCase().replace(/\s+/g, " ").slice(0, 500);
+}
+
+// Remove an address from "My addresses" (past orders keep it).
+app.delete("/api/my-addresses", chatLimiter, requireCustomer, async (req, res) => {
+  const key = addressKey(req.body?.address);
+  if (!key) return res.status(400).json({ error: "Choose an address to remove." });
+  try {
+    const { error } = await supabase
+      .from("customer_hidden_addresses")
+      .upsert({ customer_id: req.customer.id, address_key: key }, { onConflict: "customer_id,address_key" });
+    if (error) throw error;
+    res.json({ removed: true });
+  } catch (error) {
+    console.error("Could not remove address:", error.message);
+    res.status(500).json({ error: "Could not remove this address. Try again." });
+  }
+});
+
 app.get("/api/my-addresses", requireCustomer, async (req, res) => {
   try {
+    const { data: hiddenRows, error: hiddenError } = await supabase
+      .from("customer_hidden_addresses")
+      .select("address_key, hidden_at")
+      .eq("customer_id", req.customer.id);
+    if (hiddenError) throw hiddenError;
+    // Removed addresses stay hidden until a new order goes there.
+    const hiddenAt = new Map((hiddenRows || []).map((row) => [row.address_key, Date.parse(row.hidden_at)]));
     const { data, error } = await supabase
       .from("deliveries")
       .select("id, dropoff_address, dropoff_lat, dropoff_lng, recipient_name, recipient_phone, delivery_kind, status, created_at")
@@ -4600,8 +4637,8 @@ app.get("/api/my-addresses", requireCustomer, async (req, res) => {
     if (error) throw error;
     const places = new Map();
     for (const order of data || []) {
-      const key = String(order.dropoff_address).trim().toLowerCase().replace(/\s+/g, " ");
-      if (!key) continue;
+      const key = addressKey(order.dropoff_address);
+      if (!key || (hiddenAt.has(key) && Date.parse(order.created_at) <= hiddenAt.get(key))) continue;
       const place = places.get(key);
       if (place) {
         place.orders += 1;
@@ -5469,6 +5506,118 @@ app.get("/api/admin/customers", ...admin, async (_req, res) => {
   }
 });
 
+// Everything a customer or rider has added to their account, for the admin
+// card that opens when tapped.
+app.get("/api/admin/people/:userId/details", ...admin, async (req, res) => {
+  const id = req.params.userId;
+  if (!isUuid(id)) return res.status(400).json({ error: "Invalid account." });
+  try {
+    const one = (query) => query.maybeSingle();
+    const [auth, customer, customerBank, rider, kyc, wallet, topups, withdrawals, orders, referral] = await Promise.all([
+      supabase.auth.admin.getUserById(id),
+      one(supabase.from("customer_profiles").select("full_name, phone, name_locked_at, created_at, updated_at").eq("id", id)),
+      one(supabase.from("customer_bank_accounts").select("bank_name, account_number, account_name, checked_at, updated_at").eq("customer_id", id)),
+      one(supabase.from("rider_profiles").select("full_name, phone, vehicle_type, bike_model, plate_number, bank_name, account_number, account_name, bank_checked_at").eq("id", id)),
+      one(supabase.from("rider_kyc").select("status, legal_name, date_of_birth, phone, home_address, nin, id_type, licence_number, guarantor_name, guarantor_phone, guarantor_relationship, guarantor_address, emergency_name, emergency_phone, submitted_at").eq("rider_id", id)),
+      one(supabase.from("wallets").select("balance_kobo").eq("customer_id", id)),
+      supabase.from("wallet_topups").select("amount_kobo, status, sender_name, sender_bank, reason, created_at").eq("customer_id", id).order("created_at", { ascending: false }).limit(5),
+      supabase.from("wallet_withdrawals").select("amount_kobo, status, bank_name, account_number, account_name, created_at").eq("customer_id", id).order("created_at", { ascending: false }).limit(5),
+      supabase.from("deliveries").select("id, delivery_kind, status, payment_status, payment_amount_kobo, wallet_paid_kobo, dropoff_address, recipient_name, created_at").eq("customer_id", id).order("created_at", { ascending: false }).limit(300),
+      one(supabase.from("referral_codes").select("code").eq("customer_id", id)),
+    ]);
+    for (const result of [customer, customerBank, rider, kyc, wallet, topups, withdrawals, orders, referral]) if (result.error) throw result.error;
+    const user = auth.data?.user;
+    if (!user) return res.status(404).json({ error: "Account not found." });
+
+    const orderRows = orders.data || [];
+    const paid = orderRows.filter((order) => order.payment_status === "paid");
+    const spentKobo = paid.reduce((sum, order) => sum + Number(order.payment_amount_kobo || 0) + Number(order.wallet_paid_kobo || 0), 0);
+    const addresses = new Map();
+    for (const order of orderRows) {
+      const key = String(order.dropoff_address || "").trim().toLowerCase();
+      if (!key) continue;
+      const entry = addresses.get(key) || { address: order.dropoff_address.trim(), times: 0, lastUsed: order.created_at };
+      entry.times += 1;
+      addresses.set(key, entry);
+    }
+    const bankOf = (row, name) =>
+      row?.account_number
+        ? {
+            bankName: row.bank_name,
+            accountNumber: row.account_number,
+            accountName: row.account_name,
+            checkedAt: row.checked_at || row.bank_checked_at || null,
+            nameMatches: accountNameMatches(row.account_name, [name].filter(Boolean)),
+          }
+        : null;
+    const profileName = customer.data?.full_name || rider.data?.full_name || user.user_metadata?.full_name || null;
+    const k = kyc.data;
+
+    res.json({
+      account: {
+        email: user.email || null,
+        emailConfirmed: Boolean(user.email_confirmed_at),
+        signUpName: user.user_metadata?.full_name || null,
+        signInMethods: [...new Set((user.identities || []).map((identity) => identity.provider))],
+        createdAt: user.created_at,
+        lastSignInAt: user.last_sign_in_at || null,
+        isAdmin: user.app_metadata?.role === "admin",
+      },
+      profile: {
+        fullName: profileName,
+        phone: customer.data?.phone || rider.data?.phone || user.user_metadata?.phone || null,
+        nameLockedAt: customer.data?.name_locked_at || null,
+        referralCode: referral.data?.code || null,
+      },
+      customerBank: bankOf(customerBank.data, customer.data?.full_name || profileName),
+      rider: rider.data
+        ? {
+            vehicleType: rider.data.vehicle_type,
+            bikeModel: rider.data.bike_model,
+            plateNumber: rider.data.plate_number,
+            bank: bankOf(rider.data, k?.legal_name || rider.data.full_name),
+          }
+        : null,
+      kyc: k
+        ? {
+            status: k.status,
+            legalName: k.legal_name,
+            dateOfBirth: k.date_of_birth,
+            phone: k.phone,
+            homeAddress: k.home_address,
+            ninLast4: k.nin ? String(k.nin).slice(-4) : null,
+            idType: k.id_type,
+            licenceNumber: k.licence_number,
+            guarantor: k.guarantor_name ? { name: k.guarantor_name, phone: k.guarantor_phone, relationship: k.guarantor_relationship, address: k.guarantor_address } : null,
+            emergency: k.emergency_name ? { name: k.emergency_name, phone: k.emergency_phone } : null,
+            submittedAt: k.submitted_at,
+          }
+        : null,
+      wallet: { balanceKobo: Number(wallet.data?.balance_kobo || 0), topups: topups.data || [], withdrawals: withdrawals.data || [] },
+      orders: {
+        count: orderRows.length,
+        paid: paid.length,
+        delivered: orderRows.filter((order) => order.status === "delivered").length,
+        cancelled: orderRows.filter((order) => order.status === "cancelled").length,
+        spentKobo,
+        recent: orderRows.slice(0, 5).map((order) => ({
+          id: order.id,
+          kind: order.delivery_kind || "parcel",
+          status: order.status,
+          paid: order.payment_status === "paid",
+          to: order.dropoff_address,
+          recipient: order.recipient_name,
+          createdAt: order.created_at,
+        })),
+      },
+      addresses: [...addresses.values()].slice(0, 15),
+    });
+  } catch (error) {
+    console.error("Admin person details failed:", error.message);
+    res.status(500).json({ error: "Could not load this account's details." });
+  }
+});
+
 // For sign-ups stuck waiting on the confirmation email (customers or riders).
 app.post("/api/admin/users/:userId/confirm-email", ...admin, async (req, res) => {
   if (!isUuid(req.params.userId)) return res.status(400).json({ error: "Invalid account." });
@@ -6120,7 +6269,7 @@ app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
 });
 
 const CATALOG_BUCKET = "catalog-images";
-const STORE_KINDS = ["supermarket", "restaurant", "bakery"];
+const STORE_KINDS = ["supermarket", "restaurant", "bakery", "pharmacy"];
 const ADMIN_STORE_COLUMNS = "id, name, kind, is_active, image_url, opens_at, closes_at, open_24h, supermarket_branches(id, label, is_active)";
 
 function catalogImageUrl(path) {
@@ -6280,6 +6429,23 @@ app.patch("/api/admin/grocery-items/:itemId", ...admin, async (req, res) => {
     if (typeof req.body.isActive !== "boolean") return res.status(400).json({ error: "Invalid visibility." });
     update.is_active = req.body.isActive;
   }
+  const cleanText = (value, max) =>
+    typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, max) : null;
+  if (req.body?.name !== undefined) {
+    const name = cleanText(req.body.name, 120);
+    if (!name) return res.status(400).json({ error: "Enter the item name." });
+    update.name = name;
+  }
+  if (req.body?.size !== undefined) {
+    const size = cleanText(req.body.size, 60);
+    if (size === null) return res.status(400).json({ error: "Invalid size." });
+    update.size = size;
+  }
+  if (req.body?.category !== undefined) {
+    const category = cleanText(req.body.category, 60);
+    if (!category) return res.status(400).json({ error: "Choose a category." });
+    update.category = category;
+  }
   if (req.body?.imagePath !== undefined) {
     const url = req.body.imagePath === null ? null : uploadedImageUrl(req.body.imagePath, "items", req.params.itemId);
     if (req.body.imagePath !== null && !url) return res.status(400).json({ error: "Upload the picture again." });
@@ -6294,12 +6460,15 @@ app.patch("/api/admin/grocery-items/:itemId", ...admin, async (req, res) => {
       .eq("id", req.params.itemId)
       .select("id, name, size, category, estimated_price, is_active, updated_at, image_url")
       .maybeSingle();
+    if (error?.code === "23505") {
+      return res.status(409).json({ error: "Another item already has this name and size." });
+    }
     if (error) throw error;
     if (!data) return res.status(404).json({ error: "Item not found." });
     res.json({ item: data });
   } catch (error) {
     console.error("Admin grocery update failed:", error.message);
-    res.status(500).json({ error: "Could not save this price." });
+    res.status(500).json({ error: "Could not save this item." });
   }
 });
 
@@ -6704,7 +6873,10 @@ async function riderNameLocked(riderProfile, kyc) {
 
 function accountNameError(names) {
   const shown = names.find(Boolean);
-  return `The account must be in your own name${shown ? ` (${shown})` : ""}. Use your own bank account; we can't pay into someone else's.`;
+  if (!names.some(hasFirstAndSurname)) {
+    return "Your profile needs your first name and surname, exactly as they are on your bank account. Update your name first.";
+  }
+  return `The account must be in your own name${shown ? ` (${shown})` : ""}: both your first name and surname must match the bank's name for this account. Use your own bank account; we can't pay into someone else's.`;
 }
 
 // Customer withdrawals of Hokada Change waiting for HOKADA to pay.

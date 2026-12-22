@@ -36,6 +36,8 @@ function read() {
   cache = {
     current: validEntry(mine.current),
     recent: Array.isArray(mine.recent) ? mine.recent.map(validEntry).filter(Boolean) : [],
+    // Addresses the customer deleted: past orders don't bring them back.
+    hidden: Array.isArray(mine.hidden) ? mine.hidden.filter((key) => typeof key === "string").slice(-100) : [],
   };
   return cache;
 }
@@ -53,8 +55,25 @@ function write(next) {
 }
 
 function withRecent(state, entry) {
-  const others = state.recent.filter((item) => normalize(item.address) !== normalize(entry.address));
-  return { ...state, recent: [entry, ...others].slice(0, MAX_RECENT) };
+  const key = normalize(entry.address);
+  const others = state.recent.filter((item) => normalize(item.address) !== key);
+  return {
+    ...state,
+    recent: [entry, ...others].slice(0, MAX_RECENT),
+    // Using an address again brings it back.
+    hidden: (state.hidden || []).filter((item) => item !== key),
+  };
+}
+
+// Deleted from "My addresses": out of the suggestions and the Deliver to box.
+export function forgetAddress(address) {
+  const key = normalize(address);
+  const state = read();
+  write({
+    current: state.current && normalize(state.current.address) === key ? null : state.current,
+    recent: state.recent.filter((item) => normalize(item.address) !== key),
+    hidden: [...(state.hidden || []).filter((item) => item !== key), key].slice(-100),
+  });
 }
 
 export function setAddressOwner(userId) {
@@ -89,6 +108,7 @@ export function seedAddressesFromOrders(orders = []) {
       const entry = validEntry({ address, coords: { lat, lng } });
       if (!entry || state.recent.length >= MAX_RECENT) continue;
       if (state.recent.some((item) => normalize(item.address) === normalize(entry.address))) continue;
+      if ((state.hidden || []).includes(normalize(entry.address))) continue;
       state = { ...state, recent: [...state.recent, entry] };
       changed = true;
     }

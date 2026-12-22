@@ -33,6 +33,12 @@ export function ErrandJobDetails({ delivery, onUpdated, onClosed }) {
         <ShoppingBasket size={16} />
         {stops ? `GROCERY ERRAND · ${stops.length} SHOPS` : "GROCERY ERRAND"}
       </div>
+      {Array.isArray(delivery.errand_items) && delivery.errand_items.some((line) => line?.adult) && (
+        <div className="rider-adult-note">
+          <strong>🔞 18+ items on this list</strong>
+          <p>Only hand them to someone 18 or older. If you’re not sure, ask for ID. If they can’t show it, keep those items and call HOKADA.</p>
+        </div>
+      )}
       {delivery.is_gift && (
         <div className="rider-gift-note">
           <strong>🎁 This is a gift</strong>

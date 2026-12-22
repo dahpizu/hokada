@@ -18,6 +18,13 @@ test("someone else's account is refused", () => {
 
 test("any of the person's known names can match", () => {
   assert.equal(accountNameMatches("BELLO ADEWALE", ["Ade Bello", "Adewale Bello"]), true);
-  assert.equal(accountNameMatches("Imo Okon", "Imo"), true); // HOKADA has only one name
   assert.equal(accountNameMatches("Imo Okon", ""), false);
+});
+
+test("both the first name and the surname must match", () => {
+  assert.equal(accountNameMatches("Imo Okon", "Imo"), false); // HOKADA has only one name
+  assert.equal(accountNameMatches("ADE JOHN", "Ade John Bello"), false); // surname missing
+  assert.equal(accountNameMatches("BELLO JOHN", "Ade John Bello"), false); // first name missing
+  assert.equal(accountNameMatches("BELLO ADE", "Ade John Bello"), true); // middle name optional
+  assert.equal(accountNameMatches("OLADAPO HAMZAT", "Hamzat Oladapo"), true);
 });

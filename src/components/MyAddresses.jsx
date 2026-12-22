@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { MapPin, RotateCcw, Send } from "lucide-react";
+import { MapPin, RotateCcw, Send, Trash2 } from "lucide-react";
 import HokadaLoader from "./HokadaLoader";
 import { customerApiRequest } from "../lib/customerApi";
-import { setDeliverTo } from "../lib/savedAddresses";
+import { forgetAddress, setDeliverTo } from "../lib/savedAddresses";
 
 function usedText(iso) {
   const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
@@ -17,6 +17,22 @@ function usedText(iso) {
 export default function MyAddresses({ onOrderAgain, onDeliverHere, repeating }) {
   const [addresses, setAddresses] = useState(null);
   const [error, setError] = useState("");
+  const [removing, setRemoving] = useState(null);
+
+  async function remove(place) {
+    if (!window.confirm(`Remove this address from your list?\n\n${place.address}`)) return;
+    setRemoving(place.address);
+    setError("");
+    try {
+      await customerApiRequest("/api/my-addresses", { method: "DELETE", body: JSON.stringify({ address: place.address }) });
+      forgetAddress(place.address);
+      setAddresses((previous) => previous.filter((entry) => entry.address !== place.address));
+    } catch (removeError) {
+      setError(removeError.message);
+    } finally {
+      setRemoving(null);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -28,13 +44,15 @@ export default function MyAddresses({ onOrderAgain, onDeliverHere, repeating }) 
     };
   }, []);
 
-  if (error) return <p className="live-price-hint live-price-error">{error}</p>;
+  if (error && !addresses) return <p className="live-price-hint live-price-error">{error}</p>;
   if (!addresses) return <HokadaLoader compact message="Loading your addresses…" />;
   if (!addresses.length) {
     return <p className="my-addresses-empty">Addresses you deliver to will show here after your first order.</p>;
   }
 
   return (
+    <>
+    {error && <p className="live-price-hint live-price-error">{error}</p>}
     <ul className="my-addresses">
       {addresses.map((place) => (
         <li key={place.lastOrderId}>
@@ -68,10 +86,20 @@ export default function MyAddresses({ onOrderAgain, onDeliverHere, repeating }) 
                   <Send size={15} /> Deliver here
                 </button>
               )}
+              <button
+                type="button"
+                className="my-addresses-delete"
+                disabled={removing === place.address}
+                onClick={() => remove(place)}
+                aria-label={`Remove ${place.address}`}
+              >
+                <Trash2 size={15} /> {removing === place.address ? "Removing…" : "Remove"}
+              </button>
             </div>
           </div>
         </li>
       ))}
     </ul>
+    </>
   );
 }

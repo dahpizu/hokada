@@ -62,7 +62,7 @@ export function HokadaChangeCard() {
         withdraw it to your bank.
       </p>
 
-      {wallet && <AddMoney wallet={wallet} />}
+      {wallet && <AddMoney />}
       {wallet && <Withdrawals wallet={wallet} onChanged={reload} />}
 
       {error && <p className="live-price-hint live-price-error">{error}</p>}
@@ -133,12 +133,24 @@ const TOPUP_AMOUNTS = [2000, 5000, 10000, 20000];
 // "Add money": a bank transfer through Paystack. It must come from an account
 // in the customer's own name (and their saved account, if they have one), or
 // it is sent straight back.
-function AddMoney({ wallet }) {
+function AddMoney() {
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const bank = wallet.bank;
+  // Back from Paystack (Cancel, or the browser's back button): the page can
+  // come back from the browser's cache still saying "Opening Paystack…".
+  useEffect(() => {
+    const reset = () => setBusy(false);
+    const onShow = (event) => event.persisted && reset();
+    const onVisible = () => document.visibilityState === "visible" && reset();
+    window.addEventListener("pageshow", onShow);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("pageshow", onShow);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
 
   async function start(event) {
     event.preventDefault();
@@ -196,16 +208,6 @@ function AddMoney({ wallet }) {
           placeholder="e.g. 5000"
         />
       </label>
-      <p className="hokada-change-topup-rule">
-        🔒 Pay by bank transfer from an account in <strong>your own name</strong>
-        {bank ? (
-          <>
-            {" "}
-            — your saved account, {bank.bankName} ····{String(bank.accountNumber).slice(-4)} ({bank.accountName})
-          </>
-        ) : null}
-        . If the sender’s name doesn’t match your profile, we send the money straight back.
-      </p>
       {error && <p className="live-price-hint live-price-error">{error}</p>}
       <div className="hokada-change-topup-actions">
         <button type="button" className="secondary-button" onClick={() => setOpen(false)} disabled={busy}>
@@ -398,7 +400,8 @@ export function CustomerBankAccount({ profileName }) {
       {!bank && !editing && (
         <p className="customer-bank-note">
           Add your bank account to withdraw Hokada Change (refunds and shopping change). It must be in your own name
-          {profileName ? <>: <strong>{profileName}</strong></> : ""}.
+          {profileName ? <>: <strong>{profileName}</strong></> : ""}. Both your first name and surname must match the
+          name the bank has for the account.
         </p>
       )}
       {editing ? (

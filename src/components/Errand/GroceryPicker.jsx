@@ -10,8 +10,15 @@ import {
   MIN_CUSTOM_ITEM_PRICE,
 } from "../../../shared/pricing.js";
 import { productEmoji } from "../../../shared/productIcon.js";
+import { groupCategories } from "../../../shared/groceryGroups.js";
+import { isAdultCategory } from "../../../shared/adultItems.js";
 
 const CATEGORY_ICONS = {
+  Combos: "🍳",
+  "Wines & spirits": "🍷",
+  "Beer & bitters": "🍺",
+  "Tobacco & lighters": "🔥",
+  "Hair care": "💇🏾‍♀️",
   "Rice & grains": "🍚",
   "Beans, garri & flour": "🫘",
   "Pasta & noodles": "🍝",
@@ -152,6 +159,7 @@ export default function GroceryPicker({ basket, onChange, storeKind = "supermark
         size: item.size,
         unitPrice: item.estimated_price,
         quantity: 1,
+        ...(isAdultCategory(item.category) ? { adult: true } : {}),
       },
     ]);
   }
@@ -183,10 +191,11 @@ export default function GroceryPicker({ basket, onChange, storeKind = "supermark
     return (
       <div className="grocery-picker menu-picker">
         <div className="menu-picker-intro">
-          <span aria-hidden="true">{storeKind === "bakery" ? "🎂" : "🍽️"}</span>
+          <span aria-hidden="true">{storeKind === "bakery" ? "🎂" : storeKind === "pharmacy" ? "💊" : "🍽️"}</span>
           <p>
             Type what you want from <strong>{storeName || "the menu"}</strong> and roughly what it costs. The rider
             buys it at the counter and you only pay the real price. Any change goes to your Hokada Change.
+            {storeKind === "pharmacy" && " Over-the-counter medicines and health items only: the rider can’t buy medicine that needs a prescription."}
           </p>
         </div>
         {basket.length > 0 && (
@@ -206,7 +215,13 @@ export default function GroceryPicker({ basket, onChange, storeKind = "supermark
             <input
               value={customName}
               onChange={(event) => setCustomName(event.target.value)}
-              placeholder={storeKind === "bakery" ? "e.g. Red velvet cake, 8 inch" : "e.g. Refuel meal with extra chicken"}
+              placeholder={
+                storeKind === "bakery"
+                  ? "e.g. Red velvet cake, 8 inch"
+                  : storeKind === "pharmacy"
+                    ? "e.g. Panadol Extra, 1 pack"
+                    : "e.g. Refuel meal with extra chicken"
+              }
               maxLength={80}
               aria-label="What to buy"
             />
@@ -253,9 +268,14 @@ export default function GroceryPicker({ basket, onChange, storeKind = "supermark
 
       {showCategoryGrid && items && (
         <>
-          <span className="grocery-section-title">Shop by category</span>
+          {groupCategories(categories).map((group) => (
+          <div key={group.name} className="grocery-group">
+          <span className="grocery-section-title grocery-group-title">
+            <span aria-hidden="true">{group.emoji}</span> {group.name}
+          </span>
+          {group.adult && <p className="grocery-adult-note">For adults only. You’ll confirm you’re 18 or older, and the rider checks at the door.</p>}
           <div className="grocery-category-grid">
-            {categories.map((entry) => (
+            {group.entries.map((entry) => (
               <button
                 key={entry.name}
                 type="button"
@@ -271,6 +291,8 @@ export default function GroceryPicker({ basket, onChange, storeKind = "supermark
               </button>
             ))}
           </div>
+          </div>
+          ))}
         </>
       )}
 

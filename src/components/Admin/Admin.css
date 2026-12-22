@@ -2372,3 +2372,34 @@
 .admin-shop-hours { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .admin-shop-hours input[type="time"] { padding: 6px 8px; border: 1px solid #ddd; border-radius: 8px; font: inherit; }
 .admin-shop-24 { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
+
+.admin-person { display: grid; gap: 6px; margin-top: 8px; }
+.admin-person h4 { margin: 10px 0 2px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: #9a3412; }
+.admin-person-line { display: block; font-size: 13px; }
+.admin-person-addresses { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13px; }
+.admin-person-addresses small { color: #777; }
+.admin-bank-fact { display: grid; gap: 2px; }
+.admin-copy {
+  justify-self: start; display: inline-flex; gap: 6px; align-items: baseline;
+  padding: 3px 8px; border: 1px solid #ddd; border-radius: 8px; background: #fafafa; font: inherit; cursor: pointer;
+}
+.admin-copy small { color: #c2410c; }
+.admin-warning-text { color: #b45309; font-size: 12px; font-weight: 700; }
+.admin-person-more { margin: 8px 0; }
+.admin-person-more > summary { cursor: pointer; font-weight: 800; color: #14213d; padding: 6px 0; }
+button.admin-price-name {
+  padding: 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer;
+}
+button.admin-price-name:hover strong { text-decoration: underline; }
+button.admin-price-name svg { vertical-align: -1px; opacity: 0.6; }
+.admin-edit-item {
+  grid-column: 1 / -1;
+  display: grid; gap: 8px;
+  margin-top: 6px; padding: 12px;
+  border: 1px solid #e5e7eb; border-radius: 12px; background: #f9fafb;
+}
+.admin-edit-item label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; color: #4b5563; }
+.admin-edit-item input, .admin-edit-item select {
+  padding: 9px 10px; border: 1px solid #d1d5db; border-radius: 9px; font: inherit; font-size: 14px; background: #fff;
+}
+.admin-edit-item-actions { display: flex; justify-content: flex-end; gap: 8px; }

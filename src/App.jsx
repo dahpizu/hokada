@@ -473,6 +473,13 @@ function App() {
   const [quoteError, setQuoteError] = useState("");
   const [isMatching, setIsMatching] = useState(false);
   const [isPaying, setIsPaying] = useState(false);
+  // Back from Paystack without paying: the browser can restore this page from
+  // its cache still showing "Opening secure checkout…". Unlock the Pay buttons.
+  useEffect(() => {
+    const onShow = (event) => event.persisted && setIsPaying(false);
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
   const [assignedRider, setAssignedRider] = useState(null);
   const [walletBalanceKobo, setWalletBalanceKobo] = useState(0);
   const [useWalletPay, setUseWalletPay] = useState(false);
@@ -1499,7 +1506,7 @@ function App() {
   const hasActiveOrder = deliveries.some((item) => describeOrder(item).group === "active");
 
   return (
-    <div className="app-shell">
+    <div className="app-shell customer-app">
       <header className="topbar">
         <button className="brand-button" onClick={goHome}>
           <div className="brand-icon">
