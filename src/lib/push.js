@@ -46,7 +46,8 @@ async function registration() {
   return Promise.race([
     navigator.serviceWorker.ready,
     new Promise((_, reject) =>
-      setTimeout(() => reject(new Error("Notifications need the installed app. Reload and try again.")), 8000)
+      // A first start on slow data can take a while to get ready.
+      setTimeout(() => reject(new Error("HOKADA is still starting up. Wait a moment and try again.")), 20000)
     ),
   ]);
 }

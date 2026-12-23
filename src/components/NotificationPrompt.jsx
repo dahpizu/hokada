@@ -19,6 +19,8 @@ function hiddenUntilLater(key, app) {
   const at = Number(localStorage.getItem(key));
   return at > 1 && Date.now() - at < (HIDE_FOR_MS[app] || HIDE_FOR_MS.customer);
 }
+// Quiet sign-up retries when notifications are already allowed.
+const RETRY_DELAYS_MS = [3000, 10000, 30000];
 const IS_ANDROID = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent || "");
 
 export default function NotificationPrompt({ app, apiRequest, className = "", message = "", urgent = false }) {
@@ -27,6 +29,8 @@ export default function NotificationPrompt({ app, apiRequest, className = "", me
   const [ready, setReady] = useState(false);
   const [available, setAvailable] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
+  // Allowed on the phone, but signing it up with HOKADA kept failing.
+  const [connectFailed, setConnectFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dismissed, setDismissed] = useState(() => hiddenUntilLater(dismissKey, app));
@@ -35,11 +39,45 @@ export default function NotificationPrompt({ app, apiRequest, className = "", me
     let cancelled = false;
 
     if (pushState() === "granted") {
-      // Already allowed: never show the card. Register this phone (no prompt
-      // appears once permission is granted) so notifications keep arriving.
-      setSubscribed(true);
-      enablePush(app, apiRequest).catch(() => {});
-      return undefined;
+      // Already allowed: sign this phone up with HOKADA quietly (no prompt
+      // appears once permission is granted). It can fail, e.g. on a slow first
+      // start, so try again a few times and whenever the app comes back to
+      // the screen. If it still fails, show the card so one tap can fix it.
+      let attempt = 0;
+      let timer;
+      let done = false;
+      const tryRegister = () => {
+        enablePush(app, apiRequest)
+          .then(() => {
+            done = true;
+            if (!cancelled) setSubscribed(true);
+          })
+          .catch((registerError) => {
+            if (cancelled) return;
+            if (attempt < RETRY_DELAYS_MS.length) {
+              timer = window.setTimeout(tryRegister, RETRY_DELAYS_MS[attempt]);
+              attempt += 1;
+              return;
+            }
+            setConnectFailed(true);
+            setError(registerError?.message || "");
+            setAvailable(true);
+            setReady(true);
+          });
+      };
+      const onVisible = () => {
+        if (document.visibilityState !== "visible" || done || cancelled) return;
+        window.clearTimeout(timer);
+        attempt = 0;
+        tryRegister();
+      };
+      tryRegister();
+      document.addEventListener("visibilitychange", onVisible);
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timer);
+        document.removeEventListener("visibilitychange", onVisible);
+      };
     }
 
     pushAvailable().then((ok) => {
@@ -64,6 +102,7 @@ export default function NotificationPrompt({ app, apiRequest, className = "", me
     setError("");
     try {
       await enablePush(app, apiRequest);
+      setConnectFailed(false);
       setSubscribed(true);
     } catch (enableError) {
       setError(enableError.message);
@@ -82,8 +121,12 @@ export default function NotificationPrompt({ app, apiRequest, className = "", me
         <BellRing size={20} />
       </div>
       <div className="notify-text">
-        <strong>{urgent ? "Notifications are off" : "Turn on notifications"}</strong>
-        {state === "install-first" ? (
+        <strong>
+          {connectFailed ? "Notifications aren't connected" : urgent ? "Notifications are off" : "Turn on notifications"}
+        </strong>
+        {connectFailed ? (
+          <span>This phone allows HOKADA notifications, but it couldn't connect to HOKADA. Tap Fix now to try again.</span>
+        ) : state === "install-first" ? (
           <div>
             On iPhone, first add HOKADA to your Home Screen:
             <ol className="ios-install-steps">
@@ -130,7 +173,7 @@ export default function NotificationPrompt({ app, apiRequest, className = "", me
       {state !== "install-first" && state !== "denied" && (
         <button type="button" className="notify-button" onClick={turnOn} disabled={busy}>
           <Bell size={16} />
-          {busy ? "Turning on…" : "Turn on"}
+          {busy ? "Connecting…" : connectFailed ? "Fix now" : "Turn on"}
         </button>
       )}
     </section>
