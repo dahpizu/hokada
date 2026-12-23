@@ -7112,6 +7112,13 @@ app.post("/api/push/subscribe", chatLimiter, requireCustomer, async (req, res) =
     }
 
     await push.saveSubscription(req.customer.id, appName, subscription);
+    // The phone moved to a new sign-up for this app (Android: one worker per
+    // app, so notifications show as the app): forget the old one, so nothing
+    // arrives twice. Only this person's own row for this app.
+    const replaces = req.body?.replaces;
+    if (typeof replaces === "string" && replaces !== subscription.endpoint && parseSubscription({ endpoint: replaces, keys: subscription.keys })) {
+      await push.removeSubscription(req.customer.id, replaces, appName);
+    }
     res.json({ subscribed: true });
   } catch (error) {
     console.error("Could not save push subscription:", error.message);

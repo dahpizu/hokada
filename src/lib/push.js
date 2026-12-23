@@ -1,4 +1,5 @@
 // Turning on web push notifications for the customer, rider or admin app.
+import { oldSiteWideWorker, workerScope } from "./serviceWorker";
 
 const API_URL = (import.meta.env.VITE_PAYMENT_API_URL || "http://localhost:4242").replace(/\/+$/, "");
 
@@ -42,14 +43,24 @@ export async function pushAvailable() {
 }
 
 async function registration() {
-  // The service worker is only registered in the built app.
-  return Promise.race([
-    navigator.serviceWorker.ready,
-    new Promise((_, reject) =>
-      // A first start on slow data can take a while to get ready.
-      setTimeout(() => reject(new Error("HOKADA is still starting up. Wait a moment and try again.")), 20000)
-    ),
+  const scope = workerScope();
+  const pending = scope ? navigator.serviceWorker.register("/sw.js", { scope }) : navigator.serviceWorker.ready;
+  // A first start on slow data can take a while to get ready.
+  const timeout = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error("HOKADA is still starting up. Wait a moment and try again.")), 20000)
+  );
+  const worker = await Promise.race([pending, timeout]);
+  if (worker.active) return worker;
+  // Just registered: wait until it is running.
+  await Promise.race([
+    new Promise((resolve) => {
+      const installing = worker.installing || worker.waiting;
+      if (!installing) return resolve();
+      installing.addEventListener("statechange", () => installing.state === "activated" && resolve());
+    }),
+    timeout,
   ]);
+  return worker;
 }
 
 export async function existingSubscription() {
@@ -77,9 +88,18 @@ export async function enablePush(app, apiRequest) {
     });
   }
 
+  // Android phones that were signed up through the old whole-site worker
+  // (notifications showed as "Chrome"): tell the server to drop that one.
+  let replaces = null;
+  const oldWorker = await oldSiteWideWorker();
+  if (oldWorker && oldWorker !== worker) {
+    const oldSubscription = await oldWorker.pushManager.getSubscription().catch(() => null);
+    if (oldSubscription && oldSubscription.endpoint !== subscription.endpoint) replaces = oldSubscription.endpoint;
+  }
+
   await apiRequest("/api/push/subscribe", {
     method: "POST",
-    body: JSON.stringify({ app, subscription: subscription.toJSON() }),
+    body: JSON.stringify({ app, subscription: subscription.toJSON(), ...(replaces ? { replaces } : {}) }),
   });
   return subscription;
 }

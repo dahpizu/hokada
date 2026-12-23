@@ -19,12 +19,17 @@ import PullToRefresh from "./components/PullToRefresh";
 import AppFooter from "./components/AppFooter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import MovedNotice from "./components/MovedNotice";
+import { registerWorker } from "./lib/serviceWorker";
 
 // Every page opens at the top; don't let the browser restore an old
 // scroll position on back, forward or reload.
 if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
 
 loadPrices();
+
+// The offline/update/notifications worker, after the page has loaded.
+if (document.readyState === "complete") registerWorker();
+else window.addEventListener("load", () => registerWorker(), { once: true });
 
 const App = lazy(() => import("./App.jsx"));
 const RiderApp = lazy(() => import("./components/Rider/RiderApp.jsx"));

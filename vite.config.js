@@ -63,8 +63,9 @@ export default defineConfig(({ mode }) => ({
     VitePWA({
       manifest: false,
       registerType: "autoUpdate",
-      // Load the update checker after the page, so it never delays the first paint.
-      injectRegister: "script-defer",
+      // src/lib/serviceWorker.js registers it (one per app on Android, so
+      // notifications show as the app and not as Chrome).
+      injectRegister: false,
       workbox: {
         // Terms/Privacy are plain pages, not app routes.
         navigateFallbackDenylist: [/\/(terms|privacy|track)\.html(\?|#|$)/],
