@@ -12,10 +12,21 @@ const COPY = {
 // allowed notifications yet. If they are already allowed it never shows and
 // quietly keeps this phone registered for the signed-in account.
 // Closing the card only hides it for a while: riders need job alerts, so
-// they're asked again the next day; customers and admins after 3 days.
+// they're asked again the next day; admins after 3 days; customers on
+// their next visit.
 // (Older versions hid it forever, so a stored "1" counts as expired.)
+// Customers: asked again on every visit (closing it hides it until they
+// next open HOKADA).
 const HIDE_FOR_MS = { rider: 20 * 60 * 60 * 1000, customer: 3 * 24 * 60 * 60 * 1000, admin: 3 * 24 * 60 * 60 * 1000 };
+const UNTIL_NEXT_VISIT = new Set(["customer"]);
 function hiddenUntilLater(key, app) {
+  if (UNTIL_NEXT_VISIT.has(app)) {
+    try {
+      return Boolean(sessionStorage.getItem(key));
+    } catch {
+      return false;
+    }
+  }
   const at = Number(localStorage.getItem(key));
   return at > 1 && Date.now() - at < (HIDE_FOR_MS[app] || HIDE_FOR_MS.customer);
 }
@@ -93,7 +104,12 @@ export default function NotificationPrompt({ app, apiRequest, className = "", me
   if (!ready || !available || subscribed || dismissed || state === "unsupported") return null;
 
   function dismiss() {
-    localStorage.setItem(dismissKey, String(Date.now()));
+    try {
+      if (UNTIL_NEXT_VISIT.has(app)) sessionStorage.setItem(dismissKey, "1");
+      else localStorage.setItem(dismissKey, String(Date.now()));
+    } catch {
+      // Private mode: it just shows again.
+    }
     setDismissed(true);
   }
 

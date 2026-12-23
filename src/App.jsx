@@ -33,6 +33,7 @@ import { APP_VERSION } from "./lib/appVersion";
 import DeleteAccount from "./components/DeleteAccount";
 import CompleteProfile from "./components/CompleteProfile";
 import NotificationPrompt from "./components/NotificationPrompt";
+import PaidNudge from "./components/PaidNudge";
 import { PasskeyOffer } from "./components/PasskeyButtons";
 import InstallPrompt from "./components/InstallPrompt";
 import { scrollToTop } from "./lib/scrollToTop";
@@ -2886,6 +2887,10 @@ function TrackingPage({
           </div>
         </div>
 
+
+        {delivery?.id && !isDelivered && (delivery.payment_status ?? delivery.paymentStatus) === "paid" && (
+          <PaidNudge deliveryId={delivery.id} apiRequest={paymentApiRequest} />
+        )}
 
         {delivery?.id && !isDelivered && (
           <NotificationPrompt

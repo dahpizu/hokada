@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Download, MoreHorizontal, MoreVertical, Share, SquarePlus, X } from "lucide-react";
 import { canInstall, onInstallAvailable, promptInstall } from "../lib/install";
 import { isInstalled, isIos } from "../lib/push";
+import { GET_APP_EVENT } from "../lib/getApp";
 
 // Opened from the front page's Download buttons and the printed QR codes
 // (?get=1). First the person picks iPhone or Android. Android: the phone's
@@ -51,7 +52,19 @@ export default function GetAppSheet({ app = "customer" }) {
   const name = app === "rider" ? "HOKADA Rider" : "HOKADA";
   const ios = isIos();
 
+  // Set when another screen opens this (e.g. right after paying).
+  const [reason, setReason] = useState("");
+
   useEffect(() => onInstallAvailable(setAvailable), []);
+  useEffect(() => {
+    const openFor = (event) => {
+      setReason(event.detail?.reason || "");
+      setPhone(null);
+      setOpen(true);
+    };
+    window.addEventListener(GET_APP_EVENT, openFor);
+    return () => window.removeEventListener(GET_APP_EVENT, openFor);
+  }, []);
   useEffect(() => {
     if (!REMIND) return undefined;
     const timer = window.setTimeout(() => setOpen(true), REMIND_AFTER_MS);
@@ -96,9 +109,12 @@ export default function GetAppSheet({ app = "customer" }) {
         />
         <h2 id="getapp-title">Get {name}</h2>
         <p className="getapp-free">Free · takes 10 seconds · no app store needed</p>
-        {REMIND && (
+        {reason && <p className="getapp-why">{reason}</p>}
+        {REMIND && !reason && (
           <p className="getapp-why">
-            You're using {name} in your browser. Add it to your phone so you get notifications{app === "rider" ? " for new jobs" : " about your orders"}.
+            {app === "rider"
+              ? `You're using ${name} in your browser. Add it to your phone so you get notifications for new jobs.`
+              : `You're using ${name} in your browser. Get the app to know the moment a rider accepts your order and when they arrive.`}
           </p>
         )}
         {IN_APP && (
