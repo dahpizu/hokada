@@ -6,6 +6,7 @@ import { riderApiRequest } from "../../lib/riderApi";
 import { compressPhoto } from "../../lib/compressPhoto";
 import { ID_TYPES, parseKyc, vehicleNeedsPlate } from "../../../shared/riderKyc.js";
 import CameraCapture from "./CameraCapture";
+import { askFirst } from "../../lib/permissionPrimer";
 import { clearDraft, loadPhotoDraft, loadTextDraft, savePhotoDraft, saveTextDraft } from "../../lib/formDraft";
 
 import AddressMatches from "../AddressMatches";
@@ -95,6 +96,7 @@ const IN_APP_BROWSER =
 
 function PhotoPicker({ item, file, uploaded, onPick, showTip }) {
   const [cameraOpen, setCameraOpen] = useState(false);
+  const galleryRef = useRef(null);
   const preview = file ? URL.createObjectURL(file) : null;
   useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
   const pick = (event) => {
@@ -112,7 +114,15 @@ function PhotoPicker({ item, file, uploaded, onPick, showTip }) {
       </div>
       <div className="kyc-photo-actions">
         {IN_PAGE_CAMERA ? (
-          <button type="button" className="kyc-photo-button primary" onClick={() => setCameraOpen(true)}>
+          <button
+            type="button"
+            className="kyc-photo-button primary"
+            onClick={async () => {
+              const answer = await askFirst("camera");
+              if (answer === "go") setCameraOpen(true);
+              else if (answer === "alt") galleryRef.current?.click();
+            }}
+          >
             <Camera size={16} /> Take photo
           </button>
         ) : (
@@ -123,7 +133,7 @@ function PhotoPicker({ item, file, uploaded, onPick, showTip }) {
         )}
         <label className="kyc-photo-button">
           <ImageUp size={16} /> Choose from gallery
-          <input type="file" accept="image/*" hidden onChange={pick} />
+          <input ref={galleryRef} type="file" accept="image/*" hidden onChange={pick} />
         </label>
       </div>
       {cameraOpen && (

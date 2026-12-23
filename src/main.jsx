@@ -19,6 +19,7 @@ import PullToRefresh from "./components/PullToRefresh";
 import AppFooter from "./components/AppFooter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import MovedNotice from "./components/MovedNotice";
+import PermissionPrimer from "./components/PermissionPrimer";
 import { registerWorker } from "./lib/serviceWorker";
 
 // Every page opens at the top; don't let the browser restore an old
@@ -82,6 +83,7 @@ if (isLanding) {
     <ErrorBoundary>
       <Suspense fallback={<HokadaLoader full />}>
         <RootApp />
+        {!isAdminApp && <PermissionPrimer rider={isRiderApp} />}
         {!isAdminApp && <GetAppSheet app={isRiderApp ? "rider" : "customer"} />}
         <AppFooter />
       </Suspense>

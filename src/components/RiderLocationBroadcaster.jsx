@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { riderSupabase as supabase } from "../lib/supabase";
 import { riderApiRequest } from "../lib/riderApi";
 import { permissionSteps } from "../lib/permissionHelp";
+import { askFirst } from "../lib/permissionPrimer";
 import { Radio, ShieldCheck, Wifi, WifiOff } from "lucide-react";
 
 export default function RiderLocationBroadcaster({
@@ -121,7 +122,15 @@ export default function RiderLocationBroadcaster({
       );
     };
 
-    startTracking();
+    askFirst("location").then((answer) => {
+      if (!active) return;
+      if (answer === "go") {
+        startTracking();
+        return;
+      }
+      setStatus("error");
+      setError("Location is off, so the customer can't follow the trip. Close and reopen the app to turn it on.");
+    });
 
     return () => {
       active = false;

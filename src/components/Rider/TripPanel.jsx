@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { riderPayFor } from "../../../shared/pricing.js";
 import { Flag, MapPin, Navigation, Package, Plus } from "lucide-react";
 import { riderApiRequest } from "../../lib/riderApi";
+import { askFirst } from "../../lib/permissionPrimer";
 import { MAX_TRIP_JOBS, planRoute, routeMapsUrl } from "../../../shared/trips.js";
 
 function formatNaira(amount) {
@@ -22,11 +23,14 @@ function useRiderPosition() {
   useEffect(() => {
     if (!navigator.geolocation) return undefined;
     let active = true;
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => active && setPosition({ lat: coords.latitude, lng: coords.longitude }),
-      () => {},
-      { maximumAge: 60000, timeout: 10000 }
-    );
+    askFirst("location").then((answer) => {
+      if (!active || answer !== "go") return;
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => active && setPosition({ lat: coords.latitude, lng: coords.longitude }),
+        () => {},
+        { maximumAge: 60000, timeout: 10000 }
+      );
+    });
     return () => {
       active = false;
     };

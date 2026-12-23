@@ -20,6 +20,7 @@ import { orderNeedsCode } from "../../../shared/handover.js";
 import { trackVisit, trackVisitsOnReturn } from "../../lib/visits";
 import RiderProfilePage from "./RiderProfilePage";
 import RiderVerification from "./RiderVerification";
+import { askFirst } from "../../lib/permissionPrimer";
 import AppUpdateButton from "../AppUpdateButton";
 import UpcomingJobs from "./UpcomingJobs";
 import TripPanel from "./TripPanel";
@@ -193,8 +194,13 @@ export default function RiderApp() {
         () => {},
         { maximumAge: 60000, timeout: 15000 }
       );
-    locate();
-    const timer = window.setInterval(locate, 30000);
+    let timer;
+    // Explain first (once) so the rider taps Allow on the phone's pop-up.
+    askFirst("location").then((answer) => {
+      if (!active || answer !== "go") return;
+      locate();
+      timer = window.setInterval(locate, 30000);
+    });
     return () => {
       active = false;
       window.clearInterval(timer);

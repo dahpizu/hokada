@@ -18169,3 +18169,82 @@ html.rider-offline body { background: #1e293b; }
 .notify-card.notify-card-urgent strong {
   color: #b91c1c;
 }
+
+/* Explanation before the phone's own Allow / Don't allow pop-up. */
+.permission-primer {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: grid;
+  place-items: end center;
+  padding: 16px 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.permission-primer-card {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: min(100%, 420px);
+  padding: 24px 20px 18px;
+  border-radius: 22px;
+  background: #fff;
+  color: #1e293b;
+  text-align: center;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.3);
+}
+
+.permission-primer-icon {
+  display: grid;
+  width: 56px;
+  height: 56px;
+  place-items: center;
+  border-radius: 18px;
+  background: #f97316;
+  color: #fff;
+}
+
+.permission-primer-card h2 {
+  margin: 4px 0 0;
+  font-size: 20px;
+}
+
+.permission-primer-card p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #334155;
+}
+
+.permission-primer-card .permission-primer-next {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff7ed;
+  color: #431407;
+}
+
+.permission-primer-go,
+.permission-primer-alt {
+  width: 100%;
+  min-height: 50px;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.permission-primer-go {
+  margin-top: 6px;
+  border: 0;
+  background: #f97316;
+  color: #fff;
+}
+
+.permission-primer-alt {
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: #475569;
+  font-weight: 700;
+}

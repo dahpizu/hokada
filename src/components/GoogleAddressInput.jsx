@@ -3,6 +3,7 @@ import { Check, ChevronDown, History, LocateFixed, MapPin, Search, Trash2, X } f
 import { forgetAddress, rememberAddress, useSavedAddresses } from "../lib/savedAddresses";
 import { customerApiRequest } from "../lib/customerApi";
 import { permissionSteps } from "../lib/permissionHelp";
+import { askFirst } from "../lib/permissionPrimer";
 import AddressMatches from "./AddressMatches";
 import { matchAddresses } from "../lib/addressMatches";
 import { ADDRESS_PART_LABELS, addressParts, addressProblem } from "../../shared/addressCheck.js";
@@ -342,6 +343,13 @@ export default function GoogleAddressInput({ id, value, placeholder, onChange, o
       setMessage("Location only works on a secure (https) link. Please type your address.");
       return;
     }
+
+    const answer = await askFirst("location");
+    if (answer === "alt") {
+      inputRef.current?.focus();
+      return;
+    }
+    if (answer !== "go") return;
 
     setLocating(true);
     setMessage("");
