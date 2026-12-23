@@ -1,33 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { permissionSteps } from "../../lib/permissionHelp";
 import { Camera, ImageUp, RefreshCcw, X } from "lucide-react";
 
 // Camera inside the page (no hand-off to the phone's camera app, which shows
 // a black screen on some Android phones). Returns a JPEG File.
-
-const IS_ANDROID = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent || "");
-const IS_APPLE = typeof navigator !== "undefined" && /iPhone|iPad|Macintosh/i.test(navigator.userAgent || "");
-// Opened from the home-screen icon: there is no web address bar to tap.
-const INSTALLED =
-  typeof window !== "undefined" &&
-  (window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true);
-
-// How to unblock the camera on this phone, in its own words.
-function cameraBlockedSteps() {
-  if (IS_ANDROID && INSTALLED) {
-    return "To allow it: open Chrome, tap ⋮ → Settings → Site settings → Camera, tap hokada.ng and choose Allow. Then come back and tap Try again.";
-  }
-  if (IS_ANDROID) {
-    return "To allow it: tap the icon left of the web address → Permissions → Camera → Allow. Then tap Try again.";
-  }
-  if (IS_APPLE && INSTALLED) {
-    return "To allow it: open your iPhone Settings → Apps → Safari → Camera → Allow. Then come back and tap Try again.";
-  }
-  if (IS_APPLE) {
-    return "To allow it: tap aA next to the web address → Website Settings → Camera → Allow. Then tap Try again.";
-  }
-  return "To allow it: tap the icon next to the web address, allow Camera, then tap Try again.";
-}
 
 function cameraError(error) {
   const name = error?.name || "";
@@ -133,7 +110,7 @@ export default function CameraCapture({ facing = "environment", title, onCapture
                 <RefreshCcw size={18} /> Try again
               </button>
             </div>
-            {error.blocked && <p className="camera-capture-steps">{cameraBlockedSteps()}</p>}
+            {error.blocked && <p className="camera-capture-steps">{permissionSteps("camera", "tap Try again")}</p>}
           </div>
         )}
       </div>

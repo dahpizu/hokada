@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, History, LocateFixed, MapPin, Search, Trash2, X } from "lucide-react";
 import { forgetAddress, rememberAddress, useSavedAddresses } from "../lib/savedAddresses";
 import { customerApiRequest } from "../lib/customerApi";
+import { permissionSteps } from "../lib/permissionHelp";
 import AddressMatches from "./AddressMatches";
 import { matchAddresses } from "../lib/addressMatches";
 import { ADDRESS_PART_LABELS, addressParts, addressProblem } from "../../shared/addressCheck.js";
@@ -154,7 +155,7 @@ async function findPosition() {
 function locationErrorMessage(error) {
   const isApple = /Mac|iPhone|iPad/i.test(navigator.userAgent);
   if (error.code === 1) {
-    return "Location is blocked for HOKADA. Tap the lock icon next to the web address, allow Location, then try again.";
+    return `Location is blocked for HOKADA, so type your address instead. ${permissionSteps("location", "tap the location button again")}`;
   }
   if (error.code === 2) {
     return isApple

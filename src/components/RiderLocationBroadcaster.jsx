@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { riderSupabase as supabase } from "../lib/supabase";
 import { riderApiRequest } from "../lib/riderApi";
+import { permissionSteps } from "../lib/permissionHelp";
 import { Radio, ShieldCheck, Wifi, WifiOff } from "lucide-react";
 
 export default function RiderLocationBroadcaster({
@@ -106,7 +107,7 @@ export default function RiderLocationBroadcaster({
           setStatus("error");
           setError(
             locationError.code === 1
-              ? "Location is off for HOKADA Rider. Allow location in your phone settings so the customer can follow the trip."
+              ? `Location is blocked for HOKADA Rider, so the customer can't follow the trip. ${permissionSteps("location", "close and reopen the app")}`
               : locationError.code === 2
                 ? "Your phone can't find your location. Move somewhere with open sky."
                 : "GPS is slow to answer. Still trying…"
