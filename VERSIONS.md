@@ -3,6 +3,32 @@
 The version shown in the apps ("Version 1.1" at the bottom of the screen) goes
 up by 0.1 with every big release. Small fixes keep the same number.
 
+## 1.7 · 23 December 2026
+
+- **Android notifications come from the app.** They now show as HOKADA or
+  HOKADA Rider, not Chrome. Phones switch over by themselves the next time the
+  app is opened, and nobody gets messages twice.
+- **Turn on notifications works on Android.** The card is no longer hidden
+  behind the install card, the button keeps trying on a slow start, and if it
+  still can't connect it says so with a Fix now button.
+- **Camera blocked? There's a way out.** Use phone's camera, Choose from
+  gallery or Try again, plus steps to allow it written for the rider's phone
+  (no more "tap the web address" inside the app).
+- **Location blocked: steps that fit the phone.** For customers finding their
+  address and riders sharing their trip. Customers can type the address
+  instead.
+- **HOKADA explains before the phone asks.** A short screen before the phone's
+  own Allow pop-up: rider location (jobs near you, customer follows the trip),
+  rider camera (ID check photos), customer location (pickup address).
+- **Customers are asked at the right moments.** Right after paying: get the
+  app (in a browser) or turn on notifications (in the app). In a phone's
+  browser the get-the-app screen says why: know when a rider accepts and
+  arrives. The Turn on notifications card comes back on every visit.
+- **Less data.** The server squeezes its answers, about 70% smaller. A rider's
+  full day online drops from about 6–15 MB to 3–5 MB.
+- **One-time email to existing customers**, 24 December at 8am: get the app
+  and turn on notifications.
+
 ## 1.6 · 23 December 2026
 
 - **Scan, then pick your phone.** The flyer QR codes and Download buttons open
