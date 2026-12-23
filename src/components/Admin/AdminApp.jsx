@@ -42,6 +42,7 @@ import {
   ImagePlus,
   Store,
   ScanFace,
+  Send,
   X,
 } from "lucide-react";
 import NotificationPrompt from "../NotificationPrompt";
@@ -1479,6 +1480,125 @@ function BankFact({ title, bank }) {
   );
 }
 
+// When a rider last had the app open.
+function seenText(value) {
+  const at = value ? Date.parse(value) : 0;
+  if (!at) return "not seen yet";
+  const minutes = Math.max(0, Math.round((Date.now() - at) / 60000));
+  if (minutes < 2) return "in the app now";
+  if (minutes < 60) return `seen ${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `seen ${hours}h ago` : `seen ${Math.round(hours / 24)}d ago`;
+}
+
+// Send one customer or rider a notification from HOKADA. It pops up on
+// their phone if notifications are on, and stays in their app's bell.
+function MessagePerson({ userId, role, name }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState({ error: "", message: "" });
+  const first = String(name || "").trim().split(/\s+/)[0] || (role === "rider" ? "the rider" : "the customer");
+
+  async function send(event) {
+    event.preventDefault();
+    if (!text.trim()) return;
+    setBusy(true);
+    setResult({ error: "", message: "" });
+    try {
+      const { devices } = await customerApiRequest(`/api/admin/users/${userId}/message`, {
+        method: "POST",
+        body: JSON.stringify({ role, body: text }),
+      });
+      setText("");
+      setOpen(false);
+      setResult({
+        error: "",
+        message:
+          devices > 0
+            ? `✓ Sent to ${first}. It popped up on ${devices === 1 ? "their phone" : `${devices} of their devices`}.`
+            : `✓ Saved in ${first}'s app (the bell). Their notifications are off, so it won't pop up: call or WhatsApp them too.`,
+      });
+    } catch (sendError) {
+      setResult({ error: sendError.message, message: "" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="admin-message-person">
+      {open ? (
+        <form onSubmit={send}>
+          <textarea
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            maxLength={400}
+            rows={3}
+            placeholder={`Message to ${first}, e.g. Sorry no rider was free yesterday. A rider is ready now, book again!`}
+            autoFocus
+          />
+          <div className="admin-message-actions">
+            <button type="button" className="secondary-button" onClick={() => setOpen(false)} disabled={busy}>
+              Cancel
+            </button>
+            <button type="submit" className="primary-button" disabled={busy || !text.trim()}>
+              <Send size={15} /> {busy ? "Sending…" : "Send"}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <button type="button" className="secondary-button admin-message-open" onClick={() => setOpen(true)}>
+          <Send size={15} /> Send {first} a notification
+        </button>
+      )}
+      <Notice error={result.error} message={result.message} />
+    </div>
+  );
+}
+
+// An order nobody has taken yet: the riders HOKADA can phone, the ones
+// with the app open first.
+function RidersToCall() {
+  const { data, loading } = useAdminData("/api/admin/riders");
+  const riders = (data?.riders || [])
+    .filter((rider) => rider.approval_status === "approved")
+    .sort(
+      (a, b) =>
+        Number(b.is_online) - Number(a.is_online) ||
+        (Date.parse(b.last_seen_at || 0) || 0) - (Date.parse(a.last_seen_at || 0) || 0)
+    )
+    .slice(0, 6);
+  return (
+    <div className="admin-call-riders">
+      <p>
+        <strong>No rider yet.</strong> Call one before the order closes:
+      </p>
+      {loading && riders.length === 0 && <small>Loading riders…</small>}
+      {!loading && riders.length === 0 && <small>No approved riders yet.</small>}
+      <ul>
+        {riders.map((rider) => (
+          <li key={rider.id}>
+            <span>
+              <strong>{rider.full_name || "Rider"}</strong>
+              <small className={rider.is_online ? "is-online" : ""}>
+                {rider.is_online ? "● Online" : "Offline"} · {seenText(rider.last_seen_at)}
+              </small>
+            </span>
+            {rider.phone ? (
+              <a href={`tel:${rider.phone}`} className="admin-call">
+                <Phone size={13} /> Call
+              </a>
+            ) : (
+              <small>No phone</small>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 // Full details of a customer or rider, loaded when their card is opened.
 function PersonDetails({ userId, role }) {
   const { data, error, loading } = useAdminData(`/api/admin/people/${userId}/details`);
@@ -1699,6 +1819,7 @@ function Customers() {
             {openCards.has(customer.id) && (
             <>
             <UsageChips usage={customer.usage} />
+            <MessagePerson userId={customer.id} role="customer" name={customer.name} />
             <dl className="admin-facts">
               <div>
                 <dt>Phone</dt>
@@ -2021,6 +2142,8 @@ function OrderRow({ delivery, busy, onAct, onFloat, focused = false }) {
           <dd>{whenLabel(delivery.created_at)}</dd>
         </div>
       </dl>
+
+      {delivery.status === "searching" && !delivery.rider_id && <RidersToCall />}
 
       {delivery.needs_grocery_money && (
         <div className="admin-float">
@@ -2654,6 +2777,11 @@ function Riders() {
                         <small>
                           {vehicle?.emoji} {vehicle?.label || rider.vehicle_type} · {rider.phone || "No phone"}
                         </small>
+                        {rider.approval_status === "approved" && (
+                          <small className={`admin-seen${rider.is_online ? " is-online" : ""}`}>
+                            {rider.is_online ? "● Online" : "Offline"} · {seenText(rider.last_seen_at)}
+                          </small>
+                        )}
                       </span>
                       <span className="admin-summary-side">
                         <span className={`kyc-status ${rider.kyc_status}`}>
@@ -2674,6 +2802,7 @@ function Riders() {
                       {rider.bank_checked_at ? "Bank ✓" : "No bank"}
                     </span>
                     <UsageChips usage={rider.usage} />
+                    <MessagePerson userId={rider.id} role="rider" name={rider.full_name} />
                     <details className="admin-person-more">
                       <summary>All details (bank, ID form, orders)</summary>
                       <PersonDetails userId={rider.id} role="rider" />

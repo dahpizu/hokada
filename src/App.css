@@ -18039,3 +18039,36 @@ html.rider-offline body { background: #1e293b; }
   font-size: 20px;
   font-weight: 900;
 }
+
+/* Admin: send one person a notification. */
+.admin-message-person { margin: 10px 0; }
+.admin-message-open { display: inline-flex; align-items: center; gap: 8px; }
+.admin-message-person form { display: grid; gap: 8px; }
+.admin-message-person textarea {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  font: inherit;
+  resize: vertical;
+}
+.admin-message-person textarea:focus { outline: 2px solid #f97316; border-color: #f97316; }
+.admin-message-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.admin-message-actions button { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Admin: an order nobody has taken yet, with riders to phone. */
+.admin-call-riders {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+}
+.admin-call-riders p { margin: 0 0 8px; color: #9a3412; }
+.admin-call-riders ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.admin-call-riders li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.admin-call-riders li > span { display: grid; min-width: 0; }
+.admin-call-riders small { color: #64748b; }
+.admin-call-riders small.is-online { color: #047857; font-weight: 700; }
+.admin-summary-main .admin-seen { display: block; margin-top: 2px; color: #64748b; font-size: 12px; }
+.admin-summary-main .admin-seen.is-online { color: #047857; font-weight: 700; }

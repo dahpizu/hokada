@@ -313,7 +313,7 @@ async function requireCustomer(req, res, next) {
 }
 
 const RIDER_PROFILE_COLUMNS =
-  "id, full_name, approval_status, is_online, rating, rating_count, vehicle_type, phone, bike_model, plate_number, total_deliveries, created_at, identity_verified, bank_checked_at, name_changed_at";
+  "id, full_name, approval_status, is_online, rating, rating_count, vehicle_type, phone, bike_model, plate_number, total_deliveries, created_at, identity_verified, bank_checked_at, name_changed_at, last_seen_at";
 
 function pendingRiderProfileRow(user) {
   return {
@@ -1966,6 +1966,172 @@ async function nudgeOfflineRiders() {
   }
 }
 setInterval(nudgeOfflineRiders, 30 * 1000).unref();
+
+// The rider app checks in every few seconds while it's open: remember when
+// (at most every 2 minutes, to keep writes low).
+function touchRiderSeen(profile) {
+  const last = profile?.last_seen_at ? Date.parse(profile.last_seen_at) : 0;
+  if (Date.now() - last < 2 * 60 * 1000) return;
+  supabase
+    .from("rider_profiles")
+    .update({ last_seen_at: new Date().toISOString() })
+    .eq("id", profile.id)
+    .then(({ error }) => {
+      if (error) console.error("Could not save rider last seen:", error.message);
+    });
+}
+
+function seenLabel(value, now = Date.now()) {
+  const at = value ? Date.parse(value) : 0;
+  if (!at) return "not seen yet";
+  const minutes = Math.max(0, Math.round((now - at) / 60000));
+  if (minutes < 2) return "in the app now";
+  if (minutes < 60) return `seen ${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `seen ${hours}h ago` : `seen ${Math.round(hours / 24)}d ago`;
+}
+
+// A job nobody has taken: a louder reminder to riders after 5 minutes, and
+// at 10 minutes HOKADA admins are told who to phone before the order closes.
+const RIDER_REMINDER_AFTER_MS = 5 * 60 * 1000;
+const ADMIN_NO_RIDER_AFTER_MS = 10 * 60 * 1000;
+
+async function followUpWaitingJobs() {
+  if (!supabase || !push.enabled) return;
+  try {
+    const now = Date.now();
+    const { data: waiting, error } = await supabase
+      .from("deliveries")
+      .select(DELIVERY_SELECT + ", paid_at, riders_notified_at, rider_reminded_at, admin_no_rider_at")
+      .eq("status", "searching")
+      .in("payment_status", ["paid", "unpaid"])
+      .is("rider_id", null)
+      .not("riders_notified_at", "is", null)
+      .or("rider_reminded_at.is.null,admin_no_rider_at.is.null")
+      .limit(20);
+    if (error) throw error;
+    if (!waiting?.length) return;
+
+    await refreshSettings();
+    const { data: riders, error: ridersError } = await supabase
+      .from("rider_profiles")
+      .select(RIDER_PROFILE_COLUMNS)
+      .eq("approval_status", "approved");
+    if (ridersError) throw ridersError;
+    const ready = await withJobsTaken(riders || []);
+
+    for (const order of waiting) {
+      const since = Math.max(Date.parse(order.paid_at) || 0, Date.parse(order.riders_notified_at) || 0);
+      const waited = now - since;
+      const { data: declined } = await supabase
+        .from("rider_declined_deliveries")
+        .select("rider_id")
+        .eq("delivery_id", order.id);
+      const declinedIds = new Set((declined || []).map((row) => row.rider_id));
+      const able = ready.filter((rider) => !declinedIds.has(rider.id) && riderCanTake(rider, order));
+      const errand = order.delivery_kind === "errand";
+      const route = `${shortPlace(order.pickup_address)} → ${shortPlace(order.dropoff_address)}`;
+
+      if (
+        !order.rider_reminded_at &&
+        waited >= RIDER_REMINDER_AFTER_MS &&
+        (Boolean(order.scheduled_start) || !isLagosQuietHours(now))
+      ) {
+        const { data: claimed, error: claimError } = await supabase
+          .from("deliveries")
+          .update({ rider_reminded_at: new Date().toISOString() })
+          .eq("id", order.id)
+          .is("rider_reminded_at", null)
+          .select("id")
+          .maybeSingle();
+        if (claimError) throw claimError;
+        if (claimed && able.length > 0) {
+          push.toRiders(able.map((rider) => rider.id), {
+            title: errand ? "⏰ Shopping job still waiting" : "⏰ Delivery still waiting",
+            body: `${route} · you earn about ${nairaText(Number(order.delivery_fee) * riderShareOf(order))}. Nobody has taken it yet. Tap to accept before it closes.`,
+            url: riderJobUrl(order.id),
+            tag: `job-${order.id}`,
+          });
+        }
+      }
+
+      if (!order.admin_no_rider_at && waited >= ADMIN_NO_RIDER_AFTER_MS) {
+        const { data: claimed, error: claimError } = await supabase
+          .from("deliveries")
+          .update({ admin_no_rider_at: new Date().toISOString() })
+          .eq("id", order.id)
+          .is("admin_no_rider_at", null)
+          .select("id")
+          .maybeSingle();
+        if (claimError) throw claimError;
+        if (!claimed) continue;
+        const list = [...able]
+          .sort((a, b) => Number(b.is_online) - Number(a.is_online) || (Date.parse(b.last_seen_at || 0) || 0) - (Date.parse(a.last_seen_at || 0) || 0))
+          .slice(0, 4)
+          .map((rider) => `${rider.full_name || "Rider"} (${rider.is_online ? "online" : "offline"}, ${seenLabel(rider.last_seen_at, now)})`);
+        push.toAdmins({
+          title: `No rider yet ⏳ ${Math.round(waited / 60000)} min`,
+          body: `${order.customer_name || "A customer"} · ${route} · ${nairaText(paymentAmountNaira(order))}. ${
+            list.length ? `Call: ${list.join(", ")}.` : "No rider can take it right now."
+          }`,
+          url: adminOrderUrl(order.id),
+          tag: `no-rider-${order.id}`,
+        });
+      }
+    }
+  } catch (error) {
+    console.error("Waiting job follow-up failed:", error.message);
+  }
+}
+setInterval(followUpWaitingJobs, 30 * 1000).unref();
+
+// "Online" riders who haven't opened the app for 2 hours aren't really
+// there: switch them offline so online counts are true. Riders on a job stay.
+const AWAY_OFFLINE_AFTER_MS = 2 * 60 * 60 * 1000;
+
+async function switchOffAwayRiders() {
+  if (!supabase) return;
+  try {
+    const cutoff = new Date(Date.now() - AWAY_OFFLINE_AFTER_MS).toISOString();
+    const { data: away, error } = await supabase
+      .from("rider_profiles")
+      .select("id")
+      .eq("is_online", true)
+      .lt("last_seen_at", cutoff)
+      .limit(50);
+    if (error) throw error;
+    if (!away?.length) return;
+    const { data: busy, error: busyError } = await supabase
+      .from("deliveries")
+      .select("rider_id")
+      .in("rider_id", away.map((rider) => rider.id))
+      .in("status", RIDER_ACTIVE_STATUSES);
+    if (busyError) throw busyError;
+    const busyIds = new Set((busy || []).map((row) => row.rider_id));
+    for (const { id } of away) {
+      if (busyIds.has(id)) continue;
+      const { data: switched, error: switchError } = await supabase
+        .from("rider_profiles")
+        .update({ is_online: false, updated_at: new Date().toISOString() })
+        .eq("id", id)
+        .eq("is_online", true)
+        .lt("last_seen_at", cutoff)
+        .select("id")
+        .maybeSingle();
+      if (switchError) throw switchError;
+      if (!switched) continue;
+      push.toRiders([id], {
+        title: "You were set offline",
+        body: "You haven't opened HOKADA Rider for 2 hours. Open it and go online when you're ready for jobs.",
+        url: `${RIDER_APP_URL}#/jobs`,
+        tag: "away-offline",
+      });
+    }
+  } catch (error) {
+    console.error("Could not switch off away riders:", error.message);
+  }
+}
+setInterval(switchOffAwayRiders, 5 * 60 * 1000).unref();
 setTimeout(releaseScheduledDeliveries, 15 * 1000).unref();
 
 async function announceNewOrder(deliveryId) {
@@ -2182,6 +2348,7 @@ app.get("/api/rider/deliveries", requireRider, async (req, res) => {
     if (req.riderProfile.approval_status !== "approved") {
       return res.status(403).json({ error: "Your rider account is awaiting approval." });
     }
+    touchRiderSeen(req.riderProfile);
     await refreshSettings();
     [req.riderProfile] = await withJobsTaken([req.riderProfile]);
     const riderPosition = rememberRiderPosition(req.rider.id, req.query) || knownRiderPosition(req.rider.id);
@@ -2552,7 +2719,7 @@ app.post("/api/rider/online-status", requireRider, async (req, res) => {
   try {
     let update = supabase
       .from("rider_profiles")
-      .update({ is_online: isOnline, updated_at: new Date().toISOString() })
+      .update({ is_online: isOnline, updated_at: new Date().toISOString(), last_seen_at: new Date().toISOString() })
       .eq("id", req.rider.id);
 
     if (isOnline) update = update.eq("approval_status", "approved");
@@ -5993,6 +6160,51 @@ app.get("/api/admin/people/:userId/details", ...admin, async (req, res) => {
 });
 
 // For sign-ups stuck waiting on the confirmation email (customers or riders).
+// A message from HOKADA to one customer or rider: it pops up on their phone
+// (if notifications are on) and stays in the bell in their app.
+app.post("/api/admin/users/:userId/message", ...admin, async (req, res) => {
+  const role = req.body?.role === "rider" ? "rider" : "customer";
+  const body = typeof req.body?.body === "string" ? req.body.body.trim().slice(0, 400) : "";
+  const title = (typeof req.body?.title === "string" ? req.body.title.trim().slice(0, 80) : "") || "A message from HOKADA";
+  if (!body) return res.status(400).json({ error: "Write the message first." });
+  if (!/^[0-9a-f-]{36}$/i.test(req.params.userId)) return res.status(400).json({ error: "Unknown person." });
+  try {
+    const { data: person, error } = await supabase
+      .from(role === "rider" ? "rider_profiles" : "customer_profiles")
+      .select("id, full_name")
+      .eq("id", req.params.userId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!person) return res.status(404).json({ error: "Person not found." });
+    const { count, error: countError } = await supabase
+      .from("push_subscriptions")
+      .select("endpoint", { count: "exact", head: true })
+      .eq("app", role)
+      .eq("user_id", person.id);
+    if (countError) throw countError;
+    const payload = {
+      title,
+      body,
+      url: role === "rider" ? `${RIDER_APP_URL}#/jobs` : `${SITE_URL}/app/#/`,
+      tag: `hokada-message-${Date.now()}`,
+    };
+    if (role === "rider") await push.toRiders([person.id], payload);
+    else await push.toCustomer(person.id, payload);
+    logActivity({
+      userId: person.id,
+      role,
+      name: person.full_name,
+      byAdmin: true,
+      kind: "message_sent",
+      summary: `HOKADA sent a message: "${title}: ${body.slice(0, 120)}"`,
+    });
+    return res.json({ devices: count || 0 });
+  } catch (sendError) {
+    console.error("Could not send message:", sendError.message);
+    return res.status(500).json({ error: "Could not send the message. Try again." });
+  }
+});
+
 app.post("/api/admin/users/:userId/confirm-email", ...admin, async (req, res) => {
   if (!isUuid(req.params.userId)) return res.status(400).json({ error: "Invalid account." });
   try {
@@ -6318,7 +6530,7 @@ app.get("/api/admin/riders", ...admin, async (_req, res) => {
     await addMissingRiderProfiles(authUsers);
     const { data, error } = await supabase
       .from("rider_profiles")
-      .select("id, full_name, phone, bike_model, plate_number, vehicle_type, approval_status, is_online, rating, rating_count, total_deliveries, total_earnings, created_at, identity_verified, booking_strikes, bank_checked_at")
+      .select("id, full_name, phone, bike_model, plate_number, vehicle_type, approval_status, is_online, rating, rating_count, total_deliveries, total_earnings, created_at, identity_verified, booking_strikes, bank_checked_at, last_seen_at")
       .order("created_at", { ascending: false });
     if (error) throw error;
     const { data: kycRows, error: kycError } = await supabase

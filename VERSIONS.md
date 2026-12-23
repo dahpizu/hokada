@@ -3,6 +3,18 @@
 The version shown in the apps ("Version 1.1" at the bottom of the screen) goes
 up by 0.1 with every big release. Small fixes keep the same number.
 
+## 1.5 · 23 December 2026
+
+- **Fewer missed orders.** A job nobody has taken gets a louder "still waiting"
+  reminder to riders after 5 minutes. After 10 minutes HOKADA admins are told,
+  and the order in Admin lists the riders to call (online ones first) with a
+  Call button.
+- **"Online" means really online.** Admin shows when each rider last had the
+  app open. A rider left "online" without opening the app for 2 hours is
+  switched offline and told why (never during a job).
+- **Message one person.** On any customer or rider card in Admin: "Send a
+  notification". It pops up on their phone and stays in their app's bell.
+
 ## 1.4 · 22 December 2026
 
 - **Every notification opens exactly what it's about.** In Admin, a new rider,
