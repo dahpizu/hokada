@@ -1,0 +1,22 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ng.hokada.app",
+      "sha256_cert_fingerprints": [
+        "D2:BC:45:3F:BB:14:93:62:24:03:D9:70:2E:B6:D3:46:C1:AF:72:BD:68:B0:5B:0D:D1:0B:F6:99:B4:8B:6F:49"
+      ]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ng.hokada.rider",
+      "sha256_cert_fingerprints": [
+        "D2:BC:45:3F:BB:14:93:62:24:03:D9:70:2E:B6:D3:46:C1:AF:72:BD:68:B0:5B:0D:D1:0B:F6:99:B4:8B:6F:49"
+      ]
+    }
+  }
+]
