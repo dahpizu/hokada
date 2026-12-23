@@ -24,6 +24,9 @@ import {
   LogOut,
   Receipt,
   Megaphone,
+  Clock,
+  Pause,
+  Play,
   Bike,
   ClipboardList,
   Eye,
@@ -1101,6 +1104,7 @@ function Overview({ onOpen }) {
         </>
       )}
       <Announcements />
+      <ScheduledMessages />
     </section>
   );
 }
@@ -1250,6 +1254,320 @@ function Announcements() {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+const WEEK_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const SCHEDULE_TABS = [
+  { id: "customers", label: "Customers" },
+  { id: "riders", label: "Riders" },
+];
+
+function slotDaysLabel(days) {
+  const sorted = [...days].sort();
+  if (sorted.length === 7) return "Every day";
+  if (sorted.join() === "1,2,3,4,5") return "Mon–Fri";
+  if (sorted.join() === "0,6") return "Weekends";
+  return sorted.map((day) => WEEK_DAYS[day]).join(", ");
+}
+
+// The next slot that will fire, in Lagos time (UTC+1), within a week.
+function nextScheduledSend(slots, limits) {
+  const shifted = new Date(Date.now() + 60 * 60 * 1000);
+  const today = shifted.toISOString().slice(0, 10);
+  const nowMinutes = shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
+  const sentToday = {};
+  for (const slot of slots) if (slot.last_sent_on === today) sentToday[slot.audience] = (sentToday[slot.audience] || 0) + 1;
+  let best = null;
+  for (const slot of slots) {
+    if (!slot.active) continue;
+    const [hours, minutes] = slot.send_time.split(":").map(Number);
+    const at = hours * 60 + minutes;
+    for (let ahead = 0; ahead < 8; ahead += 1) {
+      const day = (shifted.getUTCDay() + ahead) % 7;
+      if (!slot.days.includes(day)) continue;
+      if (ahead === 0 && (at < nowMinutes - 30 || slot.last_sent_on === today || (sentToday[slot.audience] || 0) >= limits[slot.audience])) continue;
+      const score = ahead * 1440 + at;
+      if (!best || score < best.score) best = { score, slot, ahead, day };
+      break;
+    }
+  }
+  return best;
+}
+
+function ScheduledMessages() {
+  const { data, setData, error, reload } = useAdminData("/api/admin/schedule");
+  const [tab, setTab] = useState("customers");
+  const [notice, setNotice] = useState({ error: "", message: "" });
+  const [busy, setBusy] = useState(false);
+  const [newSlot, setNewSlot] = useState({ days: [1], time: "11:00" });
+  const [draft, setDraft] = useState(null); // { id?, title, body }
+
+  const messages = (data?.messages || []).filter((item) => item.audience === tab);
+  const slots = (data?.slots || []).filter((item) => item.audience === tab);
+  const limits = data?.limits || { customers: 1, riders: 3 };
+  const next = data ? nextScheduledSend(data.slots || [], limits) : null;
+  const nextMessage = (audience) =>
+    (data?.messages || [])
+      .filter((item) => item.audience === audience && item.active)
+      .sort((a, b) => (a.last_sent_at ? Date.parse(a.last_sent_at) : 0) - (b.last_sent_at ? Date.parse(b.last_sent_at) : 0) || a.sort - b.sort)[0];
+  const upcoming = nextMessage(tab);
+
+  async function run(work, message = "") {
+    setBusy(true);
+    setNotice({ error: "", message: "" });
+    try {
+      await work();
+      setNotice({ error: "", message });
+      await reload();
+    } catch (runError) {
+      setNotice({ error: runError.message, message: "" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function switchOn(on) {
+    const text = on
+      ? "Start sending these messages automatically at the set times?"
+      : "Pause all automatic messages? Nothing will be sent until you turn them back on.";
+    if (!window.confirm(text)) return;
+    run(async () => {
+      await customerApiRequest("/api/admin/schedule/switch", { method: "POST", body: JSON.stringify({ on }) });
+      setData((previous) => ({ ...previous, on }));
+    }, on ? "Automatic messages are on." : "Automatic messages are paused.");
+  }
+
+  function addSlot(event) {
+    event.preventDefault();
+    run(
+      () =>
+        customerApiRequest("/api/admin/schedule/slots", {
+          method: "POST",
+          body: JSON.stringify({ audience: tab, days: newSlot.days, time: newSlot.time }),
+        }),
+      "Send time added.",
+    );
+  }
+
+  function saveDraft(event) {
+    event.preventDefault();
+    const body = JSON.stringify({ audience: tab, title: draft.title, body: draft.body });
+    run(async () => {
+      await customerApiRequest(draft.id ? `/api/admin/schedule/messages/${draft.id}` : "/api/admin/schedule/messages", {
+        method: draft.id ? "PATCH" : "POST",
+        body,
+      });
+      setDraft(null);
+    }, "Message saved.");
+  }
+
+  const toggleDay = (day) =>
+    setNewSlot((previous) => ({
+      ...previous,
+      days: previous.days.includes(day) ? previous.days.filter((item) => item !== day) : [...previous.days, day],
+    }));
+
+  return (
+    <div className="admin-announcements admin-schedule">
+      <div className="admin-section-header">
+        <h2>
+          <Clock size={18} /> Automatic messages
+        </h2>
+        {data && (
+          <button
+            type="button"
+            className={`admin-schedule-switch ${data.on ? "on" : ""}`}
+            onClick={() => switchOn(!data.on)}
+            disabled={busy}
+          >
+            {data.on ? <Pause size={15} /> : <Play size={15} />}
+            {data.on ? "Pause all" : "Turn on"}
+          </button>
+        )}
+      </div>
+      <Notice error={error || notice.error} message={notice.message} />
+      {data && (
+        <>
+          <p className={`admin-schedule-status ${data.on ? "on" : ""}`}>
+            {data.on ? "On" : "Off"} · Customers get at most {limits.customers} a day, riders {limits.riders} a day · only 07:00–20:00 · notification only, never shown in the app
+            {data.on && next && (
+              <>
+                <br />
+                Next: <b>{next.ahead === 0 ? "Today" : next.ahead === 1 ? "Tomorrow" : WEEK_DAYS[next.day]}</b> at{" "}
+                <b>{next.slot.send_time.slice(0, 5)}</b> to {next.slot.audience}
+                {nextMessage(next.slot.audience) && <> · “{nextMessage(next.slot.audience).title}”</>}
+              </>
+            )}
+          </p>
+
+          <div className="admin-chips" role="tablist">
+            {SCHEDULE_TABS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={tab === item.id ? "active" : ""}
+                onClick={() => {
+                  setTab(item.id);
+                  setDraft(null);
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <h3 className="admin-subhead">Send times</h3>
+          <ul className="admin-schedule-slots">
+            {slots.map((slot) => (
+              <li key={slot.id} className={slot.active ? "" : "paused"}>
+                <strong>{slot.send_time.slice(0, 5)}</strong>
+                <span>{slotDaysLabel(slot.days)}</span>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() =>
+                    run(() =>
+                      customerApiRequest(`/api/admin/schedule/slots/${slot.id}`, {
+                        method: "PATCH",
+                        body: JSON.stringify({ active: !slot.active }),
+                      }),
+                    )
+                  }
+                >
+                  {slot.active ? "Pause" : "Resume"}
+                </button>
+                <button
+                  type="button"
+                  className="admin-icon-button"
+                  aria-label="Delete send time"
+                  disabled={busy}
+                  onClick={() => {
+                    if (window.confirm(`Delete the ${slot.send_time.slice(0, 5)} send time?`)) {
+                      run(() => customerApiRequest(`/api/admin/schedule/slots/${slot.id}`, { method: "DELETE" }));
+                    }
+                  }}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </li>
+            ))}
+            {slots.length === 0 && <li className="admin-empty">No send times yet.</li>}
+          </ul>
+          <form className="admin-card admin-schedule-add" onSubmit={addSlot}>
+            <div className="admin-chips admin-schedule-days">
+              {WEEK_DAYS.map((label, day) => (
+                <button key={label} type="button" className={newSlot.days.includes(day) ? "active" : ""} onClick={() => toggleDay(day)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="admin-actions">
+              <input
+                type="time"
+                min="07:00"
+                max="20:00"
+                value={newSlot.time}
+                onChange={(event) => setNewSlot((previous) => ({ ...previous, time: event.target.value }))}
+                required
+              />
+              <button type="submit" className="primary-button" disabled={busy || newSlot.days.length === 0}>
+                <Plus size={16} /> Add time
+              </button>
+            </div>
+          </form>
+
+          <div className="admin-section-header">
+            <h3 className="admin-subhead">Messages ({messages.length})</h3>
+            {!draft && (
+              <button type="button" className="admin-add-button" onClick={() => setDraft({ title: "", body: "" })}>
+                <Plus size={16} /> New
+              </button>
+            )}
+          </div>
+          {draft && (
+            <form className="admin-card admin-add-form" onSubmit={saveDraft}>
+              <label>
+                Title
+                <input
+                  value={draft.title}
+                  onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+                  maxLength={80}
+                  required
+                />
+              </label>
+              <label>
+                Message
+                <textarea
+                  value={draft.body}
+                  onChange={(event) => setDraft({ ...draft, body: event.target.value })}
+                  maxLength={500}
+                  rows={3}
+                  required
+                />
+              </label>
+              <div className="admin-actions">
+                <button type="submit" className="primary-button" disabled={busy}>
+                  Save
+                </button>
+                <button type="button" className="secondary-button" onClick={() => setDraft(null)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+          <div className="admin-list">
+            {messages.map((item) => (
+              <article key={item.id} className={`admin-card admin-announcement ${item.active ? "" : "paused"}`}>
+                <div className="admin-card-top">
+                  <strong>{item.title}</strong>
+                  {upcoming?.id === item.id && <span className="kyc-status verified">Next</span>}
+                  {!item.active && <span className="kyc-status">Paused</span>}
+                </div>
+                <p>{item.body}</p>
+                <small>
+                  {item.sent_count ? `Sent ${item.sent_count}× · last ${whenLabel(item.last_sent_at)}` : "Not sent yet"}
+                </small>
+                <div className="admin-actions">
+                  <button type="button" className="secondary-button" onClick={() => setDraft({ id: item.id, title: item.title, body: item.body })}>
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={busy}
+                    onClick={() =>
+                      run(() =>
+                        customerApiRequest(`/api/admin/schedule/messages/${item.id}`, {
+                          method: "PATCH",
+                          body: JSON.stringify({ active: !item.active }),
+                        }),
+                      )
+                    }
+                  >
+                    {item.active ? "Skip it" : "Use it"}
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-icon-button"
+                    aria-label="Delete message"
+                    disabled={busy}
+                    onClick={() => {
+                      if (window.confirm(`Delete "${item.title}"?`)) {
+                        run(() => customerApiRequest(`/api/admin/schedule/messages/${item.id}`, { method: "DELETE" }));
+                      }
+                    }}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

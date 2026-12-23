@@ -8524,6 +8524,35 @@ app.post("/api/welcome", chatLimiter, requireCustomer, (req, res) => {
 const ANNOUNCEMENT_AUDIENCES = ["customers", "riders", "everyone"];
 const ANNOUNCEMENT_COLUMNS = "id, title, body, audience, created_at, expires_at, ended_at, pushed_count";
 
+// Saves an announcement and sends it to phones. days 0 = notification only
+// (kept in the list, never shown as a banner). Returns the saved row.
+async function sendAnnouncement({ title, body, audience, days, createdBy = null, sendPush = true }) {
+  const { data: saved, error } = await supabase
+    .from("announcements")
+    .insert({
+      title,
+      body,
+      audience,
+      created_by: createdBy,
+      expires_at: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
+      ...(days === 0 ? { ended_at: new Date().toISOString() } : {}),
+    })
+    .select(ANNOUNCEMENT_COLUMNS)
+    .single();
+  if (error) throw error;
+
+  let pushed = 0;
+  if (sendPush) {
+    const payload = { title, body, tag: `announcement-${saved.id}` };
+    const apps = audience === "everyone" ? ["customer", "rider"] : [audience === "riders" ? "rider" : "customer"];
+    for (const app of apps) {
+      pushed += await push.broadcast(app, { ...payload, url: app === "rider" ? RIDER_APP_URL : `${SITE_URL}/app/` });
+    }
+    await supabase.from("announcements").update({ pushed_count: pushed }).eq("id", saved.id);
+  }
+  return { ...saved, pushed_count: pushed };
+}
+
 app.get("/api/announcements", async (req, res) => {
   const audience = req.query.for === "riders" ? "riders" : "customers";
   try {
@@ -8573,30 +8602,8 @@ app.post("/api/admin/announcements", ...admin, async (req, res) => {
   }
 
   try {
-    const { data: saved, error } = await supabase
-      .from("announcements")
-      .insert({
-        title,
-        body,
-        audience,
-        created_by: req.customer.id,
-        expires_at: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
-        ...(days === 0 ? { ended_at: new Date().toISOString() } : {}),
-      })
-      .select(ANNOUNCEMENT_COLUMNS)
-      .single();
-    if (error) throw error;
-
-    let pushed = 0;
-    if (req.body?.sendPush !== false) {
-      const payload = { title, body, tag: `announcement-${saved.id}` };
-      const apps = audience === "everyone" ? ["customer", "rider"] : [audience === "riders" ? "rider" : "customer"];
-      for (const app of apps) {
-        pushed += await push.broadcast(app, { ...payload, url: app === "rider" ? RIDER_APP_URL : `${SITE_URL}/app/` });
-      }
-      await supabase.from("announcements").update({ pushed_count: pushed }).eq("id", saved.id);
-    }
-    res.status(201).json({ announcement: { ...saved, pushed_count: pushed } });
+    const saved = await sendAnnouncement({ title, body, audience, days, createdBy: req.customer.id, sendPush: req.body?.sendPush !== false });
+    res.status(201).json({ announcement: saved });
   } catch (error) {
     console.error("Could not send announcement:", error.message);
     res.status(500).json({ error: "Could not send the announcement." });
@@ -8616,6 +8623,279 @@ app.post("/api/admin/announcements/:id/end", ...admin, async (req, res) => {
   } catch (error) {
     console.error("Could not end announcement:", error.message);
     res.status(500).json({ error: "Could not stop the announcement." });
+  }
+});
+
+/*
+ * Scheduled announcements. Admin keeps a list of ready messages and the days
+ * and times (Lagos) to send them. Each time a slot comes round, the message
+ * that went out longest ago is sent as a notification. Off until switched on
+ * in Admin; never more than SCHEDULE_DAILY_LIMIT a day per audience, and only
+ * between 07:00 and 20:00.
+ */
+const SCHEDULE_SWITCH_KEY = "scheduled_messages_on";
+const SCHEDULE_AUDIENCES = ["customers", "riders"];
+const SCHEDULE_DAILY_LIMIT = { customers: 1, riders: 3 };
+// A slot missed by more than this (server asleep or restarting) waits for its next day.
+const SCHEDULE_LATE_MINUTES = 30;
+const SCHEDULE_MESSAGE_COLUMNS = "id, audience, sort, title, body, active, last_sent_at, sent_count";
+const SCHEDULE_SLOT_COLUMNS = "id, audience, days, send_time, active, last_sent_on";
+
+// Lagos is UTC+1 all year.
+function lagosNow() {
+  const shifted = new Date(Date.now() + 60 * 60 * 1000);
+  return {
+    date: shifted.toISOString().slice(0, 10),
+    day: shifted.getUTCDay(),
+    minutes: shifted.getUTCHours() * 60 + shifted.getUTCMinutes(),
+  };
+}
+
+async function scheduleIsOn() {
+  const { data, error } = await supabase.from("app_settings").select("value").eq("key", SCHEDULE_SWITCH_KEY).maybeSingle();
+  if (error) throw error;
+  return data?.value === true;
+}
+
+let scheduleRunning = false;
+async function sendScheduledMessages() {
+  if (scheduleRunning) return;
+  scheduleRunning = true;
+  try {
+    if (!(await scheduleIsOn())) return;
+    const now = lagosNow();
+    const { data: slots, error } = await supabase
+      .from("scheduled_slots")
+      .select(SCHEDULE_SLOT_COLUMNS)
+      .eq("active", true)
+      .contains("days", [now.day]);
+    if (error) throw error;
+
+    const due = (slots || [])
+      .filter((slot) => slot.last_sent_on !== now.date)
+      .filter((slot) => {
+        const at = timeToMinutes(slot.send_time);
+        if (at == null) return false;
+        const late = now.minutes - at;
+        return late >= 0 && late <= SCHEDULE_LATE_MINUTES;
+      })
+      .sort((a, b) => timeToMinutes(a.send_time) - timeToMinutes(b.send_time));
+
+    for (const slot of due) {
+      const { count, error: countError } = await supabase
+        .from("scheduled_slots")
+        .select("id", { count: "exact", head: true })
+        .eq("audience", slot.audience)
+        .eq("last_sent_on", now.date);
+      if (countError) throw countError;
+      if ((count || 0) >= SCHEDULE_DAILY_LIMIT[slot.audience]) continue;
+
+      // Claim the slot for today so a second server copy can't send it too.
+      const { data: claimed, error: claimError } = await supabase
+        .from("scheduled_slots")
+        .update({ last_sent_on: now.date })
+        .eq("id", slot.id)
+        .or(`last_sent_on.is.null,last_sent_on.neq.${now.date}`)
+        .select("id");
+      if (claimError) throw claimError;
+      if (!claimed?.length) continue;
+
+      const { data: next, error: nextError } = await supabase
+        .from("scheduled_messages")
+        .select(SCHEDULE_MESSAGE_COLUMNS)
+        .eq("audience", slot.audience)
+        .eq("active", true)
+        .order("last_sent_at", { ascending: true, nullsFirst: true })
+        .order("sort", { ascending: true })
+        .limit(1);
+      if (nextError) throw nextError;
+      const message = next?.[0];
+      if (!message) continue;
+
+      await supabase
+        .from("scheduled_messages")
+        .update({ last_sent_at: new Date().toISOString(), sent_count: (message.sent_count || 0) + 1 })
+        .eq("id", message.id);
+      const sent = await sendAnnouncement({ title: message.title, body: message.body, audience: slot.audience, days: 0 });
+      console.log(`Scheduled message sent to ${slot.audience}: ${sent.pushed_count} phones.`);
+    }
+  } catch (error) {
+    console.error("Could not send scheduled messages:", error.message);
+  } finally {
+    scheduleRunning = false;
+  }
+}
+setInterval(sendScheduledMessages, 60 * 1000).unref();
+
+function cleanDays(value) {
+  if (!Array.isArray(value)) return null;
+  const days = [...new Set(value.map(Number))].filter((day) => Number.isInteger(day) && day >= 0 && day <= 6).sort();
+  return days.length && days.length === new Set(value.map(Number)).size ? days : null;
+}
+
+function cleanSendTime(value) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(value || "").trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return null;
+  const total = hours * 60 + minutes;
+  if (total < 7 * 60 || total > 20 * 60) return null;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+app.get("/api/admin/schedule", ...admin, async (_req, res) => {
+  try {
+    const [on, messages, slots] = await Promise.all([
+      scheduleIsOn(),
+      supabase.from("scheduled_messages").select(SCHEDULE_MESSAGE_COLUMNS).order("audience").order("sort").order("created_at"),
+      supabase.from("scheduled_slots").select(SCHEDULE_SLOT_COLUMNS).order("audience").order("send_time"),
+    ]);
+    if (messages.error) throw messages.error;
+    if (slots.error) throw slots.error;
+    res.json({ on, limits: SCHEDULE_DAILY_LIMIT, messages: messages.data || [], slots: slots.data || [] });
+  } catch (error) {
+    console.error("Could not load the schedule:", error.message);
+    res.status(500).json({ error: "Could not load the schedule." });
+  }
+});
+
+app.post("/api/admin/schedule/switch", ...admin, async (req, res) => {
+  const on = req.body?.on === true;
+  try {
+    const { error } = await supabase.from("app_settings").upsert({
+      key: SCHEDULE_SWITCH_KEY,
+      value: on,
+      updated_at: new Date().toISOString(),
+      updated_by: req.customer.id,
+    });
+    if (error) throw error;
+    res.json({ on });
+  } catch (error) {
+    console.error("Could not switch the schedule:", error.message);
+    res.status(500).json({ error: "Could not change the schedule." });
+  }
+});
+
+app.post("/api/admin/schedule/messages", ...admin, async (req, res) => {
+  const audience = req.body?.audience;
+  const title = cleanText(req.body?.title, 80);
+  const body = cleanText(req.body?.body, 500);
+  if (!SCHEDULE_AUDIENCES.includes(audience)) return res.status(400).json({ error: "Choose customers or riders." });
+  if (!title || title.length < 3) return res.status(400).json({ error: "Add a short title." });
+  if (!body || body.length < 3) return res.status(400).json({ error: "Write the message." });
+  try {
+    const { data: last } = await supabase
+      .from("scheduled_messages")
+      .select("sort")
+      .eq("audience", audience)
+      .order("sort", { ascending: false })
+      .limit(1);
+    const { data, error } = await supabase
+      .from("scheduled_messages")
+      .insert({ audience, title, body, sort: (last?.[0]?.sort || 0) + 1 })
+      .select(SCHEDULE_MESSAGE_COLUMNS)
+      .single();
+    if (error) throw error;
+    res.status(201).json({ message: data });
+  } catch (error) {
+    console.error("Could not add a scheduled message:", error.message);
+    res.status(500).json({ error: "Could not add the message." });
+  }
+});
+
+app.patch("/api/admin/schedule/messages/:id", ...admin, async (req, res) => {
+  if (!isUuid(req.params.id)) return res.status(400).json({ error: "Invalid message." });
+  const changes = {};
+  if (req.body?.title !== undefined) {
+    const title = cleanText(req.body.title, 80);
+    if (!title || title.length < 3) return res.status(400).json({ error: "Add a short title." });
+    changes.title = title;
+  }
+  if (req.body?.body !== undefined) {
+    const body = cleanText(req.body.body, 500);
+    if (!body || body.length < 3) return res.status(400).json({ error: "Write the message." });
+    changes.body = body;
+  }
+  if (typeof req.body?.active === "boolean") changes.active = req.body.active;
+  if (!Object.keys(changes).length) return res.status(400).json({ error: "Nothing to change." });
+  try {
+    const { data, error } = await supabase
+      .from("scheduled_messages")
+      .update(changes)
+      .eq("id", req.params.id)
+      .select(SCHEDULE_MESSAGE_COLUMNS)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(404).json({ error: "Message not found." });
+    res.json({ message: data });
+  } catch (error) {
+    console.error("Could not change a scheduled message:", error.message);
+    res.status(500).json({ error: "Could not save the message." });
+  }
+});
+
+app.delete("/api/admin/schedule/messages/:id", ...admin, async (req, res) => {
+  if (!isUuid(req.params.id)) return res.status(400).json({ error: "Invalid message." });
+  try {
+    const { error } = await supabase.from("scheduled_messages").delete().eq("id", req.params.id);
+    if (error) throw error;
+    res.json({ deleted: true });
+  } catch (error) {
+    console.error("Could not delete a scheduled message:", error.message);
+    res.status(500).json({ error: "Could not delete the message." });
+  }
+});
+
+app.post("/api/admin/schedule/slots", ...admin, async (req, res) => {
+  const audience = req.body?.audience;
+  const days = cleanDays(req.body?.days);
+  const sendTime = cleanSendTime(req.body?.time);
+  if (!SCHEDULE_AUDIENCES.includes(audience)) return res.status(400).json({ error: "Choose customers or riders." });
+  if (!days) return res.status(400).json({ error: "Pick at least one day." });
+  if (!sendTime) return res.status(400).json({ error: "Pick a time between 07:00 and 20:00." });
+  try {
+    const { data, error } = await supabase
+      .from("scheduled_slots")
+      .insert({ audience, days, send_time: sendTime })
+      .select(SCHEDULE_SLOT_COLUMNS)
+      .single();
+    if (error) throw error;
+    res.status(201).json({ slot: data });
+  } catch (error) {
+    console.error("Could not add a send time:", error.message);
+    res.status(500).json({ error: "Could not add the send time." });
+  }
+});
+
+app.patch("/api/admin/schedule/slots/:id", ...admin, async (req, res) => {
+  if (!isUuid(req.params.id)) return res.status(400).json({ error: "Invalid send time." });
+  if (typeof req.body?.active !== "boolean") return res.status(400).json({ error: "Nothing to change." });
+  try {
+    const { data, error } = await supabase
+      .from("scheduled_slots")
+      .update({ active: req.body.active })
+      .eq("id", req.params.id)
+      .select(SCHEDULE_SLOT_COLUMNS)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(404).json({ error: "Send time not found." });
+    res.json({ slot: data });
+  } catch (error) {
+    console.error("Could not change a send time:", error.message);
+    res.status(500).json({ error: "Could not save the send time." });
+  }
+});
+
+app.delete("/api/admin/schedule/slots/:id", ...admin, async (req, res) => {
+  if (!isUuid(req.params.id)) return res.status(400).json({ error: "Invalid send time." });
+  try {
+    const { error } = await supabase.from("scheduled_slots").delete().eq("id", req.params.id);
+    if (error) throw error;
+    res.json({ deleted: true });
+  } catch (error) {
+    console.error("Could not delete a send time:", error.message);
+    res.status(500).json({ error: "Could not delete the send time." });
   }
 });
 

@@ -3,6 +3,18 @@
 The version shown in the apps ("Version 1.1" at the bottom of the screen) goes
 up by 0.1 with every big release. Small fixes keep the same number.
 
+## 1.6 · 23 December 2026
+
+- **Scan, then pick your phone.** The flyer QR codes and Download buttons open
+  "Which phone do you have?". Android installs the app straight away; iPhone
+  shows the Share → Add to Home Screen steps (any browser). Printed QR codes
+  stay the same.
+- **Automatic messages.** Admin → Overview → Automatic messages: 30 ready
+  messages for customers and riders, sent by themselves at set days and times
+  (Lagos). Notification only, never shown in the app. At most 1 a day for
+  customers and 3 for riders, only 07:00–20:00. Off until turned on; Pause all
+  stops everything.
+
 ## 1.5 · 23 December 2026
 
 - **Fewer missed orders.** A job nobody has taken gets a louder "still waiting"

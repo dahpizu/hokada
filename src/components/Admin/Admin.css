@@ -2539,3 +2539,112 @@ a.admin-picture-thumb:hover {
   font-weight: 700;
 }
 .admin-shop-24 input { width: 18px; height: 18px; accent-color: #f97316; }
+
+/* Automatic messages (scheduled announcements) */
+.admin-schedule {
+  margin-top: 22px;
+}
+.admin-schedule-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: #f97316;
+  color: #fff;
+  font-weight: 800;
+  font-size: 14px;
+}
+.admin-schedule-switch.on {
+  background: #1e293b;
+}
+.admin-schedule-status {
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.admin-schedule-status.on {
+  background: #ecfdf5;
+  color: #065f46;
+}
+.admin-schedule-slots {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.admin-schedule-slots li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+}
+.admin-schedule-slots li strong {
+  font-size: 17px;
+  color: #14213d;
+  min-width: 52px;
+}
+.admin-schedule-slots li span {
+  flex: 1;
+  color: #475569;
+  font-size: 14px;
+}
+.admin-schedule-slots li .secondary-button {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.admin-schedule-slots li.paused,
+.admin-schedule .admin-announcement.paused {
+  opacity: 0.55;
+}
+.admin-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fff;
+  color: #dc2626;
+}
+.admin-schedule-add {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.admin-schedule-add .admin-actions {
+  align-items: center;
+}
+.admin-schedule-add input[type="time"] {
+  padding: 9px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  font: inherit;
+}
+.admin-schedule-days button {
+  min-width: 44px;
+}
+.admin-schedule .admin-announcement .admin-actions {
+  align-items: center;
+}
+.admin-actions > .admin-icon-button {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+.admin-schedule .admin-actions > .secondary-button {
+  flex: 1 1 90px;
+}
+.admin-schedule-add .admin-actions > input[type="time"] {
+  flex: 0 0 150px;
+}
