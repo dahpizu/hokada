@@ -965,7 +965,11 @@ app.post("/api/auth/email-status", emailStatusLimiter, async (req, res) => {
     return res.status(400).json({ error: "Enter a valid email address." });
   }
   try {
-    if (Date.now() - knownEmails.loadedAt > 60_000 || !knownEmails.set.has(email)) {
+    // Reload the list every minute, or sooner for an email we don't know yet
+    // (someone who just signed up), but never more than once every 10
+    // seconds, so a flood of made-up emails can't hammer the user list.
+    const age = Date.now() - knownEmails.loadedAt;
+    if (age > 60_000 || (!knownEmails.set.has(email) && age > 10_000)) {
       const users = await listAllAuthUsers();
       knownEmails = { set: new Set(users.map((user) => String(user.email || "").toLowerCase())), loadedAt: Date.now() };
     }
