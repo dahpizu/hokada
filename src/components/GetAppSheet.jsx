@@ -38,6 +38,18 @@ function wantsReminder() {
   return true;
 }
 const REMIND = typeof window !== "undefined" && wantsReminder();
+// Which iPhone browser, so the steps point at the right Share button.
+// Safari, Chrome, Edge and Firefox on iPhone can all add to the Home Screen.
+function iosBrowser() {
+  const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+  if (/CriOS/i.test(ua)) return "Chrome";
+  if (/EdgiOS/i.test(ua)) return "Edge";
+  if (/FxiOS/i.test(ua)) return "Firefox";
+  if (/OPiOS|OPT\//i.test(ua)) return "Opera";
+  if (/Version\/[\d.]+.*Safari/i.test(ua)) return "Safari";
+  return "";
+}
+const IOS_BROWSER = iosBrowser();
 // Links opened inside these apps can't be added to the Home Screen.
 const IN_APP = typeof navigator !== "undefined" && /FBAN|FBAV|Instagram|WhatsApp|TikTok|musical_ly|Snapchat|Twitter|LinkedInApp|; wv\)/i.test(navigator.userAgent || "");
 
@@ -125,20 +137,54 @@ export default function GetAppSheet({ app = "customer" }) {
           </>
         ) : phone === "iphone" ? (
           <>
-            {!ios && <p className="getapp-inapp">This isn't an iPhone. Open this page on the iPhone you want to use, in Safari.</p>}
+            {!ios && <p className="getapp-inapp">This isn't an iPhone. Open this page on the iPhone you want to use.</p>}
             <p>Add {name} to your Home Screen:</p>
             <ol className="getapp-steps">
-              <li>
-                Tap{" "}
-                <b className="ios-share-chip">
-                  <Share size={15} aria-hidden="true" /> Share
-                </b>{" "}
-                at the bottom of Safari. On newer iPhones, tap{" "}
-                <b className="ios-share-chip">
-                  <MoreHorizontal size={15} aria-hidden="true" />
-                </b>{" "}
-                first, then <b>Share</b>.
-              </li>
+              {IOS_BROWSER === "Safari" ? (
+                <li>
+                  Tap{" "}
+                  <b className="ios-share-chip">
+                    <Share size={15} aria-hidden="true" /> Share
+                  </b>{" "}
+                  at the bottom of Safari. On newer iPhones, tap{" "}
+                  <b className="ios-share-chip">
+                    <MoreHorizontal size={15} aria-hidden="true" />
+                  </b>{" "}
+                  first, then <b>Share</b>.
+                </li>
+              ) : IOS_BROWSER === "Chrome" ? (
+                <li>
+                  Tap{" "}
+                  <b className="ios-share-chip">
+                    <Share size={15} aria-hidden="true" /> Share
+                  </b>{" "}
+                  at the top right of Chrome, next to the web address. Can't see it? Tap{" "}
+                  <b className="ios-share-chip">
+                    <MoreHorizontal size={15} aria-hidden="true" />
+                  </b>{" "}
+                  then <b>Share</b>.
+                </li>
+              ) : IOS_BROWSER ? (
+                <li>
+                  Tap the menu{" "}
+                  <b className="ios-share-chip">
+                    <MoreHorizontal size={15} aria-hidden="true" />
+                  </b>{" "}
+                  in {IOS_BROWSER}, then{" "}
+                  <b className="ios-share-chip">
+                    <Share size={15} aria-hidden="true" /> Share
+                  </b>
+                  .
+                </li>
+              ) : (
+                <li>
+                  Tap your browser's{" "}
+                  <b className="ios-share-chip">
+                    <Share size={15} aria-hidden="true" /> Share
+                  </b>{" "}
+                  button. Can't find it? Open this page in Safari or Chrome.
+                </li>
+              )}
               <li>
                 Scroll down and tap{" "}
                 <b className="ios-share-chip">
