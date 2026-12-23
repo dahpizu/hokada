@@ -75,6 +75,25 @@ function hello(name) {
 }
 
 export const TEMPLATES = {
+  // One-time email to existing customers (sent by sendAppInviteEmails).
+  customer_get_app: (name) => ({
+    subject: "Know the moment your rider arrives 🛵",
+    html: layout({
+      logo: LOGO_URL,
+      heading: "Get the HOKADA app",
+      paragraphs: [
+        hello(name),
+        "Thanks for using HOKADA.",
+        "Get the HOKADA app on your phone and we’ll tell you the moment:<br>✅ a rider accepts your order<br>📍 your rider arrives<br>📦 your delivery is done",
+        "It’s free and takes 10 seconds. No app store needed.",
+        "<strong>On iPhone:</strong> open the link in Safari, tap Share, then Add to Home Screen.<br><strong>On Android:</strong> tap Download for Android, then Install.",
+        "After that, open HOKADA from your Home Screen and tap <strong>Turn on</strong> when it asks about notifications.",
+        "See you on your next delivery,<br>The HOKADA team",
+      ],
+      button: { label: "Get the HOKADA app", url: `${APP_URL}app/?get=1&from=email` },
+      footer: "You’re getting this email because you have a HOKADA account. HOKADA · Lagos, Nigeria",
+    }),
+  }),
   customer_welcome: (name) => ({
     subject: "Welcome to HOKADA 🎉",
     html: layout({

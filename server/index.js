@@ -1886,6 +1886,7 @@ async function sweepStaleOrders() {
   try {
     await rewards.sweep();
     await remindUnfinishedRiders();
+    await sendAppInviteEmails();
   } catch (error) {
     console.error("Rewards sweep failed:", error.message);
   }
@@ -6668,6 +6669,46 @@ async function remindUnfinishedRiders() {
     }
   } catch (error) {
     console.error("Automatic rider reminders failed:", error.message);
+  }
+}
+
+// One-time "Get the HOKADA app" email to the customers we had on 24 Dec
+// 2026, sent from 8am Lagos time that day. sendOnce keeps it to one email
+// per person, even if the server restarts. Not riders, admins or test
+// accounts. Stops looking after a week.
+const APP_INVITE = { sendFrom: Date.parse("2026-12-24T07:00:00Z"), stopAfter: Date.parse("2026-12-31T19:00:00Z") };
+let appInviteDone = false;
+
+async function sendAppInviteEmails() {
+  const now = Date.now();
+  if (appInviteDone || !emails.enabled || now < APP_INVITE.sendFrom || now > APP_INVITE.stopAfter || !isLagosDaytime(now)) return;
+  try {
+    const [{ data: customers, error }, { data: riders, error: riderError }] = await Promise.all([
+      fetchAllResult(() => supabase.from("customer_profiles").select("id").order("id")),
+      fetchAllResult(() => supabase.from("rider_profiles").select("id").order("id")),
+    ]);
+    if (error || riderError) throw error || riderError;
+    const customerIds = new Set(customers.map((row) => row.id));
+    const riderIds = new Set(riders.map((row) => row.id));
+    const users = (await listAllAuthUsers()).filter(
+      (user) =>
+        customerIds.has(user.id) &&
+        !riderIds.has(user.id) &&
+        user.app_metadata?.role !== "admin" &&
+        user.email &&
+        user.email_confirmed_at &&
+        !/@example\.com$/i.test(user.email) &&
+        Date.parse(user.created_at) < APP_INVITE.sendFrom &&
+        !user.app_metadata?.emails?.customer_get_app
+    );
+    let sent = 0;
+    for (const user of users) {
+      if (await emails.sendOnce(user.id, "customer_get_app")) sent += 1;
+    }
+    if (sent) console.log(`Get-the-app email sent to ${sent} customer(s).`);
+    if (sent === users.length) appInviteDone = true;
+  } catch (error) {
+    console.error("Get-the-app email failed:", error.message);
   }
 }
 
