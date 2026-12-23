@@ -11,7 +11,17 @@ const COPY = {
 // "Turn on notifications" card. It only appears when this phone hasn't
 // allowed notifications yet. If they are already allowed it never shows and
 // quietly keeps this phone registered for the signed-in account.
-export default function NotificationPrompt({ app, apiRequest, className = "" }) {
+// Closing the card only hides it for a while: riders need job alerts, so
+// they're asked again the next day; customers and admins after 3 days.
+// (Older versions hid it forever, so a stored "1" counts as expired.)
+const HIDE_FOR_MS = { rider: 20 * 60 * 60 * 1000, customer: 3 * 24 * 60 * 60 * 1000, admin: 3 * 24 * 60 * 60 * 1000 };
+function hiddenUntilLater(key, app) {
+  const at = Number(localStorage.getItem(key));
+  return at > 1 && Date.now() - at < (HIDE_FOR_MS[app] || HIDE_FOR_MS.customer);
+}
+const IS_ANDROID = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent || "");
+
+export default function NotificationPrompt({ app, apiRequest, className = "", message = "", urgent = false }) {
   const dismissKey = `hokada-push-dismissed-${app}`;
   const [state, setState] = useState(() => pushState());
   const [ready, setReady] = useState(false);
@@ -19,7 +29,7 @@ export default function NotificationPrompt({ app, apiRequest, className = "" }) 
   const [subscribed, setSubscribed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [dismissed, setDismissed] = useState(() => localStorage.getItem(dismissKey) === "1");
+  const [dismissed, setDismissed] = useState(() => hiddenUntilLater(dismissKey, app));
 
   useEffect(() => {
     let cancelled = false;
@@ -45,7 +55,7 @@ export default function NotificationPrompt({ app, apiRequest, className = "" }) 
   if (!ready || !available || subscribed || dismissed || state === "unsupported") return null;
 
   function dismiss() {
-    localStorage.setItem(dismissKey, "1");
+    localStorage.setItem(dismissKey, String(Date.now()));
     setDismissed(true);
   }
 
@@ -64,7 +74,7 @@ export default function NotificationPrompt({ app, apiRequest, className = "" }) 
   }
 
   return (
-    <section className={`notify-card ${className}`} aria-live="polite">
+    <section className={`notify-card ${urgent ? "notify-card-urgent" : ""} ${className}`} aria-live="polite">
       <button type="button" className="notify-close" onClick={dismiss} aria-label="Not now">
         <X size={16} />
       </button>
@@ -72,7 +82,7 @@ export default function NotificationPrompt({ app, apiRequest, className = "" }) 
         <BellRing size={20} />
       </div>
       <div className="notify-text">
-        <strong>Turn on notifications</strong>
+        <strong>{urgent ? "Notifications are off" : "Turn on notifications"}</strong>
         {state === "install-first" ? (
           <div>
             On iPhone, first add HOKADA to your Home Screen:
@@ -95,9 +105,25 @@ export default function NotificationPrompt({ app, apiRequest, className = "" }) 
             </ol>
           </div>
         ) : state === "denied" ? (
-          <span>Notifications are blocked. Allow them for this site in your phone’s settings, then reload.</span>
+          IS_ANDROID ? (
+            <div>
+              Notifications are blocked on this phone. To allow them:
+              <ol className="ios-install-steps">
+                <li>
+                  In the installed app: press and hold the HOKADA icon → <b>App info</b> → <b>Notifications</b> → turn on.
+                </li>
+                <li>
+                  In Chrome: tap <b>⋮</b> → <b>Settings</b> → <b>Site settings</b> → <b>Notifications</b> → <b>hokada.ng</b> →{" "}
+                  <b>Allow</b>.
+                </li>
+                <li>Then close HOKADA and open it again.</li>
+              </ol>
+            </div>
+          ) : (
+            <span>Notifications are blocked. Allow them for HOKADA in your phone’s settings, then reload.</span>
+          )
         ) : (
-          <span>{COPY[app]}</span>
+          <span>{message || COPY[app]}</span>
         )}
         {error && <span className="notify-error">{error}</span>}
       </div>

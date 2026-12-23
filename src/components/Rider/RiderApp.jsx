@@ -842,7 +842,16 @@ export default function RiderApp() {
         )}
 
         <InstallPrompt app="rider" />
-        <NotificationPrompt app="rider" apiRequest={riderApiRequest} />
+        <NotificationPrompt
+          app="rider"
+          apiRequest={riderApiRequest}
+          urgent={riderProfile?.approval_status === "approved"}
+          message={
+            riderProfile?.approval_status === "approved"
+              ? "You'll miss new jobs and customer messages when the app is closed. Turn them on so jobs reach you."
+              : ""
+          }
+        />
         <PasskeyOffer client={supabase} app="rider" />
         <AnnouncementBanner audience="riders" apiRequest={riderApiRequest} />
         {isOnline && !activeDelivery && (

@@ -2887,6 +2887,14 @@ function TrackingPage({
         </div>
 
 
+        {delivery?.id && !isDelivered && (
+          <NotificationPrompt
+            app="customer"
+            apiRequest={paymentApiRequest}
+            message="Get a notification when your rider accepts, arrives and delivers, even with HOKADA closed."
+          />
+        )}
+
         {delivery?.id && liveTrackingActive && !riderMapVisible && !isMatchingRider && (
           <div className="tracking-map-hidden">
             <MapPin size={20} />

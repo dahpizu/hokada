@@ -14300,9 +14300,11 @@ html.rider-offline body {
   font-weight: 500;
 }
 
-/* One reminder card at a time: "Turn on notifications" waits until the
-   "Add to your phone" card is installed or closed. */
-.install-card ~ .notify-card:not(.install-card) {
+/* One reminder card at a time, and notifications come first: they are what
+   brings job alerts and order updates (on Android they work in the browser
+   too). "Add to your phone" waits until notifications are on or the card is
+   closed. On iPhone the notification card itself explains installing first. */
+.install-card:has(~ .notify-card:not(.install-card)) {
   display: none;
 }
 
@@ -18111,4 +18113,17 @@ html.rider-offline body { background: #1e293b; }
 }
 .getapp-phone:active {
   transform: scale(0.97);
+}
+
+/* Rider with notifications off: they'd miss job alerts, so it stands out. */
+.notify-card.notify-card-urgent {
+  border: 2px solid #ef4444;
+  background: #fff1f2;
+}
+.notify-card.notify-card-urgent .notify-icon {
+  background: #ef4444;
+  color: #fff;
+}
+.notify-card.notify-card-urgent strong {
+  color: #b91c1c;
 }
