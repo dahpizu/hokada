@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import compression from "compression";
 import dotenv from "dotenv";
 import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
@@ -174,6 +175,8 @@ const emails = createEmailService({
 
 app.use(helmet());
 app.use(cors({ origin: allowedOrigins }));
+// Squeeze answers before sending (about 70% less data for riders and customers).
+app.use(compression());
 app.use("/api", (_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
