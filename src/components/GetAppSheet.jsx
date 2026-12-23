@@ -3,8 +3,9 @@ import { Download, MoreHorizontal, MoreVertical, Share, SquarePlus, X } from "lu
 import { canInstall, onInstallAvailable, promptInstall } from "../lib/install";
 import { isInstalled, isIos } from "../lib/push";
 
-// Opened from the front page's Download buttons (?get=1). Android: the
-// phone's own Install box. iPhone: the Share → Add to Home Screen steps.
+// Opened from the front page's Download buttons and the printed QR codes
+// (?get=1). First the person picks iPhone or Android. Android: the phone's
+// own Install box. iPhone: the Share → Add to Home Screen steps.
 // The ?get=1 is removed straight away so the Home Screen icon opens the
 // plain app address.
 function wantsSheet() {
@@ -45,6 +46,8 @@ export default function GetAppSheet({ app = "customer" }) {
   const [available, setAvailable] = useState(() => canInstall());
   const [waited, setWaited] = useState(false);
   const [busy, setBusy] = useState(false);
+  // null until they tap iPhone or Android.
+  const [phone, setPhone] = useState(null);
   const name = app === "rider" ? "HOKADA Rider" : "HOKADA";
   const ios = isIos();
 
@@ -55,10 +58,10 @@ export default function GetAppSheet({ app = "customer" }) {
     return () => window.clearTimeout(timer);
   }, []);
   useEffect(() => {
-    if (!open || ios) return undefined;
+    if (!open || phone !== "android") return undefined;
     const timer = window.setTimeout(() => setWaited(true), WAIT_MS);
     return () => window.clearTimeout(timer);
-  }, [open, ios]);
+  }, [open, phone]);
 
   if (!open) return null;
 
@@ -69,6 +72,13 @@ export default function GetAppSheet({ app = "customer" }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  // The Android button itself opens the Install box when the phone is ready,
+  // so it feels like a normal app download.
+  function chooseAndroid() {
+    setPhone("android");
+    if (!ios && canInstall()) install();
   }
 
   return (
@@ -97,8 +107,25 @@ export default function GetAppSheet({ app = "customer" }) {
           </p>
         )}
 
-        {ios ? (
+        {phone === null ? (
           <>
+            <p>Which phone do you have?</p>
+            <div className="getapp-choose">
+              <button type="button" className="getapp-phone" onClick={() => setPhone("iphone")}>
+                <span aria-hidden="true">📱</span>
+                <b>Download for iPhone</b>
+                {ios && <small>Your phone</small>}
+              </button>
+              <button type="button" className="getapp-phone" onClick={chooseAndroid} disabled={busy}>
+                <span aria-hidden="true">🤖</span>
+                <b>Download for Android</b>
+                {!ios && /Android/i.test(navigator.userAgent || "") && <small>Your phone</small>}
+              </button>
+            </div>
+          </>
+        ) : phone === "iphone" ? (
+          <>
+            {!ios && <p className="getapp-inapp">This isn't an iPhone. Open this page on the iPhone you want to use, in Safari.</p>}
             <p>Add {name} to your Home Screen:</p>
             <ol className="getapp-steps">
               <li>
@@ -122,6 +149,8 @@ export default function GetAppSheet({ app = "customer" }) {
               <li>Open {name} from your Home Screen and sign in.</li>
             </ol>
           </>
+        ) : ios ? (
+          <p className="getapp-inapp">This is an iPhone. Tap <b>Choose another phone</b> and pick <b>iPhone</b>.</p>
         ) : available ? (
           <>
             <p>Tap the button and then <b>Install</b>. {name} will be on your Home Screen.</p>
@@ -148,6 +177,11 @@ export default function GetAppSheet({ app = "customer" }) {
           </>
         ) : (
           <p className="getapp-small">Getting the Install box ready…</p>
+        )}
+        {phone !== null && (
+          <button type="button" className="getapp-later" onClick={() => setPhone(null)}>
+            ← Choose another phone
+          </button>
         )}
 
         <p className="getapp-already">
