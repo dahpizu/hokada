@@ -1,22 +1,46 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Camera, RefreshCcw, X } from "lucide-react";
+import { Camera, ImageUp, RefreshCcw, X } from "lucide-react";
 
 // Camera inside the page (no hand-off to the phone's camera app, which shows
 // a black screen on some Android phones). Returns a JPEG File.
 
-function cameraErrorMessage(error) {
+const IS_ANDROID = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent || "");
+const IS_APPLE = typeof navigator !== "undefined" && /iPhone|iPad|Macintosh/i.test(navigator.userAgent || "");
+// Opened from the home-screen icon: there is no web address bar to tap.
+const INSTALLED =
+  typeof window !== "undefined" &&
+  (window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true);
+
+// How to unblock the camera on this phone, in its own words.
+function cameraBlockedSteps() {
+  if (IS_ANDROID && INSTALLED) {
+    return "To allow it: open Chrome, tap ⋮ → Settings → Site settings → Camera, tap hokada.ng and choose Allow. Then come back and tap Try again.";
+  }
+  if (IS_ANDROID) {
+    return "To allow it: tap the icon left of the web address → Permissions → Camera → Allow. Then tap Try again.";
+  }
+  if (IS_APPLE && INSTALLED) {
+    return "To allow it: open your iPhone Settings → Apps → Safari → Camera → Allow. Then come back and tap Try again.";
+  }
+  if (IS_APPLE) {
+    return "To allow it: tap aA next to the web address → Website Settings → Camera → Allow. Then tap Try again.";
+  }
+  return "To allow it: tap the icon next to the web address, allow Camera, then tap Try again.";
+}
+
+function cameraError(error) {
   const name = error?.name || "";
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return "HOKADA isn't allowed to use your camera. Tap the icon next to the web address, allow Camera, then try again. Or close this and use Choose from gallery.";
+    return { blocked: true, text: "The camera is blocked for HOKADA. The quickest fix: tap Use phone's camera below." };
   }
   if (name === "NotFoundError" || name === "OverconstrainedError") {
-    return "We couldn't find a camera on this phone. Close this and use Choose from gallery.";
+    return { text: "We couldn't find a camera here. Tap Choose from gallery below." };
   }
   if (name === "NotReadableError") {
-    return "Another app is using the camera. Close other camera apps and try again, or use Choose from gallery.";
+    return { text: "Another app is using the camera. Close it and tap Try again, or tap Use phone's camera." };
   }
-  return "The camera didn't start. Close this and use Choose from gallery.";
+  return { text: "The camera didn't start. Tap Try again, or Use phone's camera." };
 }
 
 export default function CameraCapture({ facing = "environment", title, onCapture, onClose }) {
@@ -24,13 +48,14 @@ export default function CameraCapture({ facing = "environment", title, onCapture
   const streamRef = useRef(null);
   const [mode, setMode] = useState(facing);
   const [ready, setReady] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     async function start() {
       setReady(false);
-      setError("");
+      setError(null);
       streamRef.current?.getTracks().forEach((track) => track.stop());
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -47,7 +72,7 @@ export default function CameraCapture({ facing = "environment", title, onCapture
         await video.play().catch(() => {});
         setReady(true);
       } catch (startError) {
-        if (!cancelled) setError(cameraErrorMessage(startError));
+        if (!cancelled) setError(cameraError(startError));
       }
     }
     start();
@@ -55,7 +80,13 @@ export default function CameraCapture({ facing = "environment", title, onCapture
       cancelled = true;
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
-  }, [mode]);
+  }, [mode, attempt]);
+
+  const pickFile = (event) => {
+    const picked = event.target.files?.[0];
+    event.target.value = "";
+    if (picked) onCapture(picked);
+  };
 
   function snap() {
     const video = videoRef.current;
@@ -86,7 +117,25 @@ export default function CameraCapture({ facing = "environment", title, onCapture
       <div className="camera-capture-view">
         <video ref={videoRef} playsInline muted autoPlay className={mode === "user" ? "mirrored" : ""} />
         {!ready && !error && <p className="camera-capture-status">Starting camera…</p>}
-        {error && <p className="camera-capture-status error">{error}</p>}
+        {error && (
+          <div className="camera-capture-status error">
+            <p>{error.text}</p>
+            <div className="camera-capture-fallback">
+              <label className="camera-capture-fallback-main">
+                <Camera size={18} /> Use phone&apos;s camera
+                <input type="file" accept="image/*" capture={mode} hidden onChange={pickFile} />
+              </label>
+              <label>
+                <ImageUp size={18} /> Choose from gallery
+                <input type="file" accept="image/*" hidden onChange={pickFile} />
+              </label>
+              <button type="button" onClick={() => setAttempt((n) => n + 1)}>
+                <RefreshCcw size={18} /> Try again
+              </button>
+            </div>
+            {error.blocked && <p className="camera-capture-steps">{cameraBlockedSteps()}</p>}
+          </div>
+        )}
       </div>
       <div className="camera-capture-controls">
         <button

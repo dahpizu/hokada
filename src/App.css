@@ -12416,7 +12416,49 @@ body:has(.customer-tabs) .app-footer {
 }
 
 .camera-capture-status.error {
-  background: rgba(180, 35, 24, 0.92);
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  background: #1d1d1f;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.camera-capture-status.error > p {
+  margin: 0;
+  font-weight: 700;
+}
+
+.camera-capture-fallback {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.camera-capture-fallback label,
+.camera-capture-fallback button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 12px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.camera-capture-fallback .camera-capture-fallback-main {
+  border-color: #f97316;
+  background: #f97316;
+}
+
+.camera-capture-status .camera-capture-steps {
+  margin: 12px 0 0;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .camera-capture-controls {
