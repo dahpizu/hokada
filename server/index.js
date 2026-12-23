@@ -8635,6 +8635,7 @@ app.post("/api/admin/announcements/:id/end", ...admin, async (req, res) => {
  */
 const SCHEDULE_SWITCH_KEY = "scheduled_messages_on";
 const SCHEDULE_AUDIENCES = ["customers", "riders"];
+const MESSAGE_AUDIENCES = [...SCHEDULE_AUDIENCES, "offline_riders"];
 const SCHEDULE_DAILY_LIMIT = { customers: 1, riders: 3 };
 // A slot missed by more than this (server asleep or restarting) waits for its next day.
 const SCHEDULE_LATE_MINUTES = 30;
@@ -8744,16 +8745,145 @@ function cleanSendTime(value) {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
+/*
+ * "Go online" reminders for riders who are offline. Admin chooses how often
+ * (per rider) and how many a day; only 07:00–20:00 Lagos, never to a rider
+ * who has the app open right now. Messages come from the offline_riders list,
+ * the one sent longest ago first. Off until switched on.
+ */
+const OFFLINE_REMINDER_KEY = "offline_rider_reminders";
+const OFFLINE_REMINDER_INTERVALS = [30, 60, 120, 180];
+const OFFLINE_REMINDER_DAILY_MAX = [1, 2, 3, 4, 6, 8];
+const OFFLINE_REMINDER_DEFAULTS = { on: false, everyMinutes: 120, maxPerDay: 3 };
+// Riders seen in the app this recently are looking at it already.
+const OFFLINE_REMINDER_SKIP_SEEN_MS = 15 * 60 * 1000;
+
+async function offlineReminderSettings() {
+  const { data, error } = await supabase.from("app_settings").select("value").eq("key", OFFLINE_REMINDER_KEY).maybeSingle();
+  if (error) throw error;
+  const value = data?.value && typeof data.value === "object" ? data.value : {};
+  return {
+    on: value.on === true,
+    everyMinutes: OFFLINE_REMINDER_INTERVALS.includes(value.everyMinutes) ? value.everyMinutes : OFFLINE_REMINDER_DEFAULTS.everyMinutes,
+    maxPerDay: OFFLINE_REMINDER_DAILY_MAX.includes(value.maxPerDay) ? value.maxPerDay : OFFLINE_REMINDER_DEFAULTS.maxPerDay,
+  };
+}
+
+let offlineRemindersRunning = false;
+async function remindOfflineRiders() {
+  if (!supabase || !push.enabled || offlineRemindersRunning) return;
+  offlineRemindersRunning = true;
+  try {
+    const config = await offlineReminderSettings();
+    if (!config.on) return;
+    const now = lagosNow();
+    if (now.minutes < 7 * 60 || now.minutes > 20 * 60) return;
+
+    const cutoff = new Date(Date.now() - config.everyMinutes * 60 * 1000).toISOString();
+    const { data: riders, error } = await supabase
+      .from("rider_profiles")
+      .select("id, last_seen_at, offline_reminded_at, offline_reminders_day, offline_reminders_count")
+      .eq("approval_status", "approved")
+      .eq("is_online", false)
+      .or(`offline_reminded_at.is.null,offline_reminded_at.lt.${cutoff}`)
+      .limit(500);
+    if (error) throw error;
+
+    const due = (riders || []).filter((rider) => {
+      const seen = rider.last_seen_at ? Date.parse(rider.last_seen_at) : 0;
+      if (Date.now() - seen < OFFLINE_REMINDER_SKIP_SEEN_MS) return false;
+      const countToday = rider.offline_reminders_day === now.date ? rider.offline_reminders_count || 0 : 0;
+      return countToday < config.maxPerDay;
+    });
+    if (!due.length) return;
+
+    const { data: next, error: nextError } = await supabase
+      .from("scheduled_messages")
+      .select(SCHEDULE_MESSAGE_COLUMNS)
+      .eq("audience", "offline_riders")
+      .eq("active", true)
+      .order("last_sent_at", { ascending: true, nullsFirst: true })
+      .order("sort", { ascending: true })
+      .limit(1);
+    if (nextError) throw nextError;
+    const message = next?.[0];
+    if (!message) return;
+
+    // Claim each rider first so a second server copy can't remind them too.
+    const claimedIds = [];
+    for (const rider of due) {
+      const countToday = rider.offline_reminders_day === now.date ? rider.offline_reminders_count || 0 : 0;
+      const { data: claimed, error: claimError } = await supabase
+        .from("rider_profiles")
+        .update({
+          offline_reminded_at: new Date().toISOString(),
+          offline_reminders_day: now.date,
+          offline_reminders_count: countToday + 1,
+        })
+        .eq("id", rider.id)
+        .eq("is_online", false)
+        .or(`offline_reminded_at.is.null,offline_reminded_at.lt.${cutoff}`)
+        .select("id")
+        .maybeSingle();
+      if (claimError) throw claimError;
+      if (claimed) claimedIds.push(rider.id);
+    }
+    if (!claimedIds.length) return;
+
+    await supabase
+      .from("scheduled_messages")
+      .update({ last_sent_at: new Date().toISOString(), sent_count: (message.sent_count || 0) + 1 })
+      .eq("id", message.id);
+    // Same tag each time: a new reminder replaces the last one instead of piling up.
+    await push.toRiders(claimedIds, { title: message.title, body: message.body, url: `${RIDER_APP_URL}#/jobs`, tag: "go-online" });
+    console.log(`Go-online reminder sent to ${claimedIds.length} offline riders.`);
+  } catch (error) {
+    console.error("Could not remind offline riders:", error.message);
+  } finally {
+    offlineRemindersRunning = false;
+  }
+}
+setInterval(remindOfflineRiders, 5 * 60 * 1000).unref();
+
+app.post("/api/admin/schedule/offline", ...admin, async (req, res) => {
+  const everyMinutes = Number(req.body?.everyMinutes);
+  const maxPerDay = Number(req.body?.maxPerDay);
+  if (!OFFLINE_REMINDER_INTERVALS.includes(everyMinutes)) return res.status(400).json({ error: "Choose how often." });
+  if (!OFFLINE_REMINDER_DAILY_MAX.includes(maxPerDay)) return res.status(400).json({ error: "Choose how many a day." });
+  const value = { on: req.body?.on === true, everyMinutes, maxPerDay };
+  try {
+    const { error } = await supabase.from("app_settings").upsert({
+      key: OFFLINE_REMINDER_KEY,
+      value,
+      updated_at: new Date().toISOString(),
+      updated_by: req.customer.id,
+    });
+    if (error) throw error;
+    res.json({ offline: value });
+  } catch (error) {
+    console.error("Could not save offline reminders:", error.message);
+    res.status(500).json({ error: "Could not save the reminders." });
+  }
+});
+
 app.get("/api/admin/schedule", ...admin, async (_req, res) => {
   try {
-    const [on, messages, slots] = await Promise.all([
+    const [on, offline, messages, slots] = await Promise.all([
       scheduleIsOn(),
+      offlineReminderSettings(),
       supabase.from("scheduled_messages").select(SCHEDULE_MESSAGE_COLUMNS).order("audience").order("sort").order("created_at"),
       supabase.from("scheduled_slots").select(SCHEDULE_SLOT_COLUMNS).order("audience").order("send_time"),
     ]);
     if (messages.error) throw messages.error;
     if (slots.error) throw slots.error;
-    res.json({ on, limits: SCHEDULE_DAILY_LIMIT, messages: messages.data || [], slots: slots.data || [] });
+    res.json({
+      on,
+      limits: SCHEDULE_DAILY_LIMIT,
+      offline,
+      offlineChoices: { everyMinutes: OFFLINE_REMINDER_INTERVALS, maxPerDay: OFFLINE_REMINDER_DAILY_MAX },
+      messages: messages.data || [],
+      slots: slots.data || [],
+    });
   } catch (error) {
     console.error("Could not load the schedule:", error.message);
     res.status(500).json({ error: "Could not load the schedule." });
@@ -8770,6 +8900,19 @@ app.post("/api/admin/schedule/switch", ...admin, async (req, res) => {
       updated_by: req.customer.id,
     });
     if (error) throw error;
+    // Pause all stops the go-online reminders too.
+    if (!on) {
+      const offline = await offlineReminderSettings();
+      if (offline.on) {
+        const { error: offlineError } = await supabase.from("app_settings").upsert({
+          key: OFFLINE_REMINDER_KEY,
+          value: { ...offline, on: false },
+          updated_at: new Date().toISOString(),
+          updated_by: req.customer.id,
+        });
+        if (offlineError) throw offlineError;
+      }
+    }
     res.json({ on });
   } catch (error) {
     console.error("Could not switch the schedule:", error.message);
@@ -8781,7 +8924,7 @@ app.post("/api/admin/schedule/messages", ...admin, async (req, res) => {
   const audience = req.body?.audience;
   const title = cleanText(req.body?.title, 80);
   const body = cleanText(req.body?.body, 500);
-  if (!SCHEDULE_AUDIENCES.includes(audience)) return res.status(400).json({ error: "Choose customers or riders." });
+  if (!MESSAGE_AUDIENCES.includes(audience)) return res.status(400).json({ error: "Choose who the message is for." });
   if (!title || title.length < 3) return res.status(400).json({ error: "Add a short title." });
   if (!body || body.length < 3) return res.status(400).json({ error: "Write the message." });
   try {

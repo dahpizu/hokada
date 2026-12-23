@@ -14,6 +14,9 @@ up by 0.1 with every big release. Small fixes keep the same number.
   (Lagos). Notification only, never shown in the app. At most 1 a day for
   customers and 3 for riders, only 07:00–20:00. Off until turned on; Pause all
   stops everything.
+- **Go-online reminders.** Automatic messages → Offline riders: 20 messages
+  that remind offline riders to go online, every 30 min to 3 hours (2 hours
+  recommended), at most 1–8 a day each. Skips riders who have the app open.
 
 ## 1.5 · 23 December 2026
 

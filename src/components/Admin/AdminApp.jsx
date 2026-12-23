@@ -1262,7 +1262,64 @@ const WEEK_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SCHEDULE_TABS = [
   { id: "customers", label: "Customers" },
   { id: "riders", label: "Riders" },
+  { id: "offline_riders", label: "Offline riders" },
 ];
+
+function everyLabel(minutes) {
+  return minutes < 60 ? `${minutes} minutes` : minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
+}
+
+// "Go online" reminders: how often and how many a day each offline rider gets one.
+function OfflineReminders({ offline, choices, busy, onSave }) {
+  const save = (changes) => onSave({ ...offline, ...changes });
+  return (
+    <div className="admin-card admin-offline-reminders">
+      <div className="admin-card-top">
+        <strong>Remind offline riders to go online</strong>
+        <button
+          type="button"
+          className={`admin-schedule-switch ${offline.on ? "on" : ""}`}
+          disabled={busy}
+          onClick={() => {
+            const text = offline.on
+              ? "Stop the go-online reminders?"
+              : `Start reminding offline riders every ${everyLabel(offline.everyMinutes)} (at most ${offline.maxPerDay} a day each)?`;
+            if (window.confirm(text)) save({ on: !offline.on });
+          }}
+        >
+          {offline.on ? <Pause size={15} /> : <Play size={15} />}
+          {offline.on ? "Pause" : "Turn on"}
+        </button>
+      </div>
+      <label>
+        Remind each rider every
+        <select value={offline.everyMinutes} disabled={busy} onChange={(event) => save({ everyMinutes: Number(event.target.value) })}>
+          {choices.everyMinutes.map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {everyLabel(minutes)}
+              {minutes === 120 ? " (recommended)" : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        At most, per rider per day
+        <select value={offline.maxPerDay} disabled={busy} onChange={(event) => save({ maxPerDay: Number(event.target.value) })}>
+          {choices.maxPerDay.map((count) => (
+            <option key={count} value={count}>
+              {count} reminder{count === 1 ? "" : "s"}
+              {count === 3 ? " (recommended)" : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="admin-footnote">
+        {offline.on ? "On." : "Off."} Only 07:00–20:00. Riders who are online, or have the app open right now, are skipped. A
+        new reminder replaces the last one on their phone. Notification only.
+      </p>
+    </div>
+  );
+}
 
 function slotDaysLabel(days) {
   const sorted = [...days].sort();
@@ -1297,7 +1354,7 @@ function nextScheduledSend(slots, limits) {
 }
 
 function ScheduledMessages() {
-  const { data, setData, error, reload } = useAdminData("/api/admin/schedule");
+  const { data, error, reload } = useAdminData("/api/admin/schedule");
   const [tab, setTab] = useState("customers");
   const [notice, setNotice] = useState({ error: "", message: "" });
   const [busy, setBusy] = useState(false);
@@ -1331,11 +1388,10 @@ function ScheduledMessages() {
   function switchOn(on) {
     const text = on
       ? "Start sending these messages automatically at the set times?"
-      : "Pause all automatic messages? Nothing will be sent until you turn them back on.";
+      : "Pause all automatic messages, including go-online reminders? Nothing will be sent until you turn them back on.";
     if (!window.confirm(text)) return;
     run(async () => {
       await customerApiRequest("/api/admin/schedule/switch", { method: "POST", body: JSON.stringify({ on }) });
-      setData((previous) => ({ ...previous, on }));
     }, on ? "Automatic messages are on." : "Automatic messages are paused.");
   }
 
@@ -1418,6 +1474,22 @@ function ScheduledMessages() {
             ))}
           </div>
 
+          {tab === "offline_riders" && data.offline && (
+            <OfflineReminders
+              offline={data.offline}
+              choices={data.offlineChoices}
+              busy={busy}
+              onSave={(value) =>
+                run(
+                  () => customerApiRequest("/api/admin/schedule/offline", { method: "POST", body: JSON.stringify(value) }),
+                  value.on ? "Go-online reminders saved." : "Go-online reminders are off.",
+                )
+              }
+            />
+          )}
+
+          {tab !== "offline_riders" && (
+            <>
           <h3 className="admin-subhead">Send times</h3>
           <ul className="admin-schedule-slots">
             {slots.map((slot) => (
@@ -1478,6 +1550,8 @@ function ScheduledMessages() {
               </button>
             </div>
           </form>
+            </>
+          )}
 
           <div className="admin-section-header">
             <h3 className="admin-subhead">Messages ({messages.length})</h3>
