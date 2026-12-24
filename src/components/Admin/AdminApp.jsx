@@ -1898,7 +1898,7 @@ function MessagePerson({ userId, role, name }) {
     setBusy(true);
     setResult({ error: "", message: "" });
     try {
-      const { devices } = await customerApiRequest(`/api/admin/users/${userId}/message`, {
+      const { devices, emailed } = await customerApiRequest(`/api/admin/users/${userId}/message`, {
         method: "POST",
         body: JSON.stringify({ role, body: text }),
       });
@@ -1906,10 +1906,11 @@ function MessagePerson({ userId, role, name }) {
       setOpen(false);
       setResult({
         error: "",
-        message:
+        message: `${
           devices > 0
             ? `✓ Sent to ${first}. It popped up on ${devices === 1 ? "their phone" : `${devices} of their devices`}.`
-            : `✓ Saved in ${first}'s app (the bell). Their notifications are off, so it won't pop up: call or WhatsApp them too.`,
+            : `✓ Saved in ${first}'s app (the bell). Their notifications are off, so it won't pop up.`
+        } ${emailed ? "Also sent to their email." : "Not emailed (no confirmed email): call or WhatsApp them too."}`,
       });
     } catch (sendError) {
       setResult({ error: sendError.message, message: "" });

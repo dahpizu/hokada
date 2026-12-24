@@ -2412,18 +2412,19 @@ function notifyAdminsOfStatus(delivery, extra = "") {
 const sentCustomerEmails = new Map();
 
 async function emailCustomer(customerId, message, rider = false) {
-  if (!emails.enabled || !customerId || !message?.title) return;
+  if (!emails.enabled || !customerId || !message?.title) return false;
   const key = `${customerId}:${message.tag || ""}:${message.title}`;
-  if (Date.now() - (sentCustomerEmails.get(key) || 0) < 10 * 60 * 1000) return;
+  if (Date.now() - (sentCustomerEmails.get(key) || 0) < 10 * 60 * 1000) return false;
   sentCustomerEmails.set(key, Date.now());
   if (sentCustomerEmails.size > 5000) sentCustomerEmails.clear();
   try {
     const { data, error } = await supabase.auth.admin.getUserById(customerId);
     const user = data?.user;
-    if (error || !user?.email || !user.email_confirmed_at) return;
-    await emails.sendTo(user.email, customerUpdateEmail({ name: firstName(user), title: message.title, body: message.body, url: message.url, rider }));
+    if (error || !user?.email || !user.email_confirmed_at) return false;
+    return await emails.sendTo(user.email, customerUpdateEmail({ name: firstName(user), title: message.title, body: message.body, url: message.url, rider }));
   } catch (error) {
     console.error("Could not email the customer:", error.message);
+    return false;
   }
 }
 
@@ -6290,7 +6291,8 @@ app.get("/api/admin/people/:userId/details", ...admin, async (req, res) => {
 
 // For sign-ups stuck waiting on the confirmation email (customers or riders).
 // A message from HOKADA to one customer or rider: it pops up on their phone
-// (if notifications are on) and stays in the bell in their app.
+// (if notifications are on), stays in the bell in their app, and goes to
+// their email (if confirmed).
 app.post("/api/admin/users/:userId/message", ...admin, async (req, res) => {
   const role = req.body?.role === "rider" ? "rider" : "customer";
   const body = typeof req.body?.body === "string" ? req.body.body.trim().slice(0, 400) : "";
@@ -6319,6 +6321,8 @@ app.post("/api/admin/users/:userId/message", ...admin, async (req, res) => {
     };
     if (role === "rider") await push.toRiders([person.id], payload);
     else await push.toCustomer(person.id, payload);
+    // And by email, so it reaches them even with notifications off.
+    const emailed = await emailCustomer(person.id, payload, role === "rider");
     logActivity({
       userId: person.id,
       role,
@@ -6327,7 +6331,7 @@ app.post("/api/admin/users/:userId/message", ...admin, async (req, res) => {
       kind: "message_sent",
       summary: `HOKADA sent a message: "${title}: ${body.slice(0, 120)}"`,
     });
-    return res.json({ devices: count || 0 });
+    return res.json({ devices: count || 0, emailed: Boolean(emailed) });
   } catch (sendError) {
     console.error("Could not send message:", sendError.message);
     return res.status(500).json({ error: "Could not send the message. Try again." });
