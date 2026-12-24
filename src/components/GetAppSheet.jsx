@@ -19,6 +19,10 @@ function wantsSheet() {
 }
 
 const WANTED = typeof window !== "undefined" && wantsSheet();
+
+// The Android apps (the same ones as on Google Play), served from hokada.ng.
+const APK_URL = { customer: "/download/hokada.apk", rider: "/download/hokada-rider.apk" };
+const APK_SIZE = "1.5 MB";
 const WAIT_MS = 4000;
 
 // Also opens by itself for anyone using HOKADA in a phone's browser, once
@@ -87,11 +91,11 @@ export default function GetAppSheet({ app = "customer" }) {
     }
   }
 
-  // The Android button itself opens the Install box when the phone is ready,
-  // so it feels like a normal app download.
+  // Android gets the real app file (like any app download). Chrome's own
+  // "Install" is kept as a fallback: on some phones it only makes a Chrome
+  // shortcut, whose notifications say "Chrome".
   function chooseAndroid() {
     setPhone("android");
-    if (!ios && canInstall()) install();
   }
 
   return (
@@ -167,7 +171,28 @@ export default function GetAppSheet({ app = "customer" }) {
           </>
         ) : ios ? (
           <p className="getapp-inapp">This is an iPhone. Tap <b>Choose another phone</b> and pick <b>iPhone</b>.</p>
-        ) : available ? (
+        ) : (
+          <>
+            <p>Download the {name} app ({APK_SIZE}) and install it like any other app.</p>
+            <a className="getapp-install" href={APK_URL[app]} download>
+              <Download size={18} />
+              Download {name}
+            </a>
+            <ol className="getapp-steps">
+              <li>
+                When it has downloaded, tap <b>Open</b> (or find it in <b>Downloads</b>).
+              </li>
+              <li>
+                If your phone asks, allow <b>Chrome</b> to install apps, then go back.
+              </li>
+              <li>
+                Tap <b>Install</b>. If a Play Protect box appears, tap <b>More details</b> → <b>Install anyway</b>.
+              </li>
+              <li>Open {name} and sign in.</li>
+            </ol>
+            <details className="getapp-other">
+              <summary>Can't install files? Add it from Chrome instead</summary>
+              {available ? (
           <>
             <p>Tap the button and then <b>Install</b>. {name} will be on your Home Screen.</p>
             <button type="button" className="getapp-install" onClick={install} disabled={busy}>
@@ -197,6 +222,9 @@ export default function GetAppSheet({ app = "customer" }) {
           </>
         ) : (
           <p className="getapp-small">Getting the Install box ready…</p>
+        )}
+            </details>
+          </>
         )}
         {phone !== null && (
           <button type="button" className="getapp-later" onClick={() => setPhone(null)}>
