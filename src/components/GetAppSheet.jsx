@@ -180,6 +180,10 @@ export default function GetAppSheet({ app = "customer" }) {
             </a>
             <ol className="getapp-steps">
               <li>
+                Chrome says <b>“This type of file can harm your device”</b> for every app downloaded outside the
+                Play Store. It's safe: tap <b>Download anyway</b>.
+              </li>
+              <li>
                 When it has downloaded, tap <b>Open</b> (or find it in <b>Downloads</b>).
               </li>
               <li>
