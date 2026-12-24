@@ -943,7 +943,7 @@ export default function ErrandBookingPage({ onBack, onCreated, onPay, onFindingR
                 {!errand.basket.length
                   ? `List is empty · min ${formatNaira(MIN_GOODS_TOTAL)}`
                   : basketTotals.itemsTotal < MIN_GOODS_TOTAL
-                    ? `Add ${formatNaira(MIN_GOODS_TOTAL - basketTotals.itemsTotal)} more (min ${formatNaira(MIN_GOODS_TOTAL)})`
+                    ? `Add ${formatNaira(MIN_GOODS_TOTAL - basketTotals.itemsTotal)} more`
                     : "Your list"}
               </small>
               <strong>~{formatNaira(basketTotals.itemsTotal)}</strong>

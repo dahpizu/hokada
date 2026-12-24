@@ -7934,8 +7934,14 @@ textarea {
 }
 
 .wizard-next {
-  flex: 1;
+  flex: 1 0 auto;
   justify-content: center;
+  white-space: nowrap;
+}
+
+.wizard-basket-button {
+  flex: 0 1 auto;
+  max-width: 52%;
 }
 
 .errand-wizard .grocery-list {
@@ -8295,14 +8301,20 @@ textarea {
 
 .wizard-basket-text {
   display: grid;
+  min-width: 0;
   text-align: left;
   line-height: 1.2;
 }
 
+/* Wraps inside the list box (2 lines at most), so it never squeezes the Next button. */
 .wizard-basket-text small {
+  display: -webkit-box;
+  overflow: hidden;
   color: #7c2d12;
   font-size: 12px;
   font-weight: 700;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .wizard-basket-text strong {
@@ -18247,4 +18259,28 @@ html.rider-offline body { background: #1e293b; }
   background: transparent;
   color: #475569;
   font-weight: 700;
+}
+
+/* Small phones: room for "Add ₦2,700 more" next to "Next: Deliver to". */
+@media (max-width: 420px) {
+  .wizard-basket-button {
+    gap: 8px;
+    max-width: 50%;
+    padding: 6px 10px 6px 6px;
+  }
+
+  .wizard-basket-icon {
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+  }
+
+  .wizard-basket-chevron {
+    display: none;
+  }
+
+  .wizard-next {
+    flex: 1 1 auto;
+    padding-inline: 12px;
+  }
 }
