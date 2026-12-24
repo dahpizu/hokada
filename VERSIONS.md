@@ -3,6 +3,30 @@
 The version shown in the apps ("Version 1.1" at the bottom of the screen) goes
 up by 0.1 with every big release. Small fixes keep the same number.
 
+## 1.8 · 24 December 2026
+
+- **Short trips cost at least ₦1,500**, so the rider earns at least ₦1,200.
+  Changeable in Admin → Prices ("Smallest delivery price"). Longer trips are
+  unchanged.
+- **No guarantor.** The rider form no longer asks for one.
+- **Accounts count once the email is confirmed.** HOKADA is told about a new
+  customer only after they tap the link in their email; until then they wait
+  under "Waiting for email check" in Admin and can only see the "Check your
+  email" page.
+- **Riders hear about jobs by email.** Every approved rider gets an email when
+  a job is waiting ("open HOKADA Rider and go online"), at most one an hour.
+- **Urgent updates by email too.** Customers: rider found, pay now, rider at
+  the door, delivered, cancelled, refunds and more. Riders: customer paid,
+  job closed or cancelled, paid out, grocery money and more.
+- **Admin messages go to email too.** "Send a notification" pops up on the
+  phone, stays in the bell and goes to their email; Admin says which.
+- **Emails come from hello@hokada.ng**, now set up so Gmail trusts them, and
+  replies reach HOKADA.
+- **Android install:** the steps say to choose Install, not Create shortcut (a
+  shortcut runs inside Chrome and its notifications say Chrome).
+- **Shopping list bar fits on small phones.** "Add ₦X more" no longer squashes
+  the Next button.
+
 ## 1.7 · 23 December 2026
 
 - **Android notifications come from the app.** They now show as HOKADA or
