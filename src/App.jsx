@@ -53,6 +53,8 @@ import AnnouncementBanner from "./components/AnnouncementBanner";
 import { DELIVERY_SLOTS, describeSchedule, findSlot } from "../shared/deliverySlots.js";
 import {
   BASE_FEE,
+  MIN_DELIVERY_FEE,
+  shortTripTopUp,
   PACKAGE_FEES,
   PET_FEES,
   PET_RULES,
@@ -175,7 +177,8 @@ function calculateDeliveryFee(pickup, dropoff, packageSize) {
   // Parcels no longer add an express fee (scheduled windows get discounts).
   const expressFee = 0;
 
-  const total = BASE_FEE + distanceFee + packageFee + expressFee;
+  const price = BASE_FEE + distanceFee + packageFee + expressFee;
+  const minimumTopUp = shortTripTopUp(price);
 
   return {
     distance,
@@ -183,7 +186,8 @@ function calculateDeliveryFee(pickup, dropoff, packageSize) {
     distanceFee,
     packageFee,
     expressFee,
-    total,
+    minimumTopUp,
+    total: price + minimumTopUp,
   };
 }
 
@@ -2298,6 +2302,13 @@ function ReviewPage({ booking, pricing, isPaying, wallet, discount, onDiscount, 
               : formatNaira(pricing.packageFee)}
           </strong>
         </div>
+
+        {pricing.minimumTopUp > 0 && (
+          <div className="price-line">
+            <span>Short trip (smallest price {formatNaira(MIN_DELIVERY_FEE)})</span>
+            <strong>{formatNaira(pricing.minimumTopUp)}</strong>
+          </div>
+        )}
 
         {pricing.saving > 0 && (
           <div className="price-line saving">

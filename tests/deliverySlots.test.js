@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { setRates } from "../shared/pricing.js";
 import {
   canBookAhead,
   describeSchedule,
@@ -19,11 +20,11 @@ const morning = new Date("2026-12-16T09:00:00Z");
 const evening = new Date("2026-12-16T17:00:00Z");
 
 test("Express is the full price; scheduled windows are cheaper", () => {
-  const express = priceParcel(5, "Small", "Express");
-  assert.equal(express.total, 800 + 750);
-  const afternoon = priceParcel(5, "Small", "Afternoon");
-  const night = priceParcel(5, "Small", "Evening");
-  const tomorrow = priceParcel(5, "Small", "NextDay");
+  const express = priceParcel(12, "Small", "Express");
+  assert.equal(express.total, 800 + 1800);
+  const afternoon = priceParcel(12, "Small", "Afternoon");
+  const night = priceParcel(12, "Small", "Evening");
+  const tomorrow = priceParcel(12, "Small", "NextDay");
   assert.ok(afternoon.total < express.total);
   assert.ok(night.total < afternoon.total);
   assert.ok(tomorrow.total < night.total);
@@ -31,8 +32,23 @@ test("Express is the full price; scheduled windows are cheaper", () => {
   assert.equal(tomorrow.saving, express.total - tomorrow.total);
 });
 
-test("short trips never go below the minimum fee", () => {
-  assert.equal(priceParcel(0.5, "Small", "NextDay").total, 600);
+test("short trips never go below the minimum fee, discounts included", () => {
+  assert.equal(priceParcel(0.5, "Small", "NextDay").total, 1500);
+  assert.equal(priceParcel(0.5, "Small", "Express").total, 1500);
+  assert.equal(priceParcel(0.5, "Small", "Express").minimumTopUp, 1500 - 875);
+});
+
+test("with today's prices (₦1,200 + ₦180/km) a short trip costs ₦1,500 and pays the rider ₦1,200", () => {
+  setRates({ baseFee: 1200, pricePerKm: 180, minFee: 1500 });
+  try {
+    const oneKm = priceParcel(1, "Small", "Express");
+    assert.equal(oneKm.total, 1500);
+    assert.equal(Math.round(oneKm.total * 0.8), 1200);
+    assert.equal(priceParcel(2, "Small", "Express").total, 1560);
+    assert.equal(priceParcel(2, "Small", "NextDay").total >= 1500, true);
+  } finally {
+    setRates({});
+  }
 });
 
 test("old app versions sending Standard get the Express price", () => {

@@ -7,6 +7,14 @@
 export let BASE_FEE = 800;
 export let PRICE_PER_KM = 150;
 export let EXPRESS_FEE = 500;
+// The smallest a delivery can cost (short trips), so the rider still earns
+// properly: ₦1,500 means at least ₦1,200 for the rider at 80%.
+export let MIN_DELIVERY_FEE = 1500;
+
+// Short trips are topped up to the minimum; returns the top-up (0 if none).
+export function shortTripTopUp(price) {
+  return Math.max(0, MIN_DELIVERY_FEE - price);
+}
 export const PACKAGE_FEES = { Small: 0, Medium: 300, Large: 700 };
 
 export const PACKAGE_TYPES = Object.keys(PACKAGE_FEES);
@@ -55,13 +63,16 @@ export function priceForDistance(distanceKm, packageType, deliveryType) {
   const packageFee = PACKAGE_FEES[packageType];
   const expressFee = deliveryType === "Express" ? EXPRESS_FEE : 0;
 
+  const price = BASE_FEE + distanceFee + packageFee + expressFee;
+  const minimumTopUp = shortTripTopUp(price);
   return {
     distanceKm: Math.round(distanceKm * 10) / 10,
     baseFee: BASE_FEE,
     distanceFee,
     packageFee,
     expressFee,
-    total: BASE_FEE + distanceFee + packageFee + expressFee,
+    minimumTopUp,
+    total: price + minimumTopUp,
   };
 }
 
@@ -175,6 +186,7 @@ export function riderShareFor(packageType) {
 export const RATE_FIELDS = Object.freeze([
   { key: "baseFee", label: "Base fee (every delivery)", min: 0, max: 20000 },
   { key: "pricePerKm", label: "Price per km", min: 0, max: 5000 },
+  { key: "minFee", label: "Smallest delivery price (short trips)", min: 0, max: 20000 },
   { key: "packageSmall", label: "Small package extra", min: 0, max: 20000 },
   { key: "packageMedium", label: "Medium package extra", min: 0, max: 20000 },
   { key: "packageLarge", label: "Large package extra", min: 0, max: 50000 },
@@ -196,6 +208,7 @@ export function currentRates() {
   return {
     baseFee: BASE_FEE,
     pricePerKm: PRICE_PER_KM,
+    minFee: MIN_DELIVERY_FEE,
     packageSmall: PACKAGE_FEES.Small,
     packageMedium: PACKAGE_FEES.Medium,
     packageLarge: PACKAGE_FEES.Large,
@@ -235,6 +248,7 @@ export function setRates(input) {
   const use = rates || DEFAULT_RATES;
   BASE_FEE = use.baseFee;
   PRICE_PER_KM = use.pricePerKm;
+  MIN_DELIVERY_FEE = use.minFee;
   PACKAGE_FEES.Small = use.packageSmall;
   PACKAGE_FEES.Medium = use.packageMedium;
   PACKAGE_FEES.Large = use.packageLarge;

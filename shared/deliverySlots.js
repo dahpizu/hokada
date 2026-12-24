@@ -1,11 +1,10 @@
 // Delivery time options for parcels (not shopping errands).
 // Express goes now at the full price. Scheduled windows are cheaper because
 // riders can group several deliveries into one trip.
-import { BASE_FEE, PACKAGE_FEES, PARCEL_PACKAGE_TYPES, PET_FEES, PRICE_PER_KM, isPet } from "./pricing.js";
+import { BASE_FEE, MIN_DELIVERY_FEE, PACKAGE_FEES, PARCEL_PACKAGE_TYPES, PET_FEES, PRICE_PER_KM, isPet, shortTripTopUp } from "./pricing.js";
 
 // Lagos is UTC+1 all year (no daylight saving).
 const LAGOS_OFFSET_MS = 60 * 60 * 1000;
-export const MIN_PARCEL_FEE = 600;
 // Scheduled jobs reach riders this long before their window opens.
 export const RELEASE_BEFORE_MS = 30 * 60 * 1000;
 
@@ -93,9 +92,13 @@ export function priceParcel(distanceKm, packageType, slotId) {
 
   const distanceFee = Math.round(distanceKm * PRICE_PER_KM);
   const packageFee = PACKAGE_FEES[packageType] ?? PET_FEES[packageType];
-  const fullPrice = BASE_FEE + distanceFee + packageFee;
+  const price = BASE_FEE + distanceFee + packageFee;
+  // Short trips cost at least the minimum, discounts included, so the
+  // rider's pay never drops below it.
+  const minimumTopUp = shortTripTopUp(price);
+  const fullPrice = price + minimumTopUp;
   const total = slot.discount
-    ? Math.max(MIN_PARCEL_FEE, Math.round((fullPrice * (1 - slot.discount)) / 50) * 50)
+    ? Math.max(MIN_DELIVERY_FEE, Math.round((fullPrice * (1 - slot.discount)) / 50) * 50)
     : fullPrice;
 
   return {
@@ -104,6 +107,7 @@ export function priceParcel(distanceKm, packageType, slotId) {
     distanceFee,
     packageFee,
     expressFee: 0,
+    minimumTopUp,
     fullPrice,
     slot: slot.id,
     saving: fullPrice - total,
