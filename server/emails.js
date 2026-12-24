@@ -196,6 +196,24 @@ export function riderJobWaitingEmail({ name, route, errand, url }) {
   };
 }
 
+// Urgent order updates for customers, by email too (rider found, at the
+// door, delivered, cancelled, refunds…). Same words as the notification.
+// rider: true for HOKADA Rider (its logo, button and footer).
+export function customerUpdateEmail({ name, title, body, url, rider = false }) {
+  return {
+    subject: `${rider ? "HOKADA Rider" : "HOKADA"}: ${title}`,
+    html: layout({
+      logo: rider ? RIDER_LOGO_URL : LOGO_URL,
+      heading: escapeHtml(title),
+      paragraphs: [hello(name), escapeHtml(body)],
+      button: url ? { label: rider ? "Open HOKADA Rider" : "Open HOKADA", url } : null,
+      footer: rider
+        ? "You’re getting this because you ride with HOKADA. Turn on notifications in HOKADA Rider to get these instantly. HOKADA · Lagos, Nigeria"
+        : "You’re getting this because you have an order with HOKADA. Turn on notifications in the app to get these instantly. HOKADA · Lagos, Nigeria",
+    }),
+  };
+}
+
 export function adminNewDeviceEmail({ device, browser, when }) {
   return {
     subject: "New sign-in to HOKADA Admin",

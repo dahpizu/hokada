@@ -43,7 +43,7 @@ import { browserFrom, deviceFrom, registerVisitRoutes } from "./visits.js";
 import { SHARE_STATUS_TEXT, createHandover } from "./handover.js";
 import { addressProblem } from "../shared/addressCheck.js";
 import { WITHDRAW_MIN, isWithdrawalReference, registerRiderWithdrawals, withdrawalsAsPayments } from "./riderWithdrawals.js";
-import { adminNewDeviceEmail, adminNewRiderEmail, createEmailService, firstName, riderJobWaitingEmail, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
+import { adminNewDeviceEmail, adminNewRiderEmail, createEmailService, customerUpdateEmail, firstName, riderJobWaitingEmail, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
 import { accountNameMatches, hasFirstAndSurname } from "../shared/nameMatch.js";
 import { storeStatus, timeToMinutes } from "../shared/storeHours.js";
 import { hasAdultItems, isAdultCategory, looksAdultName } from "../shared/adultItems.js";
@@ -537,7 +537,7 @@ async function refundPaymentForCancelledOrder(reference) {
   if (!claimed) return true;
 
   const refundStatus = await settleRefund(delivery.id, reference, amountKobo);
-  push.toCustomer(delivery.customer_id, {
+  alertCustomer(delivery.customer_id, {
     title: "Payment returned",
     body: `You paid ${nairaText(amountKobo / 100)} for an order you had cancelled. ${
       refundStatus === "failed" ? "HOKADA will refund it shortly." : "It's being sent back to you."
@@ -746,7 +746,7 @@ function afterWalletPayment(delivery) {
   if (delivery.status === "awaiting_payment") {
     releasePaidOrder(delivery);
   } else if (delivery.rider_id) {
-    push.toRiders([delivery.rider_id], {
+    alertRiders([delivery.rider_id], {
       title: "Paid ✅",
       body: "The customer paid with Hokada Change. Delivery complete!",
       url: riderJobUrl(delivery.id),
@@ -760,7 +760,7 @@ function afterWalletPayment(delivery) {
 function startHeldJob(delivery) {
   const errand = delivery.delivery_kind === "errand";
   if (delivery.rider_id) {
-    push.toRiders([delivery.rider_id], {
+    alertRiders([delivery.rider_id], {
       title: "Paid ✅ You can go",
       body: errand
         ? `The customer paid. Head to ${shortPlace(delivery.pickup_address)} to shop.`
@@ -1692,7 +1692,7 @@ async function releaseScheduledDeliveries() {
       .select("id, rider_id, pickup_address, scheduled_start, scheduled_end, delivery_type");
     if (dueError) throw dueError;
     for (const job of due || []) {
-      push.toRiders([job.rider_id], {
+      alertRiders([job.rider_id], {
         title: "Your booked job starts soon ⏰",
         body: `Pickup at ${shortPlace(job.pickup_address)}, ${describeSchedule(job.delivery_type, job.scheduled_start, job.scheduled_end)}. Open HOKADA and tap Start job.`,
         url: riderJobUrl(job.id),
@@ -1720,13 +1720,13 @@ async function releaseNoShows() {
     if (!isNoShow(job)) continue;
     const released = await releaseBooking(job, { strike: true });
     if (!released) continue;
-    push.toRiders([job.rider_id], {
+    alertRiders([job.rider_id], {
       title: "Booked job given to another rider",
       body: "You didn't start your booked job within an hour of its time, so it went back to other riders.",
       url: riderJobUrl(job.id),
       tag: `booked-${job.id}`,
     });
-    push.toCustomer(job.customer_id, {
+    alertCustomer(job.customer_id, {
       title: "Finding you a new rider",
       body: "Your booked rider didn't show up, so we're finding another rider for your delivery now.",
       url: customerOrderUrl(job.id),
@@ -1830,13 +1830,13 @@ async function closeUnpaidOrders(now) {
       if (error) throw error;
       if (!closed) continue;
       await rewards.releaseForDeliveries([id]).catch(() => null);
-      push.toRiders([order.rider_id], {
+      alertRiders([order.rider_id], {
         title: "Job closed",
         body: "The customer didn't pay in time, so this job is closed. You're free for the next one.",
         url: riderJobUrl(id),
         tag: `job-${id}`,
       });
-      push.toCustomer(order.customer_id, {
+      alertCustomer(order.customer_id, {
         title: "Order closed",
         body: "Your rider waited 10 minutes but the order wasn't paid, so we closed it. You haven't been charged. Book again any time.",
         url: customerOrderUrl(id),
@@ -1862,7 +1862,7 @@ async function closeUnpaidOrders(now) {
     await rewards.releaseForDeliveries(unclaimed.map((order) => order.id)).catch(() => null);
   }
   for (const order of unclaimed || []) {
-    push.toCustomer(order.customer_id, {
+    alertCustomer(order.customer_id, {
       title: "No rider free right now",
       body: `Sorry, no rider could take your ${order.delivery_kind === "errand" ? "shopping" : "delivery"} in time. You haven't been charged. Please try again a bit later.`,
       url: customerOrderUrl(order.id),
@@ -2406,6 +2406,42 @@ function notifyAdminsOfStatus(delivery, extra = "") {
   });
 }
 
+// Urgent customer updates go by email as well as notification, to
+// customers with a confirmed email. The same message twice within 10
+// minutes is sent once.
+const sentCustomerEmails = new Map();
+
+async function emailCustomer(customerId, message, rider = false) {
+  if (!emails.enabled || !customerId || !message?.title) return;
+  const key = `${customerId}:${message.tag || ""}:${message.title}`;
+  if (Date.now() - (sentCustomerEmails.get(key) || 0) < 10 * 60 * 1000) return;
+  sentCustomerEmails.set(key, Date.now());
+  if (sentCustomerEmails.size > 5000) sentCustomerEmails.clear();
+  try {
+    const { data, error } = await supabase.auth.admin.getUserById(customerId);
+    const user = data?.user;
+    if (error || !user?.email || !user.email_confirmed_at) return;
+    await emails.sendTo(user.email, customerUpdateEmail({ name: firstName(user), title: message.title, body: message.body, url: message.url, rider }));
+  } catch (error) {
+    console.error("Could not email the customer:", error.message);
+  }
+}
+
+// Notification + email, for the updates a customer mustn't miss.
+function alertCustomer(customerId, message) {
+  push.toCustomer(customerId, message);
+  void emailCustomer(customerId, message);
+}
+
+// Same for riders: the updates about their own jobs, pay and account.
+function alertRiders(riderIds, message) {
+  push.toRiders(riderIds, message);
+  for (const id of riderIds || []) void emailCustomer(id, message, true);
+}
+
+// Order steps that are also emailed.
+const EMAILED_STEPS = new Set(["booked", "accepted", "arrived_at_dropoff", "delivered"]);
+
 function notifyCustomerOfStatus(delivery) {
   notifyAdminsOfStatus(delivery);
   const message = customerStatusMessage(delivery);
@@ -2414,11 +2450,9 @@ function notifyCustomerOfStatus(delivery) {
   if (["collected", "arrived_at_dropoff"].includes(delivery.status) && handover.needsCode(delivery)) {
     message.body = `${message.body} Delivery code: ${handover.code(delivery.id)}. Give it to the rider when you get it.`;
   }
-  push.toCustomer(delivery.customer_id, {
-    ...message,
-    url: customerOrderUrl(delivery.id),
-    tag: `order-${delivery.id}`,
-  });
+  const full = { ...message, url: customerOrderUrl(delivery.id), tag: `order-${delivery.id}` };
+  if (EMAILED_STEPS.has(delivery.status)) alertCustomer(delivery.customer_id, full);
+  else push.toCustomer(delivery.customer_id, full);
 }
 
 // The rider's own jobs in progress get the booking customer's phone, so they
@@ -2985,7 +3019,7 @@ app.post("/api/rider/deliveries/:deliveryId/unbook", requireRider, async (req, r
     const late = isLateDrop(job);
     const released = await releaseBooking(job, { strike: late });
     if (!released) return res.status(409).json({ error: "This booking changed. Refresh and try again." });
-    push.toCustomer(job.customer_id, {
+    alertCustomer(job.customer_id, {
       title: "Finding you a new rider",
       body: "Your booked rider can't make it, so we're finding another rider for your delivery.",
       url: customerOrderUrl(job.id),
@@ -3133,7 +3167,7 @@ app.post("/api/rider/deliveries/:deliveryId/accept", requireRider, async (req, r
 
     if (data.status === "awaiting_payment") {
       const errand = data.delivery_kind === "errand";
-      push.toCustomer(data.customer_id, {
+      alertCustomer(data.customer_id, {
         title: "Rider found! Pay now 🎉",
         body: `${riderName} accepted your ${errand ? "shopping" : "delivery"}. Pay within ${HOLD_FOR_PAYMENT_MS / 60000} minutes and they'll set off.`,
         url: customerOrderUrl(data.id),
@@ -3354,7 +3388,7 @@ app.post("/api/rider/deliveries/:deliveryId/send-code", requireRider, async (req
       return res.status(429).json({ error: "Code already sent. Wait 2 minutes before sending it again." });
     }
     codeResent.set(delivery.id, Date.now());
-    push.toCustomer(delivery.customer_id, {
+    alertCustomer(delivery.customer_id, {
       title: "Your rider is at the door 🔑",
       body: `Give the rider this delivery code: ${handover.code(delivery.id)}`,
       url: customerOrderUrl(delivery.id),
@@ -3428,7 +3462,7 @@ async function releaseHeldOrder(order, { reason }) {
     .from("rider_declined_deliveries")
     .upsert({ rider_id: order.rider_id, delivery_id: order.id }, { onConflict: "rider_id,delivery_id", ignoreDuplicates: true });
   if (reason === "rider") {
-    push.toCustomer(order.customer_id, {
+    alertCustomer(order.customer_id, {
       title: "Finding another rider",
       body: "Your rider couldn't wait, so we're finding you another one. You haven't been charged.",
       url: customerOrderUrl(order.id),
@@ -3877,7 +3911,7 @@ app.post("/api/deliveries/:deliveryId/cancel", requireCustomer, async (req, res)
       });
     }
     if (existing?.rider_id) {
-      push.toRiders([existing.rider_id], {
+      alertRiders([existing.rider_id], {
         title: "Order cancelled",
         body: `The customer cancelled the delivery from ${shortPlace(existing.pickup_address)}.`,
         url: riderJobUrl(existing.id),
@@ -4106,7 +4140,7 @@ async function finishCardRefund(reference, paystackStatus) {
   if (error) throw error;
   if (!delivery) return;
   if (refundStatus === "refunded") {
-    push.toCustomer(delivery.customer_id, {
+    alertCustomer(delivery.customer_id, {
       title: "Refund sent ✅",
       body: `${nairaText(Number(delivery.refund_amount_kobo) / 100)} has been sent back to the card or bank account you paid with.`,
       url: customerOrderUrl(delivery.id),
@@ -4213,7 +4247,7 @@ async function cancelPaidOrder(delivery, res, { reason = "customer", refundTo = 
   if (refundStatus === "failed") alertRefundProblem(delivery.id);
 
   if (delivery.rider_id) {
-    push.toRiders([delivery.rider_id], {
+    alertRiders([delivery.rider_id], {
       title: "Order cancelled",
       body:
         feeNaira > 0
@@ -4225,7 +4259,7 @@ async function cancelPaidOrder(delivery, res, { reason = "customer", refundTo = 
   }
   if (reason === "no_rider") {
     const paidNaira = (cardKobo + (Number(delivery.wallet_paid_kobo) || 0)) / 100;
-    push.toCustomer(delivery.customer_id, {
+    alertCustomer(delivery.customer_id, {
       title: "No rider was free 😔",
       body: `We couldn't find a rider for your order, so we cancelled it. ${nairaText(paidNaira)} is back in your Hokada Change.`,
       url: customerOrderUrl(delivery.id),
@@ -6521,7 +6555,7 @@ app.post("/api/admin/deliveries/:deliveryId/cancel", ...admin, async (req, res) 
       });
     }
     if (existing.customer_id) {
-      push.toCustomer(existing.customer_id, {
+      alertCustomer(existing.customer_id, {
         title: "Order cancelled",
         body: `HOKADA cancelled your order from ${shortPlace(existing.pickup_address)}. You weren't charged. Message us on WhatsApp if you have questions.`,
         url: customerOrderUrl(existing.id),
@@ -6529,7 +6563,7 @@ app.post("/api/admin/deliveries/:deliveryId/cancel", ...admin, async (req, res) 
       });
     }
     if (existing.rider_id) {
-      push.toRiders([existing.rider_id], {
+      alertRiders([existing.rider_id], {
         title: "Order cancelled",
         body: `HOKADA cancelled the order from ${shortPlace(existing.pickup_address)}.`,
         url: riderJobUrl(existing.id),
@@ -6968,7 +7002,7 @@ app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
       emails.sendOnce(data.id, "rider_approved");
       rewards.rewardRiderReferrals(data.id).catch((err) => console.error("Rider invite reward failed:", err.message));
     } else if (status === "rejected") {
-      push.toRiders([data.id], {
+      alertRiders([data.id], {
         title: "Your rider account is paused",
         body: "HOKADA has paused your account, so you won't get jobs for now. Message HOKADA support on WhatsApp to talk about it.",
         url: `${RIDER_APP_URL}#/jobs`,
@@ -7804,7 +7838,7 @@ app.post("/api/admin/riders/:riderId/payments", ...admin, async (req, res) => {
     if (error) throw error;
 
     if (kind === "payout") {
-      push.toRiders([req.params.riderId], {
+      alertRiders([req.params.riderId], {
         title: "You've been paid 💰",
         body: `HOKADA sent ${nairaText(amount)} to your bank account.`,
         url: `${RIDER_APP_URL}#/earnings`,
@@ -7856,7 +7890,7 @@ app.post("/api/admin/deliveries/:deliveryId/float", ...admin, async (req, res) =
       });
     }
 
-    push.toRiders([data.rider_id], {
+    alertRiders([data.rider_id], {
       title: "Grocery money sent 💸",
       body: `HOKADA sent you ${nairaText(amount)} for this shopping. Use it to pay at the shop.`,
       url: riderJobUrl(data.id),
@@ -7979,7 +8013,7 @@ app.post("/api/rider/deliveries/:deliveryId/nothing-found", chatLimiter, require
 
     const refundStatus = cardKobo > 0 ? await refundToWallet(errand.id) : "credited";
 
-    push.toCustomer(errand.customer_id, {
+    alertCustomer(errand.customer_id, {
       title: "Nothing on your list was available",
       body:
         refundStatus === "credited"
@@ -8021,7 +8055,7 @@ app.post("/api/rider/deliveries/:deliveryId/items/:index", chatLimiter, requireR
         "rider",
         `❌ ${label} is not available here. Should I get a similar one or skip it? Tap your choice under the shopping list.`
       );
-      push.toCustomer(delivery.customer_id, {
+      alertCustomer(delivery.customer_id, {
         title: "An item isn't available 🛒",
         body: `${label} is out of stock. Choose: get a similar one or skip it.`,
         url: customerOrderUrl(delivery.id),
@@ -8073,7 +8107,7 @@ app.post("/api/deliveries/:deliveryId/items/:index/choice", chatLimiter, require
           ? `👍 Please get a similar item instead of ${label}.`
           : `🚫 Please skip ${label}.`;
       await postShoppingMessage(delivery.id, req.customer.id, "customer", text);
-      push.toRiders([delivery.rider_id], {
+      alertRiders([delivery.rider_id], {
         title: choice === "similar" ? "Customer wants a similar item" : "Customer says skip it",
         body: text,
         url: riderJobUrl(delivery.id),
@@ -9428,9 +9462,9 @@ app.post("/api/admin/riders/:riderId/kyc", ...admin, async (req, res) => {
         .rewardRiderReferrals(req.params.riderId)
         .catch((err) => console.error("Rider invite reward failed:", err.message));
     }
-    push.toRiders([req.params.riderId], decision === "verified"
-      ? { ...verifiedMessage, url: `${RIDER_APP_URL}#/jobs`, tag: "approval" }
-      : { title: "Please update your verification", body: note, url: `${RIDER_APP_URL}#/jobs`, tag: "approval" });
+    // Approved: the "you're approved" email above already went out.
+    if (decision === "verified") push.toRiders([req.params.riderId], { ...verifiedMessage, url: `${RIDER_APP_URL}#/jobs`, tag: "approval" });
+    else alertRiders([req.params.riderId], { title: "Please update your verification", body: note, url: `${RIDER_APP_URL}#/jobs`, tag: "approval" });
     logActivity({
       userId: req.params.riderId,
       role: "rider",
