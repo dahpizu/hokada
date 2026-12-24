@@ -18284,29 +18284,3 @@ html.rider-offline body { background: #1e293b; }
     padding-inline: 12px;
   }
 }
-
-/* Android: the app file download (a link styled like the Install button). */
-a.getapp-install {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  text-decoration: none;
-}
-
-.getapp-other {
-  margin-top: 10px;
-  text-align: left;
-  font-size: 14px;
-}
-
-.getapp-other summary {
-  color: #475569;
-  font-weight: 700;
-  text-align: center;
-  cursor: pointer;
-}
-
-.getapp-other[open] summary {
-  margin-bottom: 8px;
-}
