@@ -176,6 +176,26 @@ export const TEMPLATES = {
 
 // For HOKADA staff: a rider sent their details and is waiting for review.
 // Sent to an admin when their account opens HOKADA Admin on a new device.
+// Every approved rider hears by email when a job is waiting, so offline
+// riders know to open HOKADA Rider and go online. No pay or numbers here.
+export function riderJobWaitingEmail({ name, route, errand, url }) {
+  const what = errand ? "shopping job" : "delivery";
+  return {
+    subject: errand ? "A shopping job is waiting on HOKADA 🛒" : "A delivery is waiting on HOKADA 📦",
+    html: layout({
+      logo: RIDER_LOGO_URL,
+      heading: `A ${what} is waiting for a rider`,
+      paragraphs: [
+        hello(name),
+        `A customer just booked a ${what}: <strong>${escapeHtml(route)}</strong>.`,
+        "Open HOKADA Rider and go online to take it. The first rider to accept gets the job.",
+      ],
+      button: { label: "Open HOKADA Rider", url },
+      footer: "You’re getting this because you’re an approved HOKADA rider. We send at most one of these an hour. HOKADA · Lagos, Nigeria",
+    }),
+  };
+}
+
 export function adminNewDeviceEmail({ device, browser, when }) {
   return {
     subject: "New sign-in to HOKADA Admin",

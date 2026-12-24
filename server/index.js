@@ -43,7 +43,7 @@ import { browserFrom, deviceFrom, registerVisitRoutes } from "./visits.js";
 import { SHARE_STATUS_TEXT, createHandover } from "./handover.js";
 import { addressProblem } from "../shared/addressCheck.js";
 import { WITHDRAW_MIN, isWithdrawalReference, registerRiderWithdrawals, withdrawalsAsPayments } from "./riderWithdrawals.js";
-import { adminNewDeviceEmail, adminNewRiderEmail, createEmailService, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
+import { adminNewDeviceEmail, adminNewRiderEmail, createEmailService, firstName, riderJobWaitingEmail, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
 import { accountNameMatches, hasFirstAndSurname } from "../shared/nameMatch.js";
 import { storeStatus, timeToMinutes } from "../shared/storeHours.js";
 import { hasAdultItems, isAdultCategory, looksAdultName } from "../shared/adultItems.js";
@@ -2200,6 +2200,32 @@ async function switchOffAwayRiders() {
 setInterval(switchOffAwayRiders, 5 * 60 * 1000).unref();
 setTimeout(releaseScheduledDeliveries, 15 * 1000).unref();
 
+// Email every approved rider (online or not) that a job is waiting, so
+// offline riders go online. At most one email an hour per rider, so a busy
+// spell doesn't flood their inbox (and stays inside Brevo's daily limit).
+const JOB_EMAIL_GAP_MS = 60 * 60 * 1000;
+const lastJobEmail = new Map();
+
+async function emailRidersAboutJob(delivery, route, errand) {
+  if (!emails.enabled) return;
+  try {
+    const { data: riders, error } = await supabase.from("rider_profiles").select("id, full_name").eq("approval_status", "approved");
+    if (error) throw error;
+    const due = riders.filter((rider) => Date.now() - (lastJobEmail.get(rider.id) || 0) >= JOB_EMAIL_GAP_MS);
+    if (!due.length) return;
+    const users = new Map((await listAllAuthUsers()).map((user) => [user.id, user]));
+    for (const rider of due) {
+      const user = users.get(rider.id);
+      if (!user?.email || !user.email_confirmed_at) continue;
+      lastJobEmail.set(rider.id, Date.now());
+      const name = firstName(user) || String(rider.full_name || "").split(/\s+/)[0];
+      await emails.sendTo(user.email, riderJobWaitingEmail({ name, route, errand, url: riderJobUrl(delivery.id) }));
+    }
+  } catch (error) {
+    console.error("Could not email riders about a job:", error.message);
+  }
+}
+
 async function announceNewOrder(deliveryId) {
   if (!push.enabled) return;
   try {
@@ -2235,6 +2261,8 @@ async function announceNewOrder(deliveryId) {
         tag: `order-${delivery.id}`,
       });
     }
+
+    void emailRidersAboutJob(delivery, route, errand);
 
     await refreshSettings();
     const { data: riders, error: ridersError } = await supabase
