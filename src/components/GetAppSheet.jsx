@@ -187,7 +187,11 @@ export default function GetAppSheet({ app = "customer" }) {
                 at the top right of Chrome.
               </li>
               <li>
-                Tap <b>Install app</b> or <b>Add to Home screen</b>.
+                Tap <b>Install app</b> or <b>Add to home screen</b>.
+              </li>
+              <li>
+                If it asks, choose <b>Install</b>, not <b>Create shortcut</b>. (A shortcut opens in Chrome and its
+                notifications say Chrome.)
               </li>
             </ol>
           </>
