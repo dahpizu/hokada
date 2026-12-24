@@ -41,9 +41,11 @@ test("NIN must be 11 digits and the ID type must be known", () => {
   assert.equal(parseKyc({ ...valid, idType: "school_id" }, OPTS).ok, false);
 });
 
-test("a guarantor is required and can't share the rider's phone", () => {
-  assert.equal(parseKyc({ ...valid, guarantorName: "" }, OPTS).ok, false);
-  assert.equal(parseKyc({ ...valid, guarantorPhone: "08031234567" }, OPTS).ok, false);
+test("no guarantor is asked for (removed 24 Dec 2026), and none is kept", () => {
+  const result = parseKyc({ ...valid, guarantorName: "", guarantorPhone: "", guarantorRelationship: "", guarantorAddress: "" }, OPTS);
+  assert.equal(result.ok, true);
+  assert.equal(result.value.guarantorName, null);
+  assert.equal(result.value.guarantorAddress, null);
 });
 
 test("full name needs at least two names", () => {
@@ -91,7 +93,7 @@ test("only motorcycles need a plate number", () => {
   }
 });
 
-test("a saved check is full only with NIN, ID photo, birth date, guarantor details and emergency contact", () => {
+test("a saved check is full only with NIN, ID photo, birth date and emergency contact", () => {
   const row = {
     nin: "12345678901",
     id_type: "nin_slip",

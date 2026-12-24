@@ -1078,8 +1078,53 @@ const ACTIVITY_PUSH_EMOJI = {
 const ACTIVITY_ALREADY_ALERTED = new Set(["id_form_sent", "withdrawal_requested", "rider_withdrawal"]);
 let lastRelayedActivityId = null;
 
+// Customers who signed up but haven't tapped the link in their email yet.
+// HOKADA admins hear about them once they do (checked every 30 seconds,
+// for 3 days). After a restart, the last 3 days are looked at again.
+const signupsWaitingForEmail = new Map();
+const WAIT_FOR_EMAIL_MS = 3 * 24 * 60 * 60 * 1000;
+let waitingListLoaded = false;
+
+async function emailConfirmed(userId) {
+  if (!userId) return true;
+  const { data, error } = await supabase.auth.admin.getUserById(userId);
+  if (error || !data?.user) return false;
+  return Boolean(data.user.email_confirmed_at);
+}
+
+async function announceConfirmedSignups() {
+  if (!waitingListLoaded) {
+    waitingListLoaded = true;
+    const { data } = await supabase
+      .from("activity_log")
+      .select("id, user_id, user_name, user_role, by_admin, kind, summary, created_at")
+      .eq("kind", "signed_up")
+      .eq("user_role", "customer")
+      .gte("created_at", new Date(Date.now() - WAIT_FOR_EMAIL_MS).toISOString());
+    for (const row of data || []) {
+      if (!(await emailConfirmed(row.user_id))) signupsWaitingForEmail.set(row.user_id, { row, since: Date.parse(row.created_at) });
+    }
+    return;
+  }
+  for (const [userId, { row, since }] of signupsWaitingForEmail) {
+    if (Date.now() - since > WAIT_FOR_EMAIL_MS) {
+      signupsWaitingForEmail.delete(userId);
+      continue;
+    }
+    if (!(await emailConfirmed(userId))) continue;
+    signupsWaitingForEmail.delete(userId);
+    push.toAdmins({
+      title: `${ACTIVITY_PUSH_EMOJI.signed_up} ${row.user_name || "A customer"} (customer)`,
+      body: "Created a customer account and confirmed their email",
+      url: adminActivityUrl(row),
+      tag: `activity-${row.id}`,
+    });
+  }
+}
+
 async function relayActivityToAdmins() {
   if (!supabase || !push.enabled) return;
+  await announceConfirmedSignups().catch((error) => console.error("Could not check new sign-ups:", error.message));
   try {
     if (lastRelayedActivityId === null) {
       const { data, error } = await supabase.from("activity_log").select("id").order("id", { ascending: false }).limit(1).maybeSingle();
@@ -1102,6 +1147,19 @@ async function relayActivityToAdmins() {
         !ACTIVITY_ALREADY_ALERTED.has(row.kind) &&
         !(row.kind === "signed_up" && row.user_role === "rider")
     );
+    // A new customer is announced only once they've confirmed their email.
+    const confirmedNow = [];
+    for (const row of fresh) {
+      if (row.kind !== "signed_up") {
+        confirmedNow.push(row);
+      } else if (await emailConfirmed(row.user_id)) {
+        confirmedNow.push(row);
+      } else {
+        signupsWaitingForEmail.set(row.user_id, { row, since: Date.now() });
+      }
+    }
+    fresh.length = 0;
+    fresh.push(...confirmedNow);
     for (const row of fresh.slice(0, 6)) {
       const who = row.user_name || (row.user_role === "rider" ? "A rider" : "A customer");
       push.toAdmins({
@@ -6041,9 +6099,10 @@ app.get("/api/admin/customers", ...admin, async (_req, res) => {
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
     res.json({
+      // An account counts once its email is checked (until then it waits).
       totals: {
-        customers: customers.length,
-        newThisWeek: customers.filter((customer) => Date.parse(customer.createdAt) >= weekAgo).length,
+        customers: customers.filter((customer) => customer.emailConfirmed).length,
+        newThisWeek: customers.filter((customer) => customer.emailConfirmed && Date.parse(customer.createdAt) >= weekAgo).length,
         ordered: customers.filter((customer) => customer.orders > 0).length,
         unconfirmed: customers.filter((customer) => !customer.emailConfirmed).length,
       },
@@ -6852,7 +6911,7 @@ app.post("/api/admin/riders/:riderId/approval", ...admin, async (req, res) => {
       const kyc = await loadKyc(req.params.riderId);
       if (kyc?.status !== "verified") {
         return res.status(409).json({
-          error: "Check and verify this rider's details, photo and guarantor first (View verification).",
+          error: "Check and verify this rider's details and photo first (View verification).",
         });
       }
       if (riderFullCheckRequired && !isFullKyc(kyc)) {
@@ -8122,9 +8181,9 @@ app.get("/api/rider/ratings", requireRider, async (req, res) => {
  * =========================================================
  * RIDER VERIFICATION (KYC)
  * =========================================================
- * Riders send a selfie, an ID photo with their NIN, a vehicle photo, a
- * guarantor and an emergency contact. HOKADA checks them by hand (and calls
- * the guarantor) before approval. Only admins ever see these details.
+ * Riders send a selfie, an ID photo with their NIN, a vehicle photo and an
+ * emergency contact (no guarantor since 24 Dec 2026). HOKADA checks them by
+ * hand before approval. Only admins ever see these details.
  */
 const RIDER_DOCUMENTS_BUCKET = "rider-documents";
 const KYC_PATH_PATTERN = /^[0-9a-f-]{36}\/(selfie|id_front|vehicle)-[0-9a-f-]{36}\.(jpg|png|webp)$/i;
@@ -8307,7 +8366,7 @@ app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
       body:
         existing?.status === "verified"
           ? `${details.legalName} added more details (NIN/ID). Check them.`
-          : `${details.legalName} sent everything: details, selfie, vehicle and guarantor. Tap to approve or reject.`,
+          : `${details.legalName} sent everything: details, selfie and vehicle. Tap to approve or reject.`,
       url: adminRiderUrl(req.rider.id),
       tag: `kyc-${req.rider.id}`,
     });

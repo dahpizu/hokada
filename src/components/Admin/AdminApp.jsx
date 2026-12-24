@@ -1731,7 +1731,7 @@ const CUSTOMER_FILTERS = [
   { id: "all", label: "All" },
   { id: "ordered", label: "Ordered" },
   { id: "new", label: "New this week" },
-  { id: "unconfirmed", label: "Not confirmed" },
+  { id: "unconfirmed", label: "Waiting for email check" },
 ];
 
 // Which cards are open (tap a short card to see everything).
@@ -2126,6 +2126,8 @@ function Customers() {
     if (filter === "ordered" && customer.orders === 0) return false;
     if (filter === "new" && Date.parse(customer.createdAt) < weekAgo) return false;
     if (filter === "unconfirmed" && customer.emailConfirmed) return false;
+    // Until they confirm their email they only show under "Waiting for email check".
+    if (filter !== "unconfirmed" && !customer.emailConfirmed) return false;
     if (!search) return true;
     return [customer.name, customer.email, customer.phone]
       .filter(Boolean)
@@ -2134,7 +2136,7 @@ function Customers() {
 
   function markConfirmed(id) {
     setData((previous) => ({
-      totals: { ...previous.totals, unconfirmed: Math.max(0, previous.totals.unconfirmed - 1) },
+      totals: { ...previous.totals, customers: previous.totals.customers + 1, unconfirmed: Math.max(0, previous.totals.unconfirmed - 1) },
       customers: previous.customers.map((item) => (item.id === id ? { ...item, emailConfirmed: true } : item)),
     }));
   }
@@ -2149,7 +2151,7 @@ function Customers() {
           <Stat label="Customers" value={totals.customers} />
           <Stat label="New this week" value={totals.newThisWeek} />
           <Stat label="Have ordered" value={totals.ordered} />
-          <Stat label="Email not confirmed" value={totals.unconfirmed} />
+          <Stat label="Waiting for email check" value={totals.unconfirmed} />
         </div>
       )}
 
@@ -2621,7 +2623,7 @@ function signUpNote(rider) {
   }
   const steps = [];
   if (rider.email && !rider.email_confirmed) steps.push("confirm their email");
-  steps.push("fill in and send their details form (phone, photo, vehicle, address, guarantor)");
+  steps.push("fill in and send their details form (phone, photo, vehicle, address)");
   return `⏳ Sign-up in progress: they still need to ${steps.join(", ")}. You can approve or reject once they send it.`;
 }
 
@@ -2831,8 +2833,8 @@ function KycReview({ rider, onDone }) {
       </p>
       <p className="admin-kyc-tip">
         {kyc.full
-          ? "Check: the selfie matches the ID photo, the name matches, the NIN is on the ID. Then call the guarantor."
-          : "Check: the selfie is clear, the vehicle and plate match. Then call the guarantor."}
+          ? "Check: the selfie matches the ID photo, the name matches, the NIN is on the ID."
+          : "Check: the selfie is clear, the vehicle and plate match."}
       </p>
       <dl className="admin-facts">
         <KycRow label="Legal name">{kyc.legalName}</KycRow>
@@ -2842,15 +2844,14 @@ function KycReview({ rider, onDone }) {
         <KycRow label="Licence no.">{kyc.licenceNumber}</KycRow>
         <KycRow label="Phone"><CallLink phone={kyc.phone} /></KycRow>
         <KycRow label="Home">{kyc.homeAddress}</KycRow>
-        <KycRow label="Guarantor">
-          {kyc.guarantorName && (
-            <>
-              {kyc.guarantorName} ({kyc.guarantorRelationship}) <CallLink phone={kyc.guarantorPhone} />
-              <br />
-              {kyc.guarantorAddress}
-            </>
-          )}
-        </KycRow>
+        {/* Only riders who signed up before 24 Dec 2026 have one. */}
+        {kyc.guarantorName && (
+          <KycRow label="Guarantor">
+            {kyc.guarantorName} ({kyc.guarantorRelationship}) <CallLink phone={kyc.guarantorPhone} />
+            <br />
+            {kyc.guarantorAddress}
+          </KycRow>
+        )}
         <KycRow label="Emergency">
           {kyc.emergencyName && (
             <>
@@ -2906,7 +2907,6 @@ const SEND_BACK_REASONS = [
   { id: "dob", text: "Check your date of birth" },
   { id: "phone", text: "Your phone number didn't work. Check it" },
   { id: "address", text: "Add your full home address" },
-  { id: "guarantor", text: "We couldn't reach your guarantor. Add another" },
   { id: "id_photo", text: "Retake the ID photo: whole ID, readable", full: true },
   { id: "nin", text: "Your NIN doesn't match your ID", full: true },
 ];
@@ -2936,7 +2936,7 @@ function SendBackReasons({ full, saving, onCancel, onSend }) {
       </div>
       <label className="admin-send-back-other">
         Something else (optional)
-        <textarea value={other} onChange={(event) => setOther(event.target.value)} rows={2} maxLength={NOTE_LIMIT} placeholder="e.g. Your guarantor can't be a family member under 18." />
+        <textarea value={other} onChange={(event) => setOther(event.target.value)} rows={2} maxLength={NOTE_LIMIT} placeholder="e.g. Your vehicle photo must show the plate number." />
       </label>
       {tooLong && <p className="admin-send-back-warn">Too long: untick a reason or shorten your note ({note.length}/{NOTE_LIMIT}).</p>}
       <div className="admin-actions">
@@ -2954,9 +2954,9 @@ function SendBackReasons({ full, saving, onCancel, onSend }) {
 const CHECK_LEVEL_QUESTIONS = {
   off: "Turn OFF rider checks?\n\nYou can approve riders without checking them, and any approved rider can take shopping jobs.",
   basic:
-    "Turn ON the basic rider check?\n\nNew riders must send their name, phone, address, selfie, vehicle photo and a guarantor before you approve them. NIN and ID can come later, but only riders with a verified NIN and ID get shopping jobs.",
+    "Turn ON the basic rider check?\n\nNew riders must send their name, phone, address, selfie and vehicle photo before you approve them. NIN and ID can come later, but only riders with a verified NIN and ID get shopping jobs.",
   full:
-    "Require the FULL check for every rider?\n\nRiders must add their NIN, ID photo, date of birth, guarantor details and an emergency contact. Approved riders without them stop getting jobs until you verify them.",
+    "Require the FULL check for every rider?\n\nRiders must add their NIN, ID photo, date of birth and an emergency contact. Approved riders without them stop getting jobs until you verify them.",
 };
 
 function AdminSwitch({ on, label, title, text, disabled, onToggle, children }) {
@@ -3012,7 +3012,7 @@ function VerificationSwitch({ level, onChange }) {
         title={`Rider check ${on ? "is ON" : "is OFF"}`}
         text={
           on
-            ? "Riders need a checked selfie, vehicle and guarantor before approval. Only riders with a verified NIN and ID get shopping jobs."
+            ? "Riders need a checked selfie and vehicle before approval. Only riders with a verified NIN and ID get shopping jobs."
             : "Testing mode: you can approve riders without checking them."
         }
         disabled={saving || level == null}
@@ -3027,7 +3027,7 @@ function VerificationSwitch({ level, onChange }) {
           title={`Full check (NIN and ID) ${level === "full" ? "required for everyone" : "is optional"}`}
           text={
             level === "full"
-              ? "Every rider needs a verified NIN, ID, date of birth, guarantor details and emergency contact to get any job."
+              ? "Every rider needs a verified NIN, ID, date of birth and emergency contact to get any job."
               : "Turn on when you have about 10 riders: every rider will then need their NIN and ID to get jobs."
           }
           disabled={saving}

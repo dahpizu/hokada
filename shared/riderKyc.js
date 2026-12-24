@@ -1,5 +1,5 @@
 // Rider identity check ("KYC"), reviewed by HOKADA before approval.
-// Sensitive data (NIN, ID and selfie photos, guarantor) is stored server-side
+// Sensitive data (NIN, ID and selfie photos) is stored server-side
 // only and shown to admins, never to customers.
 
 export const KYC_STATUSES = Object.freeze(["incomplete", "submitted", "verified", "rejected"]);
@@ -48,18 +48,15 @@ export function vehicleNeedsPlate(vehicleType) {
 
 /*
  * Two levels of rider check:
- *  - basic: name, date of birth (18+), phone, home address, selfie, vehicle (+ plate for motorcycles),
- *           guarantor name and phone.
- *  - full:  basic + NIN, ID photo, guarantor relationship and
- *           address, emergency contact. Shopping jobs need the full check.
+ *  - basic: name, date of birth (18+), phone, home address, selfie, vehicle (+ plate for motorcycles).
+ *  - full:  basic + NIN, ID photo, emergency contact. Shopping jobs need the full check.
+ * (No guarantor any more: HOKADA removed it on 24 Dec 2026.)
  */
 export const FULL_CHECK_ITEMS = Object.freeze({
   nin: "NIN",
   id_type: "ID type",
   id_front_path: "ID photo",
   date_of_birth: "date of birth",
-  guarantor_relationship: "guarantor relationship",
-  guarantor_address: "guarantor address",
   emergency_name: "emergency contact",
   emergency_phone: "emergency contact phone",
 });
@@ -105,13 +102,6 @@ export function parseKyc(input, { full = true, vehicleType = null, now = Date.no
   }
   const licenceNumber = text(input?.licenceNumber, 0, 30);
 
-  const guarantorName = text(input?.guarantorName, 3, 150);
-  const guarantorPhone = normalizeNigerianPhone(input?.guarantorPhone);
-  if (!guarantorName || !guarantorPhone) {
-    return { ok: false, error: "Fill in your guarantor's name and phone number." };
-  }
-  if (guarantorPhone === phone) return { ok: false, error: "Your guarantor must have a different phone number from you." };
-
 
   const nin = String(input?.nin || "").replace(/\s+/g, "");
   if ((nin || full) && !/^\d{11}$/.test(nin)) return { ok: false, error: "Your NIN must be 11 digits." };
@@ -119,17 +109,6 @@ export function parseKyc(input, { full = true, vehicleType = null, now = Date.no
   const idType = input?.idType || null;
   if ((idType || full) && !Object.hasOwn(ID_TYPES, idType)) {
     return { ok: false, error: "Choose the type of ID you're uploading." };
-  }
-
-  const relationshipRaw = typeof input?.guarantorRelationship === "string" ? input.guarantorRelationship.trim() : "";
-  const guarantorRelationship = text(input?.guarantorRelationship, 2, 60);
-  if ((relationshipRaw || full) && !guarantorRelationship) {
-    return { ok: false, error: "Say how you know your guarantor, e.g. Uncle." };
-  }
-  const addressRaw = typeof input?.guarantorAddress === "string" ? input.guarantorAddress.trim() : "";
-  const guarantorAddress = text(input?.guarantorAddress, 10, 200);
-  if ((addressRaw || full) && !guarantorAddress) {
-    return { ok: false, error: "Enter your guarantor's full address." };
   }
 
   const emergencyNameRaw = typeof input?.emergencyName === "string" ? input.emergencyName.trim() : "";
@@ -149,10 +128,10 @@ export function parseKyc(input, { full = true, vehicleType = null, now = Date.no
       homeAddress,
       nin: nin || null,
       idType,
-      guarantorName,
-      guarantorPhone,
-      guarantorRelationship,
-      guarantorAddress,
+      guarantorName: null,
+      guarantorPhone: null,
+      guarantorRelationship: null,
+      guarantorAddress: null,
       emergencyName,
       emergencyPhone,
       plateNumber: plateNumber ? plateNumber.toUpperCase() : null,

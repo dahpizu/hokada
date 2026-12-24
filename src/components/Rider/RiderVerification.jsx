@@ -52,10 +52,6 @@ const EMPTY = {
   idType: "nin_slip",
   licenceNumber: "",
   plateNumber: "",
-  guarantorName: "",
-  guarantorPhone: "",
-  guarantorRelationship: "",
-  guarantorAddress: "",
   emergencyName: "",
   emergencyPhone: "",
 };
@@ -66,7 +62,7 @@ const PHOTOS = {
   id_front: { kind: "id_front", label: "Photo of your ID", hint: "The whole ID, readable, no glare.", capture: "environment" },
 };
 
-const FULL_FIELDS = ["idType", "guarantorRelationship", "guarantorAddress", "emergencyName", "emergencyPhone"];
+const FULL_FIELDS = ["idType", "emergencyName", "emergencyPhone"];
 
 // The server takes one legal name: first (and middle) names, then surname.
 function withLegalName(form) {
@@ -316,14 +312,10 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
       ["photo:selfie", "Add your photo (selfie)."],
       ...(needsPlate ? [["plateNumber", "Enter your plate number."]] : []),
       ["photo:vehicle", "Add a photo of your vehicle."],
-      ["guarantorName", "Enter your guarantor’s name."],
-      ["guarantorPhone", "Enter your guarantor’s phone number."],
       ...(wantId
         ? [
             ...(status?.details?.ninMasked ? [] : [["nin", "Enter your NIN."]]),
             ["photo:id_front", "Add a photo of your ID."],
-            ["guarantorRelationship", "Say how you know your guarantor."],
-            ["guarantorAddress", "Enter your guarantor’s address."],
             ["emergencyName", "Add an emergency contact name."],
             ["emergencyPhone", "Add an emergency contact phone number."],
           ]
@@ -377,7 +369,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         method: "POST",
         body: JSON.stringify({ ...withLegalName(wantId ? form : basicOnly(form, status?.details)), photos }),
       });
-      rememberTypedAddresses(form.homeAddress, form.guarantorAddress);
+      rememberTypedAddresses(form.homeAddress);
       setStatus((previous) => ({ ...previous, status: "submitted", reviewNote: null }));
       setJustSent(true);
       setEditing(false);
@@ -504,24 +496,6 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
         <div className="kyc-photos">{photoPicker("vehicle")}</div>
       </section>
 
-      <section className="kyc-card">
-        <h2>
-          <Users size={18} /> Guarantor
-        </h2>
-        <p className="kyc-hint">
-          Someone who knows you well and will vouch for you, e.g. a parent, relative, employer or religious
-          leader. HOKADA will call them.
-        </p>
-        <label>
-          Guarantor’s full name
-          <input value={form.guarantorName} name="guarantorName" onChange={update("guarantorName")} required />
-        </label>
-        <label>
-          Guarantor’s phone
-          <input value={form.guarantorPhone} name="guarantorPhone" onChange={update("guarantorPhone")} inputMode="tel" required />
-        </label>
-      </section>
-
       {/* NIN and ID come only with the full check: after approval, or when Admin requires it. */}
       {wantId && (
         <section className="kyc-card">
@@ -551,14 +525,6 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
               </select>
             </label>
             <div className="kyc-photos">{photoPicker("id_front")}</div>
-            <label>
-              How you know your guarantor
-              <input value={form.guarantorRelationship || ""} name="guarantorRelationship" onChange={update("guarantorRelationship")} placeholder="e.g. Uncle" required />
-            </label>
-            <label>
-              Guarantor’s address
-              <AddressInput value={form.guarantorAddress || ""} name="guarantorAddress" onChange={update("guarantorAddress")} required />
-            </label>
             <h3 className="kyc-subhead">Emergency contact</h3>
             <label>
               Name
@@ -574,7 +540,7 @@ export default function RiderVerification({ vehicleType, onSubmitted }) {
       <label className="kyc-consent">
         <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
         <span>
-          I confirm these details are true. HOKADA may check them, contact my guarantor, and keep them safely as
+          I confirm these details are true. HOKADA may check them and keep them safely as
           described in the Privacy Policy.
         </span>
       </label>
