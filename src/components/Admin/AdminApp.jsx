@@ -8,6 +8,10 @@ import { passkeysSupported } from "../../lib/passkeys";
 import {
   ShieldCheck,
   Globe,
+  Bell,
+  BellOff,
+  Flag,
+  CalendarClock,
   Activity as ActivityIcon,
   BadgeCheck,
   IdCard,
@@ -964,10 +968,14 @@ function VisitorDevice({ person }) {
             {returning && <span className="vis-back">Returning</span>}
           </div>
           <span className="vis-meta">
-            {person.device} · {person.browser} ·{" "}
-            <b className={person.installed ? "mode-app" : "mode-web"}>
-              {person.installed ? "Home-screen app" : person.usedApp ? "Browser (has the app)" : "Browser"}
-            </b>
+            <span
+              className={`usage-icon ${person.installed ? "on" : "off"}`}
+              title={person.installed ? "Home-screen app" : person.usedApp ? "Browser (also has the app)" : "Browser"}
+              aria-label={person.installed ? "Home-screen app" : "Browser"}
+            >
+              {person.installed ? <Smartphone size={13} /> : <Globe size={13} />}
+            </span>{" "}
+            {person.device} · {person.browser}
           </span>
           <span className="vis-meta">
             First seen {shortDate(person.firstEver || person.firstSeen)} · {person.totalEver || person.visits}{" "}
@@ -1891,7 +1899,7 @@ const CUSTOMER_FILTERS = [
   { id: "all", label: "All" },
   { id: "ordered", label: "Ordered" },
   { id: "new", label: "New this week" },
-  { id: "unconfirmed", label: "Waiting for email check" },
+  { id: "unconfirmed", label: "Email not confirmed" },
 ];
 
 // Which cards are open (tap a short card to see everything).
@@ -1959,10 +1967,18 @@ function UsageIcons({ usage }) {
   if (!usage) return null;
   return (
     <span className="admin-summary-icons" aria-label="How they use HOKADA">
-      <span title={usage.mode === "app" ? "Uses the app" : usage.mode === "browser" ? "Uses the browser" : "Not seen yet"}>
-        {usage.mode === "app" ? "📱" : usage.mode === "browser" ? "🌐" : "—"}
+      <span
+        className={`usage-icon ${usage.mode === "app" ? "on" : "off"}`}
+        title={usage.mode === "app" ? "Uses the app" : usage.mode === "browser" ? "Uses the browser" : "Not seen yet"}
+      >
+        {usage.mode === "browser" ? <Globe size={14} /> : <Smartphone size={14} />}
       </span>
-      <span title={usage.notifications ? "Notifications on" : "Notifications off"}>{usage.notifications ? "🔔" : "🔕"}</span>
+      <span
+        className={`usage-icon ${usage.notifications ? "on" : "warn"}`}
+        title={usage.notifications ? "Notifications on" : "Notifications off"}
+      >
+        {usage.notifications ? <Bell size={14} /> : <BellOff size={14} />}
+      </span>
     </span>
   );
 }
@@ -1972,17 +1988,24 @@ function UsageChips({ usage }) {
   if (!usage) return null;
   const mode =
     usage.mode === "app"
-      ? { label: "📱 App", tone: "mode-app" }
+      ? { label: "App", icon: Smartphone, tone: "mode-app" }
       : usage.mode === "browser"
-        ? { label: usage.usedApp ? "🌐 Browser (has app)" : "🌐 Browser", tone: "mode-web" }
-        : { label: "Not seen yet", tone: "mode-none" };
+        ? { label: usage.usedApp ? "Browser (has app)" : "Browser", icon: Globe, tone: "mode-web" }
+        : { label: "Not seen yet", icon: null, tone: "mode-none" };
   return (
     <div className="usage-chips">
-      <span className={`act-tag ${mode.tone}`}>{mode.label}</span>
-      <span className={`act-tag ${usage.notifications ? "mode-app" : "mode-off"}`}>
-        {usage.notifications ? "🔔 Notifications on" : "🔕 Notifications off"}
+      <span className={`act-tag icon-tag ${mode.tone}`}>
+        {mode.icon && createElement(mode.icon, { size: 13, "aria-hidden": true })} {mode.label}
       </span>
-      {usage.faceId && <span className="act-tag mode-app">🙂 Face ID on</span>}
+      <span className={`act-tag icon-tag ${usage.notifications ? "mode-app" : "mode-off"}`}>
+        {usage.notifications ? <Bell size={13} /> : <BellOff size={13} />}{" "}
+        {usage.notifications ? "Notifications on" : "Notifications off"}
+      </span>
+      {usage.faceId && (
+        <span className="act-tag icon-tag mode-app">
+          <ScanFace size={13} /> Face ID on
+        </span>
+      )}
       {usage.lastSeen && (
         <small>
           Last seen {whenLabel(usage.lastSeen)} · {usage.device}
@@ -2307,15 +2330,6 @@ function Customers() {
       <SectionHeader title="Customers" loading={loading} onReload={reload} />
       <Notice error={error} />
 
-      {totals && (
-        <div className="admin-stats">
-          <Stat label="Customers" value={totals.customers} />
-          <Stat label="New this week" value={totals.newThisWeek} />
-          <Stat label="Have ordered" value={totals.ordered} />
-          <Stat label="Waiting for email check" value={totals.unconfirmed} />
-        </div>
-      )}
-
       <div className="admin-search">
         <Search size={17} />
         <input
@@ -2326,7 +2340,7 @@ function Customers() {
           aria-label="Search customers"
         />
       </div>
-      <div className="admin-chips" role="tablist">
+      <div className="admin-chips act-filters" role="tablist">
         {CUSTOMER_FILTERS.map((item) => (
           <button
             key={item.id}
@@ -2336,7 +2350,8 @@ function Customers() {
             className={filter === item.id ? "active" : ""}
             onClick={() => setFilter(item.id)}
           >
-            {item.label}
+            {item.label}{" "}
+            {totals && <span>{{ all: totals.customers, ordered: totals.ordered, new: totals.newThisWeek, unconfirmed: totals.unconfirmed }[item.id] ?? ""}</span>}
           </button>
         ))}
       </div>
@@ -2617,9 +2632,12 @@ function OrderRow({ delivery, busy, onAct, onFloat, focused = false }) {
         </p>
       )}
 
-      <dl className="admin-facts">
+      <dl className="admin-facts with-icons">
         <div>
-          <dt>Customer</dt>
+          <dt title="Customer">
+            <UserRound size={16} aria-hidden="true" />
+            <span className="sr-only">Customer</span>
+          </dt>
           <dd>
             {delivery.customer_full_name || "Unknown"}
             {delivery.customer_phone && (
@@ -2630,7 +2648,10 @@ function OrderRow({ delivery, busy, onAct, onFloat, focused = false }) {
           </dd>
         </div>
         <div>
-          <dt>Rider</dt>
+          <dt title="Rider">
+            <Bike size={16} aria-hidden="true" />
+            <span className="sr-only">Rider</span>
+          </dt>
           <dd>
             {delivery.rider_name || "Not assigned"}
             {delivery.rider_phone && (
@@ -2642,7 +2663,10 @@ function OrderRow({ delivery, busy, onAct, onFloat, focused = false }) {
         </div>
         {errand && delivery.rider_id && (
           <div>
-            <dt>Grocery money</dt>
+            <dt title="Grocery money">
+            <ShoppingBasket size={16} aria-hidden="true" />
+            <span className="sr-only">Grocery money</span>
+          </dt>
             <dd>
               {delivery.float_sent != null
                 ? `${formatNaira(delivery.float_sent)} sent`
@@ -2654,7 +2678,10 @@ function OrderRow({ delivery, busy, onAct, onFloat, focused = false }) {
           </div>
         )}
         <div>
-          <dt>From</dt>
+          <dt title="From">
+            <MapPin size={16} aria-hidden="true" />
+            <span className="sr-only">From</span>
+          </dt>
           <dd>
             {errandStops(delivery)
               ? errandStops(delivery).map((stop, index) => (
@@ -2667,11 +2694,17 @@ function OrderRow({ delivery, busy, onAct, onFloat, focused = false }) {
           </dd>
         </div>
         <div>
-          <dt>To</dt>
+          <dt title="To">
+            <Flag size={16} aria-hidden="true" />
+            <span className="sr-only">To</span>
+          </dt>
           <dd>{delivery.dropoff_address}</dd>
         </div>
         <div>
-          <dt>Amount</dt>
+          <dt title="Amount">
+            <Banknote size={16} aria-hidden="true" />
+            <span className="sr-only">Amount</span>
+          </dt>
           <dd>
             {formatNaira(orderTotal(delivery))} ·{" "}
             <span className={delivery.payment_status === "paid" ? "admin-paid" : "admin-unpaid"}>
@@ -2682,18 +2715,27 @@ function OrderRow({ delivery, busy, onAct, onFloat, focused = false }) {
         </div>
         {Number(delivery.wallet_paid_kobo) > 0 && (
           <div>
-            <dt>Hokada Change</dt>
+            <dt title="Hokada Change">
+            <Wallet size={16} aria-hidden="true" />
+            <span className="sr-only">Hokada Change</span>
+          </dt>
             <dd>{formatNaira(Number(delivery.wallet_paid_kobo) / 100)} paid from wallet</dd>
           </div>
         )}
         {delivery.scheduled_start && (
           <div>
-            <dt>Scheduled</dt>
-            <dd>🗓️ {describeSchedule(delivery.delivery_type, delivery.scheduled_start, delivery.scheduled_end)}</dd>
+            <dt title="Scheduled">
+            <CalendarClock size={16} aria-hidden="true" />
+            <span className="sr-only">Scheduled</span>
+          </dt>
+            <dd>{describeSchedule(delivery.delivery_type, delivery.scheduled_start, delivery.scheduled_end)}</dd>
           </div>
         )}
         <div>
-          <dt>Placed</dt>
+          <dt title="Placed">
+            <Clock size={16} aria-hidden="true" />
+            <span className="sr-only">Placed</span>
+          </dt>
           <dd>{whenLabel(delivery.created_at)}</dd>
         </div>
       </dl>
@@ -3332,7 +3374,8 @@ function Riders() {
                         </small>
                         {rider.approval_status === "approved" && (
                           <small className={`admin-seen${rider.is_online ? " is-online" : ""}`}>
-                            {rider.is_online ? "● Online" : "Offline"} · {seenText(rider.last_seen_at)}
+                            {rider.is_online ? "" : "Offline · "}
+                            {seenText(rider.last_seen_at)}
                           </small>
                         )}
                       </span>

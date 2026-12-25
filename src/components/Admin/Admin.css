@@ -3003,3 +3003,71 @@ a.admin-picture-thumb:hover {
     padding-left: 18px;
   }
 }
+
+/* ================= One look across admin (matches Activity) =================
+ * White cards with a thin border, icons instead of label words, quiet greys. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.admin-card {
+  border: 1px solid #e6e8ee;
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(10, 15, 26, 0.04);
+}
+.admin-card.is-open {
+  border-color: #c7d2e6;
+  box-shadow: 0 6px 18px rgba(15, 31, 61, 0.08);
+}
+.admin-facts.with-icons {
+  gap: 7px;
+}
+.admin-facts.with-icons div {
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+.admin-facts.with-icons dt {
+  display: flex;
+  padding-top: 2px;
+  color: #9ca3af;
+}
+.admin-facts.with-icons dd {
+  color: #1f2937;
+}
+.usage-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: #f1f2f6;
+  color: #6b7280;
+  vertical-align: middle;
+}
+.usage-icon.on {
+  background: #dcfce7;
+  color: #15803d;
+}
+.usage-icon.warn {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.vis-meta .usage-icon {
+  width: 20px;
+  height: 20px;
+  margin-right: 2px;
+  border-radius: 6px;
+}
+.admin-summary-icons {
+  gap: 6px;
+}
+.act-tag.icon-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
