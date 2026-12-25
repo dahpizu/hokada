@@ -8813,6 +8813,45 @@ async function sendChristmasMessages() {
 afterMs(() => void sendChristmasMessages(), 20 * 1000);
 everyMs(() => void sendChristmasMessages(), 10 * 60 * 1000);
 
+// One-time reminder to the admin (26 Dec 2026, from 9am Lagos): suspend the
+// old Oregon server now that the Frankfurt one runs everything. The admin
+// notification history is the record, so it is sent once.
+const OLD_SERVER_REMINDER = {
+  from: "2026-12-26T08:00:00Z",
+  until: "2026-12-28T00:00:00Z",
+  title: "Turn off the old HOKADA server",
+  body: "Render → hokada-payments-api → Settings → Suspend Web Service. The new Frankfurt server runs everything now.",
+};
+let oldServerReminderSent = false;
+
+async function sendOldServerReminder() {
+  const now = Date.now();
+  if (oldServerReminderSent || !push.enabled) return;
+  if (now < Date.parse(OLD_SERVER_REMINDER.from) || now > Date.parse(OLD_SERVER_REMINDER.until)) return;
+  oldServerReminderSent = true;
+  try {
+    const { data: existing, error } = await supabase
+      .from("notifications")
+      .select("id")
+      .eq("app", "admin")
+      .eq("title", OLD_SERVER_REMINDER.title)
+      .limit(1);
+    if (error) throw error;
+    if (existing?.length) return;
+    await push.toAdmins({
+      title: OLD_SERVER_REMINDER.title,
+      body: OLD_SERVER_REMINDER.body,
+      url: `${SITE_URL}/admin/`,
+      tag: "old-server-reminder",
+    });
+  } catch (err) {
+    oldServerReminderSent = false;
+    console.error("Old server reminder failed:", err?.message || err);
+  }
+}
+afterMs(() => void sendOldServerReminder(), 30 * 1000);
+everyMs(() => void sendOldServerReminder(), 10 * 60 * 1000);
+
 app.get("/api/announcements", async (req, res) => {
   const audience = req.query.for === "riders" ? "riders" : "customers";
   try {
