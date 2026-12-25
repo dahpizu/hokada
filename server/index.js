@@ -8770,9 +8770,8 @@ async function emailAnnouncement({ title, body, audience }) {
 
 // Christmas 2026: one message for customers and one for riders, sent once on
 // 25 Dec (Lagos daytime) as a notification, an in-app banner for the day and
-// an email. The app_settings row makes sure it only ever goes out once.
+// an email. The saved announcement makes sure each only goes out once.
 const CHRISTMAS_2026 = {
-  key: "christmas_2026_sent",
   day: "2026-12-25",
   messages: [
     {
@@ -8788,27 +8787,34 @@ const CHRISTMAS_2026 = {
   ],
 };
 
+let christmasRunning = false;
+
 async function sendChristmasMessages() {
   const lagosDay = new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10);
-  if (lagosDay !== CHRISTMAS_2026.day || !isLagosDaytime() || !push.enabled) return;
+  if (christmasRunning || lagosDay !== CHRISTMAS_2026.day || !isLagosDaytime() || !push.enabled) return;
+  christmasRunning = true;
   try {
-    const { error: lockError } = await supabase
-      .from("app_settings")
-      .insert({ key: CHRISTMAS_2026.key, value: { at: new Date().toISOString() }, updated_at: new Date().toISOString() });
-    if (lockError) return; // Already sent (or another copy of the server is sending it).
-    const result = [];
     for (const message of CHRISTMAS_2026.messages) {
+      // Already sent today? (The announcements list is the record.)
+      const { data: existing, error } = await supabase
+        .from("announcements")
+        .select("id")
+        .eq("title", message.title)
+        .gte("created_at", "2026-12-24T23:00:00Z")
+        .limit(1);
+      if (error) throw error;
+      if (existing?.length) continue;
       const saved = await sendAnnouncement({ ...message, days: 1 });
       const emailed = await emailAnnouncement(message).catch((emailError) => {
         console.error("Christmas email failed:", emailError.message);
         return 0;
       });
-      result.push({ audience: message.audience, pushed: saved.pushed_count, emailed });
+      console.log(`Christmas message sent to ${message.audience}: ${saved.pushed_count} phones, ${emailed} emails.`);
     }
-    await supabase.from("app_settings").update({ value: { at: new Date().toISOString(), result } }).eq("key", CHRISTMAS_2026.key);
-    console.log("Christmas messages sent:", JSON.stringify(result));
   } catch (error) {
     console.error("Christmas messages failed:", error.message);
+  } finally {
+    christmasRunning = false;
   }
 }
 setTimeout(() => void sendChristmasMessages(), 20 * 1000).unref();
