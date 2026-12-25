@@ -8768,6 +8768,52 @@ async function emailAnnouncement({ title, body, audience }) {
   return sent;
 }
 
+// Christmas 2026: one message for customers and one for riders, sent once on
+// 25 Dec (Lagos daytime) as a notification, an in-app banner for the day and
+// an email. The app_settings row makes sure it only ever goes out once.
+const CHRISTMAS_2026 = {
+  key: "christmas_2026_sent",
+  day: "2026-12-25",
+  messages: [
+    {
+      audience: "customers",
+      title: "Merry Christmas from HOKADA 🎄",
+      body: "Thank you for choosing HOKADA this year. Wishing you and your family a joyful Christmas! Sending a gift or need some last-minute shopping? Our riders are on the road today.",
+    },
+    {
+      audience: "riders",
+      title: "Merry Christmas, rider! 🎄",
+      body: "Thank you for every delivery this year. You keep Lagos moving! Wishing you and your family a joyful Christmas. Stay safe on the road today.",
+    },
+  ],
+};
+
+async function sendChristmasMessages() {
+  const lagosDay = new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10);
+  if (lagosDay !== CHRISTMAS_2026.day || !isLagosDaytime() || !push.enabled) return;
+  try {
+    const { error: lockError } = await supabase
+      .from("app_settings")
+      .insert({ key: CHRISTMAS_2026.key, value: { at: new Date().toISOString() }, updated_at: new Date().toISOString() });
+    if (lockError) return; // Already sent (or another copy of the server is sending it).
+    const result = [];
+    for (const message of CHRISTMAS_2026.messages) {
+      const saved = await sendAnnouncement({ ...message, days: 1 });
+      const emailed = await emailAnnouncement(message).catch((emailError) => {
+        console.error("Christmas email failed:", emailError.message);
+        return 0;
+      });
+      result.push({ audience: message.audience, pushed: saved.pushed_count, emailed });
+    }
+    await supabase.from("app_settings").update({ value: { at: new Date().toISOString(), result } }).eq("key", CHRISTMAS_2026.key);
+    console.log("Christmas messages sent:", JSON.stringify(result));
+  } catch (error) {
+    console.error("Christmas messages failed:", error.message);
+  }
+}
+setTimeout(() => void sendChristmasMessages(), 20 * 1000).unref();
+setInterval(() => void sendChristmasMessages(), 10 * 60 * 1000).unref();
+
 app.get("/api/announcements", async (req, res) => {
   const audience = req.query.for === "riders" ? "riders" : "customers";
   try {
