@@ -66,7 +66,7 @@ function layout({ logo, heading, paragraphs, button, footer }) {
 <img src="${logo}" width="56" height="56" alt="HOKADA" style="display:block;border-radius:14px;margin-bottom:18px">
 <h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#171512">${heading}</h1>
 ${body}${cta}
-<p style="margin:26px 0 0;font-size:12.5px;line-height:1.5;color:#807b75">${footer}</p>
+${footer ? `<p style="margin:26px 0 0;font-size:12.5px;line-height:1.5;color:#807b75">${footer}</p>` : ""}
 </td></tr></table></td></tr></table></body></html>`;
 }
 
@@ -178,7 +178,10 @@ export const TEMPLATES = {
 // Sent to an admin when their account opens HOKADA Admin on a new device.
 // Every approved rider hears by email when a job is waiting, so offline
 // riders know to open HOKADA Rider and go online. No pay or numbers here.
-export function riderJobWaitingEmail({ name, route, errand, url }) {
+// No full addresses (riders' inboxes aren't private enough): only the areas,
+// e.g. "from Maryland to Ikeja". No button: an email link opens the
+// website, not the HOKADA Rider app.
+export function riderJobWaitingEmail({ name, fromArea, toArea, errand }) {
   const what = errand ? "shopping job" : "delivery";
   return {
     subject: errand ? "A shopping job is waiting on HOKADA 🛒" : "A delivery is waiting on HOKADA 📦",
@@ -187,11 +190,11 @@ export function riderJobWaitingEmail({ name, route, errand, url }) {
       heading: `A ${what} is waiting for a rider`,
       paragraphs: [
         hello(name),
-        `A customer just booked a ${what}: <strong>${escapeHtml(route)}</strong>.`,
-        "Open HOKADA Rider and go online to take it. The first rider to accept gets the job.",
+        `A customer just booked a ${what} from <strong>${escapeHtml(fromArea)}</strong> to <strong>${escapeHtml(toArea)}</strong>.`,
+        "Open your HOKADA Rider app and go online to take the job. The first rider to accept gets it.",
       ],
-      button: { label: "Open HOKADA Rider", url },
-      footer: "You’re getting this because you’re an approved HOKADA rider. We send at most one of these an hour. HOKADA · Lagos, Nigeria",
+      button: null,
+      footer: "",
     }),
   };
 }
@@ -205,10 +208,11 @@ export function customerUpdateEmail({ name, title, body, url, rider = false }) {
     html: layout({
       logo: rider ? RIDER_LOGO_URL : LOGO_URL,
       heading: escapeHtml(title),
-      paragraphs: [hello(name), escapeHtml(body)],
-      button: url ? { label: rider ? "Open HOKADA Rider" : "Open HOKADA", url } : null,
+      paragraphs: [hello(name), escapeHtml(body), ...(rider ? ["Open your HOKADA Rider app to see it."] : [])],
+      // Riders: no button (it would open the website, not the app).
+      button: url && !rider ? { label: "Open HOKADA", url } : null,
       footer: rider
-        ? "You’re getting this because you ride with HOKADA. Turn on notifications in HOKADA Rider to get these instantly. HOKADA · Lagos, Nigeria"
+        ? ""
         : "You’re getting this because you have an order with HOKADA. Turn on notifications in the app to get these instantly. HOKADA · Lagos, Nigeria",
     }),
   };

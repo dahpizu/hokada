@@ -1656,6 +1656,19 @@ function adminActivityUrl(row) {
   return `${SITE_URL}/admin/#/activity/changes/${row.id}`;
 }
 
+// The area of an address, for places where the full address shouldn't show:
+// "No 8 Igbile Street, Mende, Maryland, Lagos" → "Maryland".
+function areaOf(address) {
+  const parts = String(address || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part && !/^(lagos( state)?|nigeria|\d{5,6})$/i.test(part) && !/\blagos state\b/i.test(part));
+  if (parts.length < 2) return "Lagos";
+  const raw = parts[parts.length - 1].replace(/\s+\d{5,6}$/, "");
+  const area = raw === raw.toLowerCase() ? raw.replace(/\b\w/g, (c) => c.toUpperCase()) : raw;
+  return area.length > 30 ? `${area.slice(0, 29)}…` : area;
+}
+
 function shortPlace(address) {
   const first = String(address || "").split(",")[0].trim();
   return first.length > 40 ? `${first.slice(0, 39)}…` : first || "pickup";
@@ -2219,7 +2232,10 @@ async function emailRidersAboutJob(delivery, route, errand) {
       if (!user?.email || !user.email_confirmed_at) continue;
       lastJobEmail.set(rider.id, Date.now());
       const name = firstName(user) || String(rider.full_name || "").split(/\s+/)[0];
-      await emails.sendTo(user.email, riderJobWaitingEmail({ name, route, errand, url: riderJobUrl(delivery.id) }));
+      await emails.sendTo(
+        user.email,
+        riderJobWaitingEmail({ name, fromArea: areaOf(delivery.pickup_address), toArea: areaOf(delivery.dropoff_address), errand })
+      );
     }
   } catch (error) {
     console.error("Could not email riders about a job:", error.message);
