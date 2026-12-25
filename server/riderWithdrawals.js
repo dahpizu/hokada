@@ -77,6 +77,7 @@ export function registerRiderWithdrawals(app, {
   logActivity,
   riderAppUrl,
   adminMoneyUrl,
+  runSweep = true,
 }) {
   const SELECT = "id, rider_id, amount, status, reference, bank_code, bank_name, account_number, account_name, transfer_code, reason, created_at, updated_at, paid_at";
 
@@ -385,7 +386,7 @@ export function registerRiderWithdrawals(app, {
       console.error("Rider withdrawal sweep failed:", error.message);
     }
   }
-  setInterval(sweep, 5 * 60 * 1000).unref();
+  if (runSweep) setInterval(sweep, 5 * 60 * 1000).unref();
 
   return { handleTransferEvent, sweep };
 }

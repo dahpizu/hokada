@@ -110,6 +110,18 @@ const app = express();
 const trustProxyHops = Number.parseInt(process.env.TRUST_PROXY ?? "1", 10);
 app.set("trust proxy", Number.isInteger(trustProxyHops) ? trustProxyHops : 1);
 const PORT = process.env.PORT || 4242;
+
+// Timed jobs (alerts, reminders, refund checks…). Set BACKGROUND_JOBS=off on a
+// server that shouldn't run them, e.g. while moving to a new server, so two
+// servers never send the same notification twice.
+const BACKGROUND_JOBS_ON = String(process.env.BACKGROUND_JOBS || "").trim().toLowerCase() !== "off";
+if (!BACKGROUND_JOBS_ON) console.log("Background jobs are OFF on this server (BACKGROUND_JOBS=off).");
+function everyMs(job, ms) {
+  if (BACKGROUND_JOBS_ON) setInterval(job, ms).unref();
+}
+function afterMs(job, ms) {
+  if (BACKGROUND_JOBS_ON) setTimeout(job, ms).unref();
+}
 const PAYSTACK_SECRET_KEY = (process.env.PAYSTACK_SECRET_KEY || "").trim();
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -1022,7 +1034,7 @@ async function purgeOldActivity() {
     .lt("created_at", new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString());
   if (error) console.error("Could not purge old activity:", error.message);
 }
-setInterval(purgeOldActivity, 24 * 60 * 60 * 1000).unref();
+everyMs(purgeOldActivity, 24 * 60 * 60 * 1000);
 
 /*
  * Every change customers and riders make (sign-ups, profile, bank, name,
@@ -1145,7 +1157,7 @@ async function relayActivityToAdmins() {
     console.error("Could not send activity to admins:", error.message);
   }
 }
-setInterval(relayActivityToAdmins, 30 * 1000).unref();
+everyMs(relayActivityToAdmins, 30 * 1000);
 void relayActivityToAdmins();
 
 app.post("/api/rider/profile", requireCustomer, async (req, res) => {
@@ -1755,7 +1767,7 @@ async function addBookingStrike(riderId) {
     });
   }
 }
-setInterval(releaseScheduledDeliveries, 2 * 60 * 1000).unref();
+everyMs(releaseScheduledDeliveries, 2 * 60 * 1000);
 
 // Paid orders nobody took are cancelled and refunded in full to Hokada
 // Change: instant orders 60 minutes after payment (admins are alerted at 30),
@@ -1926,12 +1938,12 @@ async function sweepStaleOrders() {
     console.error("Rewards sweep failed:", error.message);
   }
 }
-setInterval(sweepStaleOrders, 5 * 60 * 1000).unref();
+everyMs(sweepStaleOrders, 5 * 60 * 1000);
 // Unpaid orders are checked every minute, so a 10-minute hold ends on time.
-setInterval(() => {
+everyMs(() => {
   if (!supabase) return;
   closeUnpaidOrders(Date.now()).catch((error) => console.error("Unpaid order check failed:", error.message));
-}, 60 * 1000).unref();
+}, 60 * 1000);
 
 // A paid order nobody has accepted after 5 minutes: tell approved riders who
 // are offline (and whose vehicle suits the job) to go online. Once per order.
@@ -2008,7 +2020,7 @@ async function nudgeOfflineRiders() {
     console.error("Offline rider alert failed:", error.message);
   }
 }
-setInterval(nudgeOfflineRiders, 30 * 1000).unref();
+everyMs(nudgeOfflineRiders, 30 * 1000);
 
 // The rider app checks in every few seconds while it's open: remember when
 // (at most every 2 minutes, to keep writes low).
@@ -2126,7 +2138,7 @@ async function followUpWaitingJobs() {
     console.error("Waiting job follow-up failed:", error.message);
   }
 }
-setInterval(followUpWaitingJobs, 30 * 1000).unref();
+everyMs(followUpWaitingJobs, 30 * 1000);
 
 // "Online" riders who haven't opened the app for 2 hours aren't really
 // there: switch them offline so online counts are true. Riders on a job stay.
@@ -2174,8 +2186,8 @@ async function switchOffAwayRiders() {
     console.error("Could not switch off away riders:", error.message);
   }
 }
-setInterval(switchOffAwayRiders, 5 * 60 * 1000).unref();
-setTimeout(releaseScheduledDeliveries, 15 * 1000).unref();
+everyMs(switchOffAwayRiders, 5 * 60 * 1000);
+afterMs(releaseScheduledDeliveries, 15 * 1000);
 
 // Email every approved rider (online or not) that a job is waiting, so
 // offline riders go online. At most one email an hour per rider, so a busy
@@ -4158,8 +4170,8 @@ async function checkProcessingRefunds() {
     console.error("Refund check failed:", error.message);
   }
 }
-setInterval(checkProcessingRefunds, 15 * 60 * 1000).unref();
-setTimeout(checkProcessingRefunds, 60 * 1000).unref();
+everyMs(checkProcessingRefunds, 15 * 60 * 1000);
+afterMs(checkProcessingRefunds, 60 * 1000);
 
 // Cancel a paid order and refund it to Hokada Change (the card part by the
 // API, the Hokada Change part by a database trigger). A parcel a rider is
@@ -7515,8 +7527,8 @@ async function purgeClosedRiderRecords() {
     console.error("Could not purge closed rider records:", error.message);
   }
 }
-setInterval(purgeClosedRiderRecords, 24 * 60 * 60 * 1000).unref();
-setTimeout(purgeClosedRiderRecords, 5 * 60 * 1000).unref();
+everyMs(purgeClosedRiderRecords, 24 * 60 * 60 * 1000);
+afterMs(purgeClosedRiderRecords, 5 * 60 * 1000);
 
 app.post("/api/rider/bank-details", bankLookupLimiter, requireRider, async (req, res) => {
   const accountNumber = String(req.body?.accountNumber || "").replace(/\s+/g, "");
@@ -8528,9 +8540,10 @@ const walletTopups = createWalletTopups({
     message: { error: "Too many tries. Wait a few minutes and try again." },
   }),
 });
-setInterval(() => walletTopups.expireOldTopups().catch((error) => console.error("Top-up sweep failed:", error.message)), 60 * 60 * 1000).unref();
+everyMs(() => walletTopups.expireOldTopups().catch((error) => console.error("Top-up sweep failed:", error.message)), 60 * 60 * 1000);
 
 const riderWithdrawals = registerRiderWithdrawals(app, {
+  runSweep: BACKGROUND_JOBS_ON,
   supabase,
   paystackRequest,
   push,
@@ -8797,8 +8810,8 @@ async function sendChristmasMessages() {
     christmasRunning = false;
   }
 }
-setTimeout(() => void sendChristmasMessages(), 20 * 1000).unref();
-setInterval(() => void sendChristmasMessages(), 10 * 60 * 1000).unref();
+afterMs(() => void sendChristmasMessages(), 20 * 1000);
+everyMs(() => void sendChristmasMessages(), 10 * 60 * 1000);
 
 app.get("/api/announcements", async (req, res) => {
   const audience = req.query.for === "riders" ? "riders" : "customers";
@@ -8977,7 +8990,7 @@ async function sendScheduledMessages() {
     scheduleRunning = false;
   }
 }
-setInterval(sendScheduledMessages, 60 * 1000).unref();
+everyMs(sendScheduledMessages, 60 * 1000);
 
 function cleanDays(value) {
   if (!Array.isArray(value)) return null;
@@ -9094,7 +9107,7 @@ async function remindOfflineRiders() {
     offlineRemindersRunning = false;
   }
 }
-setInterval(remindOfflineRiders, 5 * 60 * 1000).unref();
+everyMs(remindOfflineRiders, 5 * 60 * 1000);
 
 app.post("/api/admin/schedule/offline", ...admin, async (req, res) => {
   const everyMinutes = Number(req.body?.everyMinutes);
