@@ -2673,3 +2673,17 @@ a.admin-picture-thumb:hover {
 .admin-offline-reminders .admin-footnote {
   margin: 0;
 }
+
+/* A checkbox line inside an admin form. */
+.admin-add-form .admin-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.admin-add-form .admin-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}

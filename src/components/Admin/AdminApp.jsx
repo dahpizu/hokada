@@ -1118,7 +1118,7 @@ const AUDIENCES = [
 function Announcements() {
   const { data, setData, error, reload } = useAdminData("/api/admin/announcements");
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ title: "", body: "", audience: "customers", days: 3 });
+  const [form, setForm] = useState({ title: "", body: "", audience: "customers", days: 3, sendEmail: true });
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState({ error: "", message: "" });
 
@@ -1129,7 +1129,7 @@ function Announcements() {
   async function send(event) {
     event.preventDefault();
     const who = AUDIENCES.find((item) => item.id === form.audience)?.label.toLowerCase();
-    if (!window.confirm(`Send "${form.title}" to all ${who}? They'll get a notification now.`)) return;
+    if (!window.confirm(`Send "${form.title}" to all ${who}? They'll get a notification now${form.sendEmail ? " and an email" : ""}.`)) return;
     setSending(true);
     setNotice({ error: "", message: "" });
     try {
@@ -1138,13 +1138,13 @@ function Announcements() {
         body: JSON.stringify({ ...form, days: Number(form.days) }),
       });
       setData((previous) => ({ announcements: [announcement, ...(previous?.announcements || [])] }));
-      setForm({ title: "", body: "", audience: form.audience, days: 3 });
+      setForm({ title: "", body: "", audience: form.audience, days: 3, sendEmail: true });
       setOpen(false);
       setNotice({
         error: "",
         message: `Sent. ${announcement.pushed_count} phone${announcement.pushed_count === 1 ? "" : "s"} notified${
-          announcement.ended_at ? " (notification only)." : "; it also shows in the app."
-        }`,
+          announcement.ended_at ? " (notification only)" : "; it also shows in the app"
+        }${announcement.emailed_count ? `; ${announcement.emailed_count} email${announcement.emailed_count === 1 ? "" : "s"} sent` : ""}.`,
       });
     } catch (sendError) {
       setNotice({ error: sendError.message, message: "" });
@@ -1214,6 +1214,14 @@ function Announcements() {
                 </option>
               ))}
             </select>
+          </label>
+          <label className="admin-check">
+            <input
+              type="checkbox"
+              checked={form.sendEmail}
+              onChange={(event) => setForm((previous) => ({ ...previous, sendEmail: event.target.checked }))}
+            />{" "}
+            Also send by email (everyone with a confirmed email)
           </label>
           <div className="admin-actions">
             <button type="submit" className="primary-button" disabled={sending}>

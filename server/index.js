@@ -8733,6 +8733,41 @@ async function sendAnnouncement({ title, body, audience, days, createdBy = null,
   return { ...saved, pushed_count: pushed };
 }
 
+// An announcement by email too: every customer and/or rider with a
+// confirmed email (riders: approved ones). Returns how many were sent.
+async function emailAnnouncement({ title, body, audience }) {
+  if (!emails.enabled) return 0;
+  const wantCustomers = audience === "everyone" || audience === "customers";
+  const wantRiders = audience === "everyone" || audience === "riders";
+  const [{ data: customers, error }, { data: riders, error: riderError }] = await Promise.all([
+    fetchAllResult(() => supabase.from("customer_profiles").select("id").order("id")),
+    fetchAllResult(() => supabase.from("rider_profiles").select("id, approval_status").order("id")),
+  ]);
+  if (error || riderError) throw error || riderError;
+  const riderIds = new Set(riders.map((row) => row.id));
+  const approvedRiders = new Set(riders.filter((row) => row.approval_status === "approved").map((row) => row.id));
+  const customerIds = new Set(customers.map((row) => row.id).filter((id) => !riderIds.has(id)));
+  let sent = 0;
+  for (const user of await listAllAuthUsers()) {
+    if (!user.email || !user.email_confirmed_at || /@example\.com$/i.test(user.email)) continue;
+    const rider = wantRiders && approvedRiders.has(user.id);
+    const customer = wantCustomers && customerIds.has(user.id);
+    if (!rider && !customer) continue;
+    const ok = await emails.sendTo(
+      user.email,
+      customerUpdateEmail({
+        name: firstName(user),
+        title,
+        body,
+        url: rider ? RIDER_APP_URL : `${SITE_URL}/app/`,
+        rider,
+      })
+    );
+    if (ok) sent += 1;
+  }
+  return sent;
+}
+
 app.get("/api/announcements", async (req, res) => {
   const audience = req.query.for === "riders" ? "riders" : "customers";
   try {
@@ -8783,7 +8818,11 @@ app.post("/api/admin/announcements", ...admin, async (req, res) => {
 
   try {
     const saved = await sendAnnouncement({ title, body, audience, days, createdBy: req.customer.id, sendPush: req.body?.sendPush !== false });
-    res.status(201).json({ announcement: saved });
+    const emailed = req.body?.sendEmail ? await emailAnnouncement({ title, body, audience }).catch((emailError) => {
+      console.error("Could not email the announcement:", emailError.message);
+      return 0;
+    }) : 0;
+    res.status(201).json({ announcement: { ...saved, emailed_count: emailed } });
   } catch (error) {
     console.error("Could not send announcement:", error.message);
     res.status(500).json({ error: "Could not send the announcement." });
