@@ -948,42 +948,6 @@ app.use("/api", apiLimiter);
 app.use(express.json({ limit: "32kb" }));
 
 /*
- * After a failed sign-in, the apps ask whether the email has an account, so
- * they can say "invalid login" or offer to create one. Rate limited so it
- * can't be used to test long lists of emails, but loose enough for people who
- * share a mobile network's internet address (common in Nigeria).
- */
-const emailStatusLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 60,
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-  message: { error: "Too many checks. Please wait a few minutes." },
-});
-let knownEmails = { set: new Set(), loadedAt: 0 };
-
-app.post("/api/auth/email-status", emailStatusLimiter, async (req, res) => {
-  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
-    return res.status(400).json({ error: "Enter a valid email address." });
-  }
-  try {
-    // Reload the list every minute, or sooner for an email we don't know yet
-    // (someone who just signed up), but never more than once every 10
-    // seconds, so a flood of made-up emails can't hammer the user list.
-    const age = Date.now() - knownEmails.loadedAt;
-    if (age > 60_000 || (!knownEmails.set.has(email) && age > 10_000)) {
-      const users = await listAllAuthUsers();
-      knownEmails = { set: new Set(users.map((user) => String(user.email || "").toLowerCase())), loadedAt: Date.now() };
-    }
-    res.json({ exists: knownEmails.set.has(email) });
-  } catch (error) {
-    console.error("Email status check failed:", error.message);
-    res.status(500).json({ error: "Could not check this email." });
-  }
-});
-
-/*
  * Activity log for the Admin "Activity" page: what customers, riders and
  * admins change on accounts. Never NIN, photos or full account numbers.
  * Never blocks or fails the action it records.

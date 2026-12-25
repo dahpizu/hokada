@@ -14,7 +14,7 @@ import {
 import { riderSupabase as supabase } from "../../lib/supabase";
 import { riderApiRequest } from "../../lib/riderApi";
 import CheckEmail, { CreatingAccount, ResetLinkSent } from "../CheckEmail";
-import { emailHasAccount, friendlySignUpError, isExistingAccount, signInFailure, wrongPasswordOrNew } from "../../lib/signUp";
+import { friendlySignUpError, isExistingAccount, signInFailure } from "../../lib/signUp";
 import NewHereHint from "../NewHereHint";
 import { PasskeySignIn } from "../PasskeyButtons";
 import { emailProblem } from "../../lib/emailCheck";
@@ -205,8 +205,7 @@ export default function RiderAuth({ onLogin }) {
       if (mode === "signup") {
         setError(friendlySignUpError(authError));
       } else {
-        let failure = signInFailure(authError);
-        if (failure.maybeNew) failure = wrongPasswordOrNew(await emailHasAccount(email));
+        const failure = signInFailure(authError);
         if (failure.unconfirmed) {
           setSentTo(email.trim());
         } else {
