@@ -2203,6 +2203,8 @@ async function emailRidersAboutJob(delivery, route, errand) {
     const due = riders.filter((rider) => Date.now() - (lastJobEmail.get(rider.id) || 0) >= JOB_EMAIL_GAP_MS);
     if (!due.length) return;
     const users = new Map((await listAllAuthUsers()).map((user) => [user.id, user]));
+    // The same "you earn about" figure as the job notification.
+    const earn = Number(delivery.delivery_fee) * riderShareOf(delivery);
     for (const rider of due) {
       const user = users.get(rider.id);
       if (!user?.email || !user.email_confirmed_at) continue;
@@ -2210,7 +2212,13 @@ async function emailRidersAboutJob(delivery, route, errand) {
       const name = firstName(user) || String(rider.full_name || "").split(/\s+/)[0];
       await emails.sendTo(
         user.email,
-        riderJobWaitingEmail({ name, fromArea: areaOf(delivery.pickup_address), toArea: areaOf(delivery.dropoff_address), errand })
+        riderJobWaitingEmail({
+          name,
+          fromArea: areaOf(delivery.pickup_address),
+          toArea: areaOf(delivery.dropoff_address),
+          errand,
+          earn: earn > 0 ? nairaText(earn) : "",
+        })
       );
     }
   } catch (error) {

@@ -179,18 +179,21 @@ export const TEMPLATES = {
 // Every approved rider hears by email when a job is waiting, so offline
 // riders know to open HOKADA Rider and go online. No pay or numbers here.
 // No full addresses (riders' inboxes aren't private enough): only the areas,
-// e.g. "from Maryland to Ikeja". No button: an email link opens the
-// website, not the HOKADA Rider app.
-export function riderJobWaitingEmail({ name, fromArea, toArea, errand }) {
+// e.g. "from Maryland to Ikeja", and what the rider earns (the same "you
+// earn about" figure as the job notification). No button: an email link
+// opens the website, not the HOKADA Rider app.
+export function riderJobWaitingEmail({ name, fromArea, toArea, errand, earn = "" }) {
   const what = errand ? "shopping job" : "delivery";
+  const pays = earn ? ` · earn about ${earn}` : "";
   return {
-    subject: errand ? "A shopping job is waiting on HOKADA 🛒" : "A delivery is waiting on HOKADA 📦",
+    subject: errand ? `A shopping job is waiting on HOKADA 🛒${pays}` : `A delivery is waiting on HOKADA 📦${pays}`,
     html: layout({
       logo: RIDER_LOGO_URL,
       heading: `A ${what} is waiting for a rider`,
       paragraphs: [
         hello(name),
         `A customer just booked a ${what} from <strong>${escapeHtml(fromArea)}</strong> to <strong>${escapeHtml(toArea)}</strong>.`,
+        ...(earn ? [`You earn about <strong>${escapeHtml(earn)}</strong> for this job.`] : []),
         "Open your HOKADA Rider app and go online to take the job. The first rider to accept gets it.",
       ],
       button: null,
