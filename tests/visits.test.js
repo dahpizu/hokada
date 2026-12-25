@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { browserFrom, cleanPage, deviceFrom, sourceFrom, summariseVisits } from "../server/visits.js";
+import { browserFrom, cleanPage, deviceFrom, isAppPage, isBot, sourceFrom, summariseVisits } from "../server/visits.js";
 
 const IPHONE_SAFARI =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
@@ -30,7 +30,7 @@ test("pages keep only the screen, never ids or query", () => {
   assert.equal(cleanPage(""), "/");
 });
 
-test("summary groups visits by person and app and counts today", () => {
+test("summary groups visits by device and app and counts today", () => {
   const now = Date.parse("2026-12-21T12:00:00Z");
   const rows = [
     { app: "customer", visitor_id: "aaaaaaaa", user_id: null, created_at: "2026-12-21T11:00:00Z", source: "Google" },
@@ -39,7 +39,7 @@ test("summary groups visits by person and app and counts today", () => {
     { app: "customer", visitor_id: "cccccccc", user_id: "u2", created_at: "2026-12-19T10:00:00Z", source: "Direct link" },
   ];
   const summary = summariseVisits(rows, { now, days: 7 });
-  assert.deepEqual(summary.today, { customer: 1, rider: 1, signedIn: 1, notSignedIn: 1, app: 1, browser: 1 });
+  assert.deepEqual(summary.today, { devices: 2, customer: 1, rider: 1, signedIn: 1, notSignedIn: 1, app: 1, browser: 1 });
   assert.equal(summary.people.length, 3);
   const anon = summary.people.find((person) => !person.userId);
   assert.equal(anon.visits, 2);
@@ -52,4 +52,32 @@ test("summary groups visits by person and app and counts today", () => {
 
 test("visits: hokada.ng links count as direct", () => {
   assert.equal(sourceFrom({ referrerHost: "hokada.ng" }), "Direct link");
+});
+
+test("visits: each device is its own line, named by who signed in on it", () => {
+  const now = Date.parse("2026-12-21T12:00:00Z");
+  const rows = [
+    { app: "customer", visitor_id: "phone111", user_id: "u1", created_at: "2026-12-21T11:00:00Z", device: "iPhone" },
+    { app: "customer", visitor_id: "phone111", user_id: null, created_at: "2026-12-21T08:00:00Z", device: "iPhone" },
+    { app: "customer", visitor_id: "laptop22", user_id: "u1", created_at: "2026-12-21T10:00:00Z", device: "Mac" },
+  ];
+  const summary = summariseVisits(rows, { now, days: 1 });
+  assert.equal(summary.people.length, 2);
+  assert.deepEqual(summary.people.map((device) => [device.device, device.userId, device.visits]), [
+    ["iPhone", "u1", 2],
+    ["Mac", "u1", 1],
+  ]);
+  assert.equal(summary.today.devices, 2);
+});
+
+test("visits: robots and made-up pages aren't counted", () => {
+  assert.equal(isBot("Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X) Chrome/131.0 Mobile Safari/537.36 (compatible; Googlebot/2.1)"), true);
+  assert.equal(isBot(ANDROID_CHROME), false);
+  assert.equal(isBot(IPHONE_SAFARI), false);
+  assert.equal(isAppPage("customer", "/app/"), true);
+  assert.equal(isAppPage("customer", "/app/orders/:id"), true);
+  assert.equal(isAppPage("rider", "/rider/"), true);
+  assert.equal(isAppPage("customer", "/loginphp"), false);
+  assert.equal(isAppPage("customer", "/secure"), false);
+  assert.equal(isAppPage("rider", "/app/"), false);
 });

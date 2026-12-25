@@ -7,6 +7,7 @@ import { PasskeyOffer, PasskeySettings, PasskeySignIn } from "../PasskeyButtons"
 import { passkeysSupported } from "../../lib/passkeys";
 import {
   ShieldCheck,
+  Globe,
   Activity as ActivityIcon,
   BadgeCheck,
   IdCard,
@@ -384,34 +385,25 @@ export default function AdminApp() {
             <span className="admin-badge">Admin</span>
           </span>
         </div>
-        <span className="admin-header-right">
-          <span className="admin-email">{session.user.email}</span>
+        <div className="admin-header-right">
           <NotificationBell
             apiRequest={customerApiRequest}
             path="/api/admin/notifications"
             storageKey={`admin:${session.user.id}`}
           />
-          {passkeysSupported() && (
-            <button type="button" className="admin-signout" aria-label="Face ID sign-in" onClick={() => setFaceIdOpen(true)}>
-              <ScanFace size={16} />
-              <span className="admin-signout-text">Face ID</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="admin-signout"
-            aria-label="Sign out"
-            onClick={() => {
+          <AdminAccountMenu
+            email={session.user.email}
+            twoStepOn={twoStepOn}
+            onFaceId={passkeysSupported() ? () => setFaceIdOpen(true) : null}
+            onTwoStep={() => setSettingUpTwoStep(true)}
+            onSignOut={() => {
               if (window.confirm("Sign out of HOKADA Admin?")) {
                 setIsAdmin(null);
                 supabase.auth.signOut();
               }
             }}
-          >
-            <LogOut size={16} />
-            <span className="admin-signout-text">Sign out</span>
-          </button>
-        </span>
+          />
+        </div>
       </header>
 
       {!twoStepOn && (
@@ -655,6 +647,66 @@ function Segmented({ options, value, onChange, label }) {
   );
 }
 
+// One round account button in the header; the menu holds the email,
+// Face ID, two-step login and sign out, so the header never overflows.
+function AdminAccountMenu({ email, twoStepOn, onFaceId, onTwoStep, onSignOut }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (event) => {
+      if (event.type === "keydown" ? event.key === "Escape" : !ref.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  const pick = (action) => () => {
+    setOpen(false);
+    action();
+  };
+  return (
+    <div className="admin-account" ref={ref}>
+      <button
+        type="button"
+        className="admin-account-button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Account"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="admin-account-avatar" aria-hidden="true">
+          {(email || "A").trim()[0].toUpperCase()}
+        </span>
+        <span className="admin-account-email">{email}</span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="admin-account-menu" role="menu">
+          <div className="admin-account-who">
+            <small>Signed in as</small>
+            <strong>{email}</strong>
+          </div>
+          {onFaceId && (
+            <button type="button" role="menuitem" onClick={pick(onFaceId)}>
+              <ScanFace size={18} /> Face ID sign-in
+            </button>
+          )}
+          <button type="button" role="menuitem" onClick={pick(onTwoStep)} disabled={twoStepOn}>
+            <ShieldCheck size={18} /> Two-step login {twoStepOn && <small>On</small>}
+          </button>
+          <button type="button" role="menuitem" className="danger" onClick={pick(onSignOut)}>
+            <LogOut size={18} /> Sign out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const ACTIVITY_VIEWS = [
   { id: "visitors", label: "Visitors" },
   { id: "changes", label: "Account changes" },
@@ -691,22 +743,13 @@ const VISITOR_FILTERS = [
   { id: "customer", label: "Customers" },
   { id: "rider", label: "Riders" },
   { id: "anonymous", label: "Guests" },
-  { id: "app", label: "📱 App" },
-  { id: "browser", label: "🌐 Browser" },
+  { id: "app", label: "App" },
+  { id: "browser", label: "Browser" },
 ];
 
-function initials(name) {
-  return (name || "")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0].toUpperCase())
-    .join("");
-}
-
-function DeviceIcon({ device }) {
+function DeviceIcon({ device, size = 13 }) {
   const Icon = /PC|Mac|Linux|Chromebook/.test(device || "") ? Monitor : Smartphone;
-  return <Icon size={13} aria-hidden="true" />;
+  return <Icon size={size} aria-hidden="true" />;
 }
 
 // Who opened the customer and rider apps: signed-in people by name, everyone
@@ -743,39 +786,56 @@ function Visitors({ reloadKey }) {
 
   return (
     <>
-      <p className="act-note">Everyone who opened the customer or rider app. People who aren't signed in show as visitors.</p>
+      <p className="act-note">
+        Every phone and computer that opened the customer or rider app. Signed-in people show by name; everyone
+        else is a guest. Robots and your admin app aren't counted.
+      </p>
       <Notice error={error} />
 
-      <div className="act-summary" aria-label="Visitors today">
-        <div>
-          <strong>{data ? data.today.customer : "–"}</strong>
-          <span>Customer app</span>
+      <div className="vis-summary" aria-label="Today">
+        <div className="vis-summary-head">
+          <strong>{data ? data.today.devices ?? data.today.customer + data.today.rider : "–"}</strong>
+          <span>
+            {data && (data.today.devices ?? 0) === 1 ? "device" : "devices"} today
+          </span>
         </div>
-        <div>
-          <strong>{data ? data.today.rider : "–"}</strong>
-          <span>Rider app</span>
+        <div className="vis-summary-grid">
+          <div>
+            <strong>{data ? data.today.customer : "–"}</strong>
+            <span>
+              <i className="customer" /> Customer app
+            </span>
+          </div>
+          <div>
+            <strong>{data ? data.today.rider : "–"}</strong>
+            <span>
+              <i className="rider" /> Rider app
+            </span>
+          </div>
+          <div>
+            <strong>{data ? data.today.signedIn : "–"}</strong>
+            <span>Signed in</span>
+          </div>
+          <div>
+            <strong>{data ? data.today.notSignedIn : "–"}</strong>
+            <span>Guests</span>
+          </div>
         </div>
-        <div>
-          <strong>{data ? data.today.signedIn : "–"}</strong>
-          <span>Signed in</span>
-        </div>
-        <div>
-          <strong>{data ? data.today.notSignedIn : "–"}</strong>
-          <span>Not signed in</span>
-        </div>
-        <small>Today</small>
-      </div>
-
-      <div className="act-summary act-summary-two" aria-label="How they opened it today">
-        <div>
-          <strong>{data ? data.today.app ?? "–" : "–"}</strong>
-          <span>📱 Using the app</span>
-        </div>
-        <div>
-          <strong>{data ? data.today.browser ?? "–" : "–"}</strong>
-          <span>🌐 In the browser</span>
-        </div>
-        <small>How they opened it · today</small>
+        {data && (data.today.app || data.today.browser) > 0 && (
+          <div className="vis-split">
+            <div className="vis-split-bar" aria-hidden="true">
+              <span style={{ width: `${(data.today.app / Math.max(1, data.today.app + data.today.browser)) * 100}%` }} />
+            </div>
+            <div className="vis-split-labels">
+              <span>
+                <Smartphone size={13} /> {data.today.app} using the app
+              </span>
+              <span>
+                <Globe size={13} /> {data.today.browser} in the browser
+              </span>
+            </div>
+          </div>
+        )}
       </div>
 
       <Segmented options={VISITOR_PERIODS} value={days} onChange={setDays} label="Period" />
@@ -823,30 +883,30 @@ function Visitors({ reloadKey }) {
       </div>
 
       {loading && !data && <HokadaLoader compact message="Loading visitors…" />}
-      {data && people.length === 0 && <p className="admin-empty">No visitors here yet.</p>}
+      {data && people.length === 0 && <p className="admin-empty">No devices here yet.</p>}
 
       {groups.map((group) => (
         <div key={group.day} className="act-group">
           <h3>{group.day}</h3>
-          <ul className="act-list">
+          <ul className="vis-list">
             {group.items.map((person) => (
-              <li key={person.key}>
-                <span className={`act-avatar ${person.signedIn ? person.app : "guest"}`} aria-hidden="true">
-                  {person.signedIn ? initials(person.name) || <UserRound size={18} /> : <UserRound size={18} />}
+              <li key={person.key} className={`vis-row ${person.app}`}>
+                <span className="vis-icon" aria-hidden="true">
+                  <DeviceIcon device={person.device} size={20} />
                 </span>
-                <div className="act-body">
-                  <div className="act-line">
-                    <strong>{person.name || "Visitor"}</strong>
-                    <span className={`act-tag ${person.app}`}>{person.app === "rider" ? "Rider app" : "Customer app"}</span>
-                    <span className={`act-tag ${person.installed ? "mode-app" : "mode-web"}`}>
-                      {person.installed ? "📱 App" : person.usedApp ? "🌐 Browser (has app)" : "🌐 Browser"}
-                    </span>
+                <div className="vis-body">
+                  <div className="vis-line">
+                    <strong className={person.signedIn ? "" : "guest"}>{person.name || "Guest"}</strong>
+                    <span className={`vis-app ${person.app}`}>{person.app === "rider" ? "Rider app" : "Customer app"}</span>
                   </div>
-                  <span className="act-meta">
-                    <DeviceIcon device={person.device} /> {person.device} · {person.browser}
+                  <span className="vis-meta">
+                    {person.device} · {person.browser} ·{" "}
+                    <b className={person.installed ? "mode-app" : "mode-web"}>
+                      {person.installed ? "Home-screen app" : person.usedApp ? "Browser (has the app)" : "Browser"}
+                    </b>
                   </span>
-                  <span className="act-meta">
-                    From {person.source || "a direct link"}
+                  <span className="vis-meta">
+                    Came from {person.source || "a direct link"}
                     {person.riderStatus && person.riderStatus !== "approved" ? " · Not approved yet" : ""}
                     {person.phone && (
                       <>
@@ -856,7 +916,7 @@ function Visitors({ reloadKey }) {
                     )}
                   </span>
                 </div>
-                <div className="act-side">
+                <div className="vis-side">
                   <time>{orderTime(person.lastSeen)}</time>
                   <span>
                     {person.visits} {person.visits === 1 ? "visit" : "visits"}

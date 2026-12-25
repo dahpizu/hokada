@@ -82,10 +82,23 @@ export async function trackVisit(app, client) {
 // Count a visit again when the installed app is brought back to the front
 // (phones keep it open in the background for days). Repeats within 30
 // minutes are skipped above.
+//
+// iPhone can briefly tell paused Home Screen apps they're "visible" when a
+// different web app (like HOKADA Admin) opens. So a return only counts if the
+// app is still on screen and in focus 2 seconds later.
+const RETURN_SETTLE_MS = 2000;
 export function trackVisitsOnReturn(app, client) {
+  let timer;
   const onVisible = () => {
-    if (document.visibilityState === "visible") trackVisit(app, client);
+    window.clearTimeout(timer);
+    if (document.visibilityState !== "visible") return;
+    timer = window.setTimeout(() => {
+      if (document.visibilityState === "visible" && document.hasFocus()) trackVisit(app, client);
+    }, RETURN_SETTLE_MS);
   };
   document.addEventListener("visibilitychange", onVisible);
-  return () => document.removeEventListener("visibilitychange", onVisible);
+  return () => {
+    window.clearTimeout(timer);
+    document.removeEventListener("visibilitychange", onVisible);
+  };
 }

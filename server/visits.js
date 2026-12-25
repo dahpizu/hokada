@@ -54,6 +54,21 @@ export function sourceFrom({ from, referrerHost, userAgent = "" }) {
   return host.slice(0, 40);
 }
 
+// Search-engine robots, link previews and test tools: not people.
+export function isBot(userAgent = "") {
+  return /bot\b|bot\/|crawl|spider|slurp|Googlebot|Google-InspectionTool|AdsBot|Mediapartners|HeadlessChrome|Lighthouse|PageSpeed|facebookexternalhit|Bytespider|Applebot|bingpreview|preview/i.test(
+    String(userAgent)
+  );
+}
+
+// Only real app screens count. Bots probing for weak spots ask for made-up
+// pages like "/loginphp" or "/secure"; those aren't visits.
+export function isAppPage(app, page) {
+  const path = String(page || "/");
+  if (path === "/") return true;
+  return app === "rider" ? /^\/rider(\/|$)/.test(path) : /^\/app(\/|$)/.test(path);
+}
+
 // Only the screen name, never ids or anything after "?" or "#".
 export function cleanPage(page) {
   const path = String(page || "/")
@@ -75,24 +90,27 @@ function startOfLagosDay(daysAgo = 0) {
   );
 }
 
-// Groups visit rows into one line per person per app, newest first, plus counts.
+// Groups visit rows into one line per device per app (a person on two phones
+// shows twice, each with their name), newest first, plus counts.
 export function summariseVisits(rows, { now = Date.now(), days = 7 } = {}) {
   const todayKey = lagosDayKey(new Date(now).toISOString());
-  const people = new Map();
+  const devices = new Map();
   const perDay = new Map();
   for (const row of rows) {
-    const who = row.user_id || `anon:${row.visitor_id}`;
-    const key = `${row.app}:${who}`;
+    const key = `${row.app}:${row.visitor_id}`;
     const day = lagosDayKey(row.created_at);
     if (!perDay.has(day)) perDay.set(day, { customer: new Set(), rider: new Set() });
-    perDay.get(day)[row.app]?.add(who);
-    const person = people.get(key);
-    if (!person) {
-      people.set(key, {
+    perDay.get(day)[row.app]?.add(row.visitor_id);
+    let device = devices.get(key);
+    if (!device) {
+      device = {
         key,
         app: row.app,
-        userId: row.user_id || null,
-        visits: 1,
+        visitorId: row.visitor_id,
+        userId: null,
+        userSeenAt: "",
+        visits: 0,
+        visitsToday: 0,
         lastSeen: row.created_at,
         firstSeen: row.created_at,
         device: row.device,
@@ -100,31 +118,40 @@ export function summariseVisits(rows, { now = Date.now(), days = 7 } = {}) {
         source: row.source,
         installed: row.installed,
         // Opened it from the Home Screen at least once in this period.
-        usedApp: row.installed === true,
+        usedApp: false,
         page: row.page,
-        today: day === todayKey,
+        today: false,
+      };
+      devices.set(key, device);
+    }
+    device.visits += 1;
+    if (row.installed === true) device.usedApp = true;
+    if (day === todayKey) {
+      device.today = true;
+      device.visitsToday += 1;
+    }
+    // Who used it most recently while signed in.
+    if (row.user_id && row.created_at > device.userSeenAt) {
+      device.userId = row.user_id;
+      device.userSeenAt = row.created_at;
+    }
+    if (row.created_at > device.lastSeen) {
+      Object.assign(device, {
+        lastSeen: row.created_at,
+        device: row.device,
+        browser: row.browser,
+        installed: row.installed,
+        page: row.page,
       });
-    } else {
-      person.visits += 1;
-      if (row.installed === true) person.usedApp = true;
-      if (row.created_at > person.lastSeen) {
-        Object.assign(person, {
-          lastSeen: row.created_at,
-          device: row.device,
-          browser: row.browser,
-          installed: row.installed,
-          page: row.page,
-        });
-      }
-      if (row.created_at < person.firstSeen) {
-        person.firstSeen = row.created_at;
-        person.source = row.source;
-      }
-      if (day === todayKey) person.today = true;
+    }
+    if (row.created_at < device.firstSeen) {
+      device.firstSeen = row.created_at;
+      device.source = row.source;
     }
   }
-  const list = [...people.values()].sort((a, b) => (a.lastSeen < b.lastSeen ? 1 : -1));
-  const today = list.filter((person) => person.today);
+  for (const device of devices.values()) delete device.userSeenAt;
+  const list = [...devices.values()].sort((a, b) => (a.lastSeen < b.lastSeen ? 1 : -1));
+  const today = list.filter((device) => device.today);
   const daily = [];
   for (let back = days - 1; back >= 0; back -= 1) {
     const key = lagosDayKey(new Date(now - back * 24 * 3600 * 1000).toISOString());
@@ -132,12 +159,13 @@ export function summariseVisits(rows, { now = Date.now(), days = 7 } = {}) {
   }
   return {
     today: {
-      customer: today.filter((person) => person.app === "customer").length,
-      rider: today.filter((person) => person.app === "rider").length,
-      signedIn: today.filter((person) => person.userId).length,
-      notSignedIn: today.filter((person) => !person.userId).length,
-      app: today.filter((person) => person.installed).length,
-      browser: today.filter((person) => !person.installed).length,
+      devices: today.length,
+      customer: today.filter((device) => device.app === "customer").length,
+      rider: today.filter((device) => device.app === "rider").length,
+      signedIn: today.filter((device) => device.userId).length,
+      notSignedIn: today.filter((device) => !device.userId).length,
+      app: today.filter((device) => device.installed).length,
+      browser: today.filter((device) => !device.installed).length,
     },
     daily,
     people: list,
@@ -164,11 +192,13 @@ export function registerVisitRoutes(app, { supabase, authClient, admin, limiter 
     const visitorId = typeof body.visitorId === "string" ? body.visitorId : "";
     if (!APPS.has(appName) || !/^[A-Za-z0-9-]{8,64}$/.test(visitorId)) return res.status(204).end();
     try {
+      const userAgent = req.get("user-agent") || "";
+      const page = cleanPage(body.page);
+      if (isBot(userAgent) || !isAppPage(appName, page)) return res.status(204).end();
       const user = await userFrom(req);
       // HOKADA staff checking the apps aren't visitors.
       if (user?.app_metadata?.role === "admin") return res.status(204).end();
       const userId = user?.id || null;
-      const userAgent = req.get("user-agent") || "";
 
       // Same person, same app, within 30 minutes: it's the same visit.
       const { data: recent, error } = await supabase
@@ -197,7 +227,7 @@ export function registerVisitRoutes(app, { supabase, authClient, admin, limiter 
         app: appName,
         visitor_id: visitorId,
         user_id: userId,
-        page: cleanPage(body.page),
+        page,
         device: deviceFrom(userAgent),
         browser: browserFrom(userAgent),
         source: sourceFrom({ from: body.from, referrerHost: body.referrerHost, userAgent }),
@@ -232,7 +262,8 @@ export function registerVisitRoutes(app, { supabase, authClient, admin, limiter 
         { max: 50000 }
       );
       if (error) throw error;
-      const summary = summariseVisits(rows, { days });
+      // Older rows from bots asking for made-up pages are left out.
+      const summary = summariseVisits(rows.filter((row) => isAppPage(row.app, row.page)), { days });
       const people = summary.people.slice(0, 150);
       const customerIds = [...new Set(people.filter((p) => p.userId && p.app === "customer").map((p) => p.userId))];
       const riderIds = [...new Set(people.filter((p) => p.userId && p.app === "rider").map((p) => p.userId))];
@@ -264,6 +295,7 @@ export function registerVisitRoutes(app, { supabase, authClient, admin, limiter 
             phone: profile?.phone || null,
             riderStatus: profile?.approval_status || null,
             visits: person.visits,
+            visitsToday: person.visitsToday,
             lastSeen: person.lastSeen,
             firstSeen: person.firstSeen,
             device: person.device,
