@@ -17,7 +17,7 @@ import RiderMoneyCard from "./RiderMoneyCard";
 import RiderInvite from "./RiderInvite";
 import RiderHandover from "./RiderHandover";
 import { orderNeedsCode } from "../../../shared/handover.js";
-import { trackVisit, trackVisitsOnReturn } from "../../lib/visits";
+import { appOnScreen, trackVisit, trackVisitsOnReturn } from "../../lib/visits";
 import RiderProfilePage from "./RiderProfilePage";
 import RiderVerification from "./RiderVerification";
 import { askFirst } from "../../lib/permissionPrimer";
@@ -343,6 +343,9 @@ export default function RiderApp() {
   const visitUserId = session?.user?.id || "";
   useEffect(() => {
     if (authLoading) return;
+    // A sign-in change while the app sits paused in the background (e.g.
+    // signing in to Admin on the same phone) isn't a visit.
+    if (!appOnScreen()) return;
     trackVisit("rider", supabase);
   }, [authLoading, visitUserId]);
 

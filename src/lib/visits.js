@@ -79,6 +79,17 @@ export async function trackVisit(app, client) {
   }
 }
 
+// True when this app is the one on screen. Customer and admin share one
+// sign-in on hokada.ng, so signing in or out of Admin also changes the
+// sign-in inside a paused customer app; that must not count as a visit.
+export function appOnScreen() {
+  try {
+    return document.visibilityState === "visible" && document.hasFocus();
+  } catch {
+    return true;
+  }
+}
+
 // Count a visit again when the installed app is brought back to the front
 // (phones keep it open in the background for days). Repeats within 30
 // minutes are skipped above.
@@ -93,7 +104,7 @@ export function trackVisitsOnReturn(app, client) {
     window.clearTimeout(timer);
     if (document.visibilityState !== "visible") return;
     timer = window.setTimeout(() => {
-      if (document.visibilityState === "visible" && document.hasFocus()) trackVisit(app, client);
+      if (appOnScreen()) trackVisit(app, client);
     }, RETURN_SETTLE_MS);
   };
   document.addEventListener("visibilitychange", onVisible);
