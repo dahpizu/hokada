@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, RefreshCw, Sparkles } from "lucide-react";
+import { updateThenReload } from "../lib/serviceWorker";
 
 // Look for a new version every minute and whenever the app is opened again.
 // (A check only compares one small file, about 1.6 KB, so it costs almost no data.)
@@ -91,7 +92,7 @@ export default function AppUpdateButton({ onRefresh, className = "" }) {
     const applyIfSafe = (quietEnough) => {
       if (!newVersion.current || !safeToReload()) return;
       if (document.visibilityState === "hidden" || quietEnough || Date.now() - lastInteraction > QUIET_MS) {
-        window.location.reload();
+        void updateThenReload();
       }
     };
     const onVisibility = () => {
@@ -125,7 +126,8 @@ export default function AppUpdateButton({ onRefresh, className = "" }) {
   async function tap() {
     if (state === "checking") return;
     if (newVersion.current) {
-      window.location.reload();
+      setState("checking");
+      void updateThenReload();
       return;
     }
     setState("checking");

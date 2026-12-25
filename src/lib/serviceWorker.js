@@ -35,3 +35,37 @@ export async function oldSiteWideWorker() {
   const registration = await navigator.serviceWorker.getRegistration("/").catch(() => null);
   return registration && registration.scope === `${window.location.origin}/` ? registration : null;
 }
+
+// Load the newest version of the app: fetch it if there's a newer one, tell
+// it to take over (a new version waits until told; without this a reload
+// just brings back the old one), then reload. Used by pull-down, the
+// "Update now" button and the automatic update.
+let reloading = false;
+export async function updateThenReload() {
+  if (reloading) return;
+  reloading = true;
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    if (registration) {
+      // Don't wait long on a slow connection if a new version is already here.
+      const lookForNewer = registration.update().catch(() => {});
+      if (!registration.waiting) await Promise.race([lookForNewer, new Promise((r) => setTimeout(r, 6000))]);
+      const worker = registration.waiting || registration.installing;
+      if (worker) {
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 6000);
+          worker.addEventListener("statechange", () => {
+            if (worker.state === "activated" || worker.state === "redundant") {
+              clearTimeout(timer);
+              resolve();
+            }
+          });
+          worker.postMessage?.({ type: "SKIP_WAITING" });
+        });
+      }
+    }
+  } catch {
+    // Offline or no service worker: a normal reload is still useful.
+  }
+  window.location.reload();
+}

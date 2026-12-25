@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { updateThenReload } from "../lib/serviceWorker";
 
 const TRIGGER = 72; // px of pull needed to reload
 const MAX_PULL = 110;
@@ -19,35 +20,6 @@ function startsInsideScrolledArea(target) {
     if (node.scrollTop > 0) return true;
   }
   return false;
-}
-
-// Fetch the newest service worker (the app's cached code) before reloading,
-// so a pull always lands on the latest version.
-async function updateThenReload() {
-  try {
-    const registration = await navigator.serviceWorker?.getRegistration();
-    if (registration) {
-      await registration.update();
-      const worker = registration.installing || registration.waiting;
-      if (worker) {
-        await new Promise((resolve) => {
-          const timer = setTimeout(resolve, 6000);
-          worker.addEventListener("statechange", () => {
-            if (worker.state === "activated" || worker.state === "redundant") {
-              clearTimeout(timer);
-              resolve();
-            }
-          });
-          // vite-plugin-pwa activates new workers straight away; this is
-          // only a nudge if one is still waiting.
-          worker.postMessage?.({ type: "SKIP_WAITING" });
-        });
-      }
-    }
-  } catch {
-    // Offline or no service worker: a normal reload is still useful.
-  }
-  window.location.reload();
 }
 
 export default function PullToRefresh() {
