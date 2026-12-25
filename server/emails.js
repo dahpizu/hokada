@@ -202,15 +202,15 @@ export function riderJobWaitingEmail({ name, fromArea, toArea, errand }) {
 // Urgent order updates for customers, by email too (rider found, at the
 // door, delivered, cancelled, refunds…). Same words as the notification.
 // rider: true for HOKADA Rider (its logo, button and footer).
-export function customerUpdateEmail({ name, title, body, url, rider = false }) {
+export function customerUpdateEmail({ name, title, body, rider = false }) {
   return {
     subject: `${rider ? "HOKADA Rider" : "HOKADA"}: ${title}`,
     html: layout({
       logo: rider ? RIDER_LOGO_URL : LOGO_URL,
       heading: escapeHtml(title),
-      paragraphs: [hello(name), escapeHtml(body), ...(rider ? ["Open your HOKADA Rider app to see it."] : [])],
-      // Riders: no button (it would open the website, not the app).
-      button: url && !rider ? { label: "Open HOKADA", url } : null,
+      paragraphs: [hello(name), escapeHtml(body), rider ? "Open your HOKADA Rider app to see it." : "Open the HOKADA app on your phone to see it."],
+      // No button: it would open the website, not the app.
+      button: null,
       footer: rider
         ? ""
         : "You’re getting this because you have an order with HOKADA. Turn on notifications in the app to get these instantly. HOKADA · Lagos, Nigeria",
