@@ -413,7 +413,7 @@ app.get("/api/health", async (req, res) => {
       console.error("Health check database query failed:", error.message);
       return res.status(503).json({ ok: false, service: "HOKADA API", database: "unavailable" });
     }
-    return res.json({ ok: true, service: "HOKADA API", database: "ok" });
+    return res.json({ ok: true, service: "HOKADA API", database: "ok", jobs: BACKGROUND_JOBS_ON ? "on" : "off" });
   }
 
   return res.json({
