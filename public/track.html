@@ -85,7 +85,7 @@
 <script>
 if (location.protocol === "http:" && /(^|\.)hokada\.ng$/.test(location.hostname)) location.replace("https://" + location.host + location.pathname + location.search + location.hash);
 (function () {
-  var API = "https://hokada-payments-api.onrender.com";
+  var API = "https://hokada-api.onrender.com";
   var token = new URLSearchParams(location.search).get("t") || "";
   var STEP = { accepted: 1, in_transit: 1, arrived: 1, collected: 2, going_to_dropoff: 3, arrived_at_dropoff: 3, delivered: 4 };
   function $(id) { return document.getElementById(id); }

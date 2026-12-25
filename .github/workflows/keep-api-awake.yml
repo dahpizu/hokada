@@ -23,7 +23,7 @@ jobs:
         run: |
           for attempt in 1 2 3; do
             if curl --fail --silent --show-error --max-time 90 \
-              https://hokada-payments-api.onrender.com/api/health?db=1; then
+              https://hokada-api.onrender.com/api/health?db=1; then
               echo; echo "API is awake"; exit 0
             fi
             echo "Attempt $attempt failed, retrying…"; sleep 10
