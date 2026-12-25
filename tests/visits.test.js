@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { browserFrom, cleanPage, deviceFrom, isAppPage, isBot, sourceFrom, summariseVisits } from "../server/visits.js";
+import { browserFrom, cleanPage, deviceCode, deviceFrom, isAppPage, isBot, sourceFrom, summariseVisits } from "../server/visits.js";
 
 const IPHONE_SAFARI =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
@@ -80,4 +80,9 @@ test("visits: robots and made-up pages aren't counted", () => {
   assert.equal(isAppPage("customer", "/loginphp"), false);
   assert.equal(isAppPage("customer", "/secure"), false);
   assert.equal(isAppPage("rider", "/app/"), false);
+});
+
+test("visits: a short device code recognises the same device", () => {
+  assert.equal(deviceCode("3fa5c1d2-aaaa-bbbb"), "3FA5");
+  assert.equal(deviceCode(""), "");
 });

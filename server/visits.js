@@ -54,6 +54,12 @@ export function sourceFrom({ from, referrerHost, userAgent = "" }) {
   return host.slice(0, 40);
 }
 
+// A short code to recognise the same device when it comes back (from the
+// random id the app keeps on that device; it says nothing about the person).
+export function deviceCode(visitorId) {
+  return String(visitorId || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase();
+}
+
 // Search-engine robots, link previews and test tools: not people.
 export function isBot(userAgent = "") {
   return /bot\b|bot\/|crawl|spider|slurp|Googlebot|Google-InspectionTool|AdsBot|Mediapartners|HeadlessChrome|Lighthouse|PageSpeed|facebookexternalhit|Bytespider|Applebot|bingpreview|preview/i.test(
@@ -248,6 +254,74 @@ export function registerVisitRoutes(app, { supabase, authClient, admin, limiter 
     }
   });
 
+  async function deviceHistory(visitorIds) {
+    const ids = [...new Set(visitorIds.filter(Boolean))];
+    const map = new Map();
+    if (!ids.length) return map;
+    const { data, error } = await fetchAllResult(
+      () =>
+        supabase
+          .from("app_visits")
+          .select("app, visitor_id, page, created_at")
+          .in("visitor_id", ids)
+          .order("created_at", { ascending: true })
+          .order("id"),
+      { max: 50000 }
+    );
+    if (error) throw error;
+    for (const row of data) {
+      if (!isAppPage(row.app, row.page)) continue;
+      const key = `${row.app}:${row.visitor_id}`;
+      const entry = map.get(key) || { first: row.created_at, total: 0 };
+      entry.total += 1;
+      map.set(key, entry);
+    }
+    return map;
+  }
+
+  // One device's visit timeline, newest first.
+  app.get("/api/admin/visits/device", ...admin, async (req, res) => {
+    const appName = req.query.app;
+    const visitorId = typeof req.query.visitor === "string" ? req.query.visitor : "";
+    if (!APPS.has(appName) || !/^[A-Za-z0-9-]{8,64}$/.test(visitorId)) {
+      return res.status(400).json({ error: "Unknown device." });
+    }
+    try {
+      const { data, error } = await supabase
+        .from("app_visits")
+        .select("user_id, page, device, browser, source, installed, created_at")
+        .eq("app", appName)
+        .eq("visitor_id", visitorId)
+        .order("created_at", { ascending: false })
+        .limit(300);
+      if (error) throw error;
+      const rows = data.filter((row) => isAppPage(appName, row.page));
+      const userIds = [...new Set(rows.map((row) => row.user_id).filter(Boolean))];
+      const table = appName === "rider" ? "rider_profiles" : "customer_profiles";
+      const profiles = userIds.length
+        ? await supabase.from(table).select("id, full_name").in("id", userIds)
+        : { data: [], error: null };
+      if (profiles.error) throw profiles.error;
+      const names = new Map(profiles.data.map((row) => [row.id, row.full_name]));
+      return res.json({
+        deviceCode: deviceCode(visitorId),
+        visits: rows.map((row) => ({
+          at: row.created_at,
+          page: row.page,
+          installed: row.installed === true,
+          browser: row.browser,
+          device: row.device,
+          source: row.source,
+          signedIn: Boolean(row.user_id),
+          name: row.user_id ? names.get(row.user_id) || "Signed-in user" : null,
+        })),
+      });
+    } catch (error) {
+      console.error("Could not load device visits:", error.message);
+      return res.status(500).json({ error: "Could not load this device's visits." });
+    }
+  });
+
   app.get("/api/admin/visits", ...admin, async (req, res) => {
     const days = [1, 7, 30].includes(Number(req.query.days)) ? Number(req.query.days) : 7;
     try {
@@ -281,6 +355,9 @@ export function registerVisitRoutes(app, { supabase, authClient, admin, limiter 
         ...customers.data.map((row) => [`customer:${row.id}`, row]),
         ...riders.data.map((row) => [`rider:${row.id}`, row]),
       ]);
+      // Each listed device's whole history (kept 90 days): when it first came
+      // and how many times in total, so returning devices are easy to spot.
+      const history = await deviceHistory(people.map((person) => person.visitorId));
       return res.json({
         days,
         today: summary.today,
@@ -294,8 +371,12 @@ export function registerVisitRoutes(app, { supabase, authClient, admin, limiter 
             name: profile?.full_name || (person.userId ? "Signed-in user" : null),
             phone: profile?.phone || null,
             riderStatus: profile?.approval_status || null,
+            visitorId: person.visitorId,
+            deviceCode: deviceCode(person.visitorId),
             visits: person.visits,
             visitsToday: person.visitsToday,
+            firstEver: history.get(person.key)?.first || person.firstSeen,
+            totalEver: history.get(person.key)?.total || person.visits,
             lastSeen: person.lastSeen,
             firstSeen: person.firstSeen,
             device: person.device,

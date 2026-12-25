@@ -890,44 +890,136 @@ function Visitors({ reloadKey }) {
           <h3>{group.day}</h3>
           <ul className="vis-list">
             {group.items.map((person) => (
-              <li key={person.key} className={`vis-row ${person.app}`}>
-                <span className="vis-icon" aria-hidden="true">
-                  <DeviceIcon device={person.device} size={20} />
-                </span>
-                <div className="vis-body">
-                  <div className="vis-line">
-                    <strong className={person.signedIn ? "" : "guest"}>{person.name || "Guest"}</strong>
-                    <span className={`vis-app ${person.app}`}>{person.app === "rider" ? "Rider app" : "Customer app"}</span>
-                  </div>
-                  <span className="vis-meta">
-                    {person.device} · {person.browser} ·{" "}
-                    <b className={person.installed ? "mode-app" : "mode-web"}>
-                      {person.installed ? "Home-screen app" : person.usedApp ? "Browser (has the app)" : "Browser"}
-                    </b>
-                  </span>
-                  <span className="vis-meta">
-                    Came from {person.source || "a direct link"}
-                    {person.riderStatus && person.riderStatus !== "approved" ? " · Not approved yet" : ""}
-                    {person.phone && (
-                      <>
-                        {" · "}
-                        <a href={`tel:${person.phone}`}>{person.phone}</a>
-                      </>
-                    )}
-                  </span>
-                </div>
-                <div className="vis-side">
-                  <time>{orderTime(person.lastSeen)}</time>
-                  <span>
-                    {person.visits} {person.visits === 1 ? "visit" : "visits"}
-                  </span>
-                </div>
-              </li>
+              <VisitorDevice key={person.key} person={person} />
             ))}
           </ul>
         </div>
       ))}
     </>
+  );
+}
+
+function shortDate(value) {
+  return value ? new Date(value).toLocaleDateString("en-NG", { day: "numeric", month: "short" }) : "";
+}
+
+// "/app/orders/:id" → "Orders", "/rider/" → "Home".
+function screenName(page) {
+  const parts = String(page || "/")
+    .replace(/^\/(app|rider)/, "")
+    .split("/")
+    .filter((part) => part && part !== ":id");
+  if (!parts.length) return "Home";
+  const name = parts.join(" › ").replace(/-/g, " ");
+  return name[0].toUpperCase() + name.slice(1);
+}
+
+// One device in the Visitors list. Tap it to see every visit from it.
+function VisitorDevice({ person }) {
+  const [open, setOpen] = useState(false);
+  const [timeline, setTimeline] = useState(null);
+  const [error, setError] = useState("");
+  // Came back: first seen on an earlier day than its latest visit.
+  const returning = person.firstEver && dayHeading(person.firstEver) !== dayHeading(person.lastSeen);
+
+  async function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (!next || timeline) return;
+    setError("");
+    try {
+      setTimeline(
+        await customerApiRequest(
+          `/api/admin/visits/device?app=${person.app}&visitor=${encodeURIComponent(person.visitorId)}`
+        )
+      );
+    } catch (loadError) {
+      setError(loadError.message);
+    }
+  }
+
+  return (
+    <li className={`vis-row ${person.app}${open ? " open" : ""}`}>
+      <div
+        className="vis-row-main"
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={toggle}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            toggle();
+          }
+        }}
+      >
+        <span className="vis-icon" aria-hidden="true">
+          <DeviceIcon device={person.device} size={20} />
+        </span>
+        <div className="vis-body">
+          <div className="vis-line">
+            <strong className={person.signedIn ? "" : "guest"}>{person.name || "Guest"}</strong>
+            <span className={`vis-app ${person.app}`}>{person.app === "rider" ? "Rider app" : "Customer app"}</span>
+            {person.deviceCode && <span className="vis-code">#{person.deviceCode}</span>}
+            {returning && <span className="vis-back">Returning</span>}
+          </div>
+          <span className="vis-meta">
+            {person.device} · {person.browser} ·{" "}
+            <b className={person.installed ? "mode-app" : "mode-web"}>
+              {person.installed ? "Home-screen app" : person.usedApp ? "Browser (has the app)" : "Browser"}
+            </b>
+          </span>
+          <span className="vis-meta">
+            First seen {shortDate(person.firstEver || person.firstSeen)} · {person.totalEver || person.visits}{" "}
+            {(person.totalEver || person.visits) === 1 ? "visit" : "visits"} in total · came from{" "}
+            {person.source || "a direct link"}
+            {person.riderStatus && person.riderStatus !== "approved" ? " · Not approved yet" : ""}
+            {person.phone && (
+              <>
+                {" · "}
+                <a href={`tel:${person.phone}`} onClick={(event) => event.stopPropagation()}>
+                  {person.phone}
+                </a>
+              </>
+            )}
+          </span>
+        </div>
+        <div className="vis-side">
+          <time>{orderTime(person.lastSeen)}</time>
+          <span>
+            {person.visits} {person.visits === 1 ? "visit" : "visits"}
+          </span>
+          <ChevronDown size={16} className="vis-chevron" aria-hidden="true" />
+        </div>
+      </div>
+      {open && (
+        <div className="vis-timeline">
+          {error && <p className="admin-error">{error}</p>}
+          {!timeline && !error && <p className="vis-timeline-note">Loading visits…</p>}
+          {timeline && timeline.visits.length === 0 && <p className="vis-timeline-note">No visits saved.</p>}
+          {timeline &&
+            groupByDay(timeline.visits, (visit) => visit.at).map((day) => (
+              <div key={day.day} className="vis-timeline-day">
+                <h4>{day.day}</h4>
+                <ol>
+                  {day.items.map((visit) => (
+                    <li key={visit.at}>
+                      <time>{orderTime(visit.at)}</time>
+                      <span>
+                        <b>{screenName(visit.page)}</b> · {visit.installed ? "App" : visit.browser} ·{" "}
+                        {visit.name || "Guest"}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          {timeline && timeline.visits.length > 0 && (
+            <p className="vis-timeline-note">Visits are kept for 90 days.</p>
+          )}
+        </div>
+      )}
+    </li>
   );
 }
 
