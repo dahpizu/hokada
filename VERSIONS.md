@@ -16,7 +16,8 @@ up by 0.1 with every big release. Small fixes keep the same number.
 - **Admin Customers: green dot and "Online" filter** for customers with the app
   open right now.
 - **"Update now" works in one tap**, the same as pulling down.
-- **Visitors:** signing in to Admin no longer logs a guest customer visit.
+- **Visitors:** a visit counts only once someone taps, scrolls or types, so
+  opening Admin no longer logs visits from the paused customer and rider apps.
 
 ## 1.8 · 24 December 2026
 

@@ -28,9 +28,33 @@ function referrerHost() {
   }
 }
 
+// A visit only counts once someone touches the app (tap, scroll, typing).
+// iPhone wakes and even reloads paused Home Screen apps in the background
+// (e.g. when HOKADA Admin opens and updates) and tells them they're on
+// screen; nobody touches those, so they never log a visit.
+const USED_RECENTLY_MS = 60 * 1000;
+let lastUse = 0;
+const waitingForUse = new Set();
+if (typeof window !== "undefined") {
+  const used = (event) => {
+    if (event && event.isTrusted === false) return;
+    lastUse = Date.now();
+    for (const resolve of [...waitingForUse]) resolve();
+    waitingForUse.clear();
+  };
+  for (const name of ["pointerdown", "touchstart", "keydown", "wheel"]) {
+    window.addEventListener(name, used, { capture: true, passive: true });
+  }
+}
+function whenUsed() {
+  if (Date.now() - lastUse < USED_RECENTLY_MS && document.visibilityState === "visible") return Promise.resolve();
+  return new Promise((resolve) => waitingForUse.add(resolve));
+}
+
 export async function trackVisit(app, client) {
   const id = visitorId();
   if (!id) return;
+  await whenUsed();
   let token = null;
   let userId = "";
   try {
