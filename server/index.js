@@ -8932,6 +8932,35 @@ async function dailyEmailAudience() {
   };
 }
 
+// The same message as a notification on every customer phone that turned
+// notifications on (and in the app's bell). Once a day: the bell history is
+// the record, so a restart doesn't send it twice.
+async function sendDailyCustomerNotification(date) {
+  if (!push.enabled) return;
+  const message = dailyEmailFor(date);
+  try {
+    const { data: existing, error } = await supabase
+      .from("notifications")
+      .select("id")
+      .eq("app", "customer")
+      .is("user_id", null)
+      .eq("title", message.subject)
+      .gte("created_at", new Date(Date.parse(`${date}T00:00:00+01:00`)).toISOString())
+      .limit(1);
+    if (error) throw error;
+    if (existing?.length) return;
+    const phones = await push.broadcast("customer", {
+      title: message.subject,
+      body: message.lines[0],
+      url: `${SITE_URL}/app/`,
+      tag: `daily-${date}`,
+    });
+    console.log(`Daily notification: sent to ${phones} customer phone(s) (${date}).`);
+  } catch (error) {
+    console.error("Daily notification failed:", error.message);
+  }
+}
+
 let dailyEmailRunning = false;
 let dailyEmailDoneOn = "";
 async function sendDailyCustomerEmails() {
@@ -8941,6 +8970,7 @@ async function sendDailyCustomerEmails() {
   dailyEmailRunning = true;
   try {
     if (!(await dailyEmailsOn())) return;
+    await sendDailyCustomerNotification(now.date);
     const { send } = await dailyEmailAudience();
     // Who hasn't had today's yet, longest-waiting first (only matters past the limit).
     const due = send

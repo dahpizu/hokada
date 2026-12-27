@@ -1563,7 +1563,7 @@ function DailyCustomerEmail() {
       {data && (
         <p className={`admin-schedule-status ${data.on && data.enabled ? "on" : ""}`}>
           {!data.enabled ? "Emails are off on the server." : data.on ? "On" : "Off"} · every day from {data.time} to all{" "}
-          <b>{data.people}</b> customer{data.people === 1 ? "" : "s"} with a confirmed email · sent today: <b>{data.sentToday}</b>
+          <b>{data.people}</b> customer{data.people === 1 ? "" : "s"} with a confirmed email, plus a notification to every customer phone with notifications on · emails sent today: <b>{data.sentToday}</b>
           {data.unsubscribed > 0 && <> · unsubscribed: <b>{data.unsubscribed}</b></>}
           {data.on && (
             <>

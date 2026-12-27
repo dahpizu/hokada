@@ -7,8 +7,9 @@ up by 0.1 with every big release. Small fixes keep the same number.
 
 - **Daily email to every customer** from 10:00 Lagos, a different message each
   day (14 take turns), with how to use HOKADA as an app and an Unsubscribe
-  link. Starts 28 December. On/off in Admin → Overview → "Daily email to
-  customers".
+  link. Starts 28 December. The same message also goes as a notification to
+  every customer phone with notifications on. On/off in Admin → Overview →
+  "Daily email to customers".
 - **Riders' job email shows what they earn** ("earn about ₦…").
 - **iPhone "Get HOKADA" pop-up** goes straight to the iPhone steps with a short
   cartoon video (••• → Share → Add to Home Screen → Add → open → Turn on).
