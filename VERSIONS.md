@@ -16,6 +16,9 @@ up by 0.1 with every big release. Small fixes keep the same number.
 - **Admin Customers: green dot and "Online" filter** for customers with the app
   open right now.
 - **"Update now" works in one tap**, the same as pulling down.
+- **Uploads are checked:** a rider's selfie, ID, vehicle photo or shopping
+  receipt is only saved if the file really is a JPEG, PNG or WebP picture
+  (5 MB at most); anything else is deleted and the rider is asked again.
 - **Visitors:** a visit counts only once someone taps, scrolls or types, so
   opening Admin no longer logs visits from the paused customer and rider apps.
 

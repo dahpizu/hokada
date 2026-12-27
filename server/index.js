@@ -36,6 +36,7 @@ import {
   slotWindow,
 } from "../shared/deliverySlots.js";
 import { fetchAllResult } from "./fetchAll.js";
+import { checkUploadedPhoto } from "./photoCheck.js";
 import { createPushService, parseSubscription, PUSH_APPS } from "./push.js";
 import { registerPasskeyRoutes } from "./passkeys.js";
 import { createRewards, isTipReference, registerRewardRoutes } from "./rewards.js";
@@ -5211,6 +5212,9 @@ app.post("/api/rider/deliveries/:deliveryId/receipt", requireRider, async (req, 
     if (!files?.some((file) => file.name === fileName)) {
       return res.status(400).json({ error: "The receipt photo was not uploaded. Try again." });
     }
+    if (!(await checkUploadedPhoto(supabase, RECEIPT_BUCKET, path))) {
+      return res.status(400).json({ error: "That receipt isn't a picture we can use. Take the photo again." });
+    }
 
     // Two shops: this receipt is for the current shop; the order's total
     // (goods_spent) is only set once the last shop is done.
@@ -8384,6 +8388,9 @@ app.post("/api/rider/kyc", chatLimiter, requireRider, async (req, res) => {
         if (listError) throw listError;
         if (!files?.some((file) => file.name === fileName)) {
           return res.status(400).json({ error: "A photo didn't finish uploading. Take it again." });
+        }
+        if (!(await checkUploadedPhoto(supabase, RIDER_DOCUMENTS_BUCKET, sent))) {
+          return res.status(400).json({ error: "One of the photos isn't a picture we can use. Take it again." });
         }
         paths[kind] = sent;
       } else {
