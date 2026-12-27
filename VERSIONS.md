@@ -3,6 +3,20 @@
 The version shown in the apps ("Version 1.1" at the bottom of the screen) goes
 up by 0.1 with every big release. Small fixes keep the same number.
 
+## 1.9 · 27 December 2026
+
+- **Daily email to every customer** from 10:00 Lagos, a different message each
+  day (14 take turns), with how to use HOKADA as an app and an Unsubscribe
+  link. Starts 28 December. On/off in Admin → Overview → "Daily email to
+  customers".
+- **Riders' job email shows what they earn** ("earn about ₦…").
+- **iPhone "Get HOKADA" pop-up** goes straight to the iPhone steps with a short
+  cartoon video (••• → Share → Add to Home Screen → Add → open → Turn on).
+- **Admin Customers: green dot and "Online" filter** for customers with the app
+  open right now.
+- **"Update now" works in one tap**, the same as pulling down.
+- **Visitors:** signing in to Admin no longer logs a guest customer visit.
+
 ## 1.8 · 24 December 2026
 
 - **Short trips cost at least ₦1,500**, so the rider earns at least ₦1,200.

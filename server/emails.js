@@ -202,6 +202,116 @@ export function riderJobWaitingEmail({ name, fromArea, toArea, errand, earn = ""
   };
 }
 
+// The daily email to every customer: a different message each day (all
+// customers get the same one that day), how to use HOKADA as an app, and an
+// unsubscribe link. Sent by sendDailyCustomerEmails in index.js.
+export const DAILY_EMAILS = [
+  {
+    subject: "Need something delivered today? 📦",
+    heading: "Send a parcel across Lagos",
+    lines: ["Documents, food, clothes, gadgets: a HOKADA rider picks it up and drops it off for you.", "Book in about a minute and follow your rider on the map."],
+  },
+  {
+    subject: "Let us do your shopping 🛒",
+    heading: "Shopping without the traffic",
+    lines: ["Tell us what you need from the supermarket or market. A HOKADA rider buys it and brings it to your door.", "You pay for the items and the delivery in the app."],
+  },
+  {
+    subject: "Where is your rider? Watch on the map 📍",
+    heading: "Follow your delivery live",
+    lines: ["Once a rider accepts your order, you can see them move on the map, from pickup to your door.", "No more calling to ask “where are you?”."],
+  },
+  {
+    subject: "Forgot something at home? 🏠",
+    heading: "We'll bring it to you",
+    lines: ["Left your charger, keys or files behind? Someone at home can hand it to a HOKADA rider.", "Book the pickup and it comes straight to you."],
+  },
+  {
+    subject: "Book now, deliver later ⏰",
+    heading: "Schedule your delivery",
+    lines: ["Pick a day and time and HOKADA finds you a rider before then.", "Good for gifts, office deliveries and anything you want on time."],
+  },
+  {
+    subject: "Your pet can ride with HOKADA 🐾",
+    heading: "Pet deliveries, done with care",
+    lines: ["Moving your pet to the vet, groomer or a new home? Choose pet delivery when you book.", "We send a rider who's ready for pets."],
+  },
+  {
+    subject: "Chat with your rider in the app 💬",
+    heading: "Talk to your rider directly",
+    lines: ["Need to explain the gate, the floor or a landmark? Message your rider right in the app.", "No need to shout directions over a bad network."],
+  },
+  {
+    subject: "Weekend errands? We've got you 🛵",
+    heading: "Make this weekend easier",
+    lines: ["Pick up an order, drop off a gift, send food to family. HOKADA riders are on the road.", "Open the app and book in a minute."],
+  },
+  {
+    subject: "Selling online? Let HOKADA deliver 🛍️",
+    heading: "Deliveries for your customers",
+    lines: ["Sell on WhatsApp, Instagram or TikTok? Book a HOKADA rider to take orders to your customers.", "Share the tracking link so they can watch it arrive."],
+  },
+  {
+    subject: "Pay once, track everything 💳",
+    heading: "Simple, safe payment",
+    lines: ["Pay securely in the app. You see the price before you book, so there’s no haggling with the rider.", "If an order is cancelled, your money comes back to your HOKADA wallet for next time."],
+  },
+  {
+    subject: "Know the moment your rider arrives 🔔",
+    heading: "Turn on HOKADA notifications",
+    lines: ["With the HOKADA app on your phone, we tell you when a rider accepts, when they arrive and when it's delivered.", "Add it to your Home Screen (steps below) and tap Turn on."],
+  },
+  {
+    subject: "Food from your favourite spot 🍲",
+    heading: "Get it picked up for you",
+    lines: ["Your favourite buka or restaurant doesn't deliver? Order there, then book a HOKADA rider to bring it to you.", "Hot food, no stress."],
+  },
+  {
+    subject: "Tell a friend about HOKADA 🤝",
+    heading: "Know someone who needs a rider?",
+    lines: ["Share HOKADA with friends and family in Lagos who send or receive things.", "You can invite them from the app in one tap."],
+  },
+  {
+    subject: "A HOKADA rider is closer than you think 🛵",
+    heading: "Riders across Lagos",
+    lines: ["From the Island to the Mainland, HOKADA riders are ready to pick up and deliver.", "Open the app, enter both addresses and see the price straight away."],
+  },
+];
+
+export function dailyEmailFor(date) {
+  // Day 0 (the first message) is 28 Dec 2026, the first day it went out.
+  const day = Math.floor((Date.parse(`${date}T00:00:00Z`) - Date.parse("2026-12-28T00:00:00Z")) / 86400000);
+  return DAILY_EMAILS[((day % DAILY_EMAILS.length) + DAILY_EMAILS.length) % DAILY_EMAILS.length];
+}
+
+export function dailyCustomerEmail({ name, date, unsubscribeUrl }) {
+  const message = dailyEmailFor(date);
+  return {
+    subject: message.subject,
+    html: layout({
+      logo: LOGO_URL,
+      heading: escapeHtml(message.heading),
+      paragraphs: [
+        hello(name),
+        ...message.lines.map(escapeHtml),
+        "<strong>Use HOKADA as an app on your phone</strong><br>" +
+          "<strong>iPhone:</strong> open hokada.ng/app in Safari, tap <strong>•••</strong>, then <strong>Share</strong>, then <strong>Add to Home Screen</strong> and <strong>Add</strong>.<br>" +
+          "<strong>Android:</strong> open hokada.ng/app in Chrome and tap <strong>Install</strong>.<br>" +
+          "Then open HOKADA from your Home Screen and tap <strong>Turn on</strong> for notifications.",
+        "The HOKADA team",
+      ],
+      button: { label: "Open HOKADA", url: `${APP_URL}app/?from=email` },
+      footer:
+        "You’re getting this because you have a HOKADA account. " +
+        `Don’t want these emails? <a href="${escapeHtml(unsubscribeUrl)}" style="color:#807b75">Unsubscribe</a>.<br>HOKADA · Lagos, Nigeria`,
+    }),
+    headers: {
+      "List-Unsubscribe": `<${unsubscribeUrl}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    },
+  };
+}
+
 // Urgent order updates for customers, by email too (rider found, at the
 // door, delivered, cancelled, refunds…). Same words as the notification.
 // rider: true for HOKADA Rider (its logo, button and footer).
@@ -263,7 +373,7 @@ export function createEmailService({ supabase, apiKey, senderEmail, senderName =
   const enabled = Boolean(supabase && apiKey && senderEmail);
   if (!enabled) console.log("Emails are off (set BREVO_API_KEY and BREVO_SENDER_EMAIL to turn them on).");
 
-  async function send({ to, name, subject, html }) {
+  async function send({ to, name, subject, html, headers }) {
     const response = await fetch(BREVO_URL, {
       method: "POST",
       headers: { "api-key": apiKey, "Content-Type": "application/json", Accept: "application/json" },
@@ -272,6 +382,7 @@ export function createEmailService({ supabase, apiKey, senderEmail, senderName =
         to: [{ email: to, ...(name ? { name } : {}) }],
         subject,
         htmlContent: html,
+        ...(headers ? { headers } : {}),
       }),
       signal: AbortSignal.timeout(15000),
     });
@@ -317,10 +428,10 @@ export function createEmailService({ supabase, apiKey, senderEmail, senderName =
   }
 
   // A one-off email (not tracked), e.g. to admins. Never throws.
-  async function sendTo(to, { subject, html }) {
+  async function sendTo(to, { subject, html, headers }) {
     if (!enabled || !to) return false;
     try {
-      await send({ to, subject, html });
+      await send({ to, subject, html, headers });
       return true;
     } catch (error) {
       console.error("Could not send email:", error.message);

@@ -3071,3 +3071,16 @@ a.admin-picture-thumb:hover {
   align-items: center;
   gap: 4px;
 }
+
+/* Customers: green dot = the HOKADA app is open on their phone right now. */
+.customer-online-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18);
+  vertical-align: 1px;
+  flex: none;
+}

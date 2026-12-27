@@ -47,10 +47,11 @@ export default function GetAppSheet({ app = "customer" }) {
   const [available, setAvailable] = useState(() => canInstall());
   const [waited, setWaited] = useState(false);
   const [busy, setBusy] = useState(false);
-  // null until they tap iPhone or Android.
-  const [phone, setPhone] = useState(null);
   const name = app === "rider" ? "HOKADA Rider" : "HOKADA";
   const ios = isIos();
+  // An iPhone goes straight to the iPhone steps; others pick their phone.
+  const firstPhone = ios ? "iphone" : null;
+  const [phone, setPhone] = useState(firstPhone);
 
   // Set when another screen opens this (e.g. right after paying).
   const [reason, setReason] = useState("");
@@ -59,12 +60,12 @@ export default function GetAppSheet({ app = "customer" }) {
   useEffect(() => {
     const openFor = (event) => {
       setReason(event.detail?.reason || "");
-      setPhone(null);
+      setPhone(firstPhone);
       setOpen(true);
     };
     window.addEventListener(GET_APP_EVENT, openFor);
     return () => window.removeEventListener(GET_APP_EVENT, openFor);
-  }, []);
+  }, [firstPhone]);
   useEffect(() => {
     if (!REMIND) return undefined;
     const timer = window.setTimeout(() => setOpen(true), REMIND_AFTER_MS);
@@ -142,28 +143,58 @@ export default function GetAppSheet({ app = "customer" }) {
         ) : phone === "iphone" ? (
           <>
             {!ios && <p className="getapp-inapp">This isn't an iPhone. Open this page on the iPhone you want to use.</p>}
-            <p>Add {name} to your Home Screen:</p>
+            {app === "customer" && (
+              <video
+                className="getapp-video"
+                src={`${import.meta.env.BASE_URL}how-to/add-to-home-screen-iphone.mp4`}
+                poster={`${import.meta.env.BASE_URL}how-to/add-to-home-screen-iphone.jpg`}
+                autoPlay
+                muted
+                loop
+                playsInline
+                preload="auto"
+                aria-label="Video: how to add HOKADA to your iPhone Home Screen"
+              />
+            )}
+            <p>Add {name} to your Home Screen in Safari:</p>
             <ol className="getapp-steps">
               <li>
-                Tap the{" "}
-                <b className="ios-share-chip">
-                  <Share size={15} aria-hidden="true" /> Share
-                </b>{" "}
-                button in your browser. Can't see it? Tap{" "}
+                Tap{" "}
                 <b className="ios-share-chip">
                   <MoreHorizontal size={15} aria-hidden="true" />
                 </b>{" "}
-                first.
+                at the bottom of the screen. (Already see Share? Go to step 2.)
+              </li>
+              <li>
+                Tap{" "}
+                <b className="ios-share-chip">
+                  <Share size={15} aria-hidden="true" /> Share
+                </b>
+                .
               </li>
               <li>
                 Scroll down and tap{" "}
                 <b className="ios-share-chip">
                   <SquarePlus size={15} aria-hidden="true" /> Add to Home Screen
                 </b>
-                , then <b>Add</b>.
+                .
               </li>
-              <li>Open {name} from your Home Screen and sign in.</li>
+              <li>
+                Leave <b>Open as Web App</b> on, then tap <b>Add</b> at the top.
+              </li>
+              <li>Open {name} from your Home Screen (not Safari) and sign in.</li>
+              <li>
+                Tap <b>Turn on</b> when it asks about notifications.
+              </li>
             </ol>
+            <div className="getapp-use">
+              <b>Using {name} as an app</b>
+              <span>
+                {app === "rider"
+                  ? "From now on, always open HOKADA Rider from its Home Screen icon. You'll get a notification for every new job, even with the app closed."
+                  : "From now on, always open HOKADA from its Home Screen icon. It opens full screen like any app, keeps you signed in, and tells you when a rider accepts, arrives and delivers, even with the app closed."}
+              </span>
+            </div>
           </>
         ) : ios ? (
           <p className="getapp-inapp">This is an iPhone. Tap <b>Choose another phone</b> and pick <b>iPhone</b>.</p>

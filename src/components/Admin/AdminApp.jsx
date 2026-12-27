@@ -1264,6 +1264,7 @@ function Overview({ onOpen }) {
         </>
       )}
       <Announcements />
+      <DailyCustomerEmail />
       <ScheduledMessages />
     </section>
   );
@@ -1519,6 +1520,61 @@ function nextScheduledSend(slots, limits) {
     }
   }
   return best;
+}
+
+// The daily email to every customer (server: sendDailyCustomerEmails).
+function DailyCustomerEmail() {
+  const { data, error, reload } = useAdminData("/api/admin/daily-email");
+  const [notice, setNotice] = useState({ error: "", message: "" });
+  const [busy, setBusy] = useState(false);
+
+  async function switchOn(on) {
+    const text = on
+      ? "Send the daily email to every customer again, from 10:00 each day?"
+      : "Stop the daily email to customers? Nothing more goes out until you turn it back on.";
+    if (!window.confirm(text)) return;
+    setBusy(true);
+    setNotice({ error: "", message: "" });
+    try {
+      await customerApiRequest("/api/admin/daily-email/switch", { method: "POST", body: JSON.stringify({ on }) });
+      setNotice({ error: "", message: on ? "Daily email is on." : "Daily email is off." });
+      await reload();
+    } catch (switchError) {
+      setNotice({ error: switchError.message, message: "" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="admin-announcements admin-schedule">
+      <div className="admin-section-header">
+        <h2>
+          <Mail size={18} /> Daily email to customers
+        </h2>
+        {data && (
+          <button type="button" className={`admin-schedule-switch ${data.on ? "on" : ""}`} onClick={() => switchOn(!data.on)} disabled={busy}>
+            {data.on ? <Pause size={15} /> : <Play size={15} />}
+            {data.on ? "Stop" : "Turn on"}
+          </button>
+        )}
+      </div>
+      <Notice error={error || notice.error} message={notice.message} />
+      {data && (
+        <p className={`admin-schedule-status ${data.on && data.enabled ? "on" : ""}`}>
+          {!data.enabled ? "Emails are off on the server." : data.on ? "On" : "Off"} · every day from {data.time} to all{" "}
+          <b>{data.people}</b> customer{data.people === 1 ? "" : "s"} with a confirmed email · sent today: <b>{data.sentToday}</b>
+          {data.unsubscribed > 0 && <> · unsubscribed: <b>{data.unsubscribed}</b></>}
+          {data.on && (
+            <>
+              <br />
+              Next ({data.next.day}): “{data.next.subject}”
+            </>
+          )}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function ScheduledMessages() {
@@ -1897,6 +1953,7 @@ function RemindRiderButton({ rider, onSent }) {
 
 const CUSTOMER_FILTERS = [
   { id: "all", label: "All" },
+  { id: "online", label: "Online" },
   { id: "ordered", label: "Ordered" },
   { id: "new", label: "New this week" },
   { id: "unconfirmed", label: "Email not confirmed" },
@@ -2303,10 +2360,19 @@ function Customers() {
   const [filter, setFilter] = useState("all");
   const [openCards, toggleCard] = useOpenCards(useHashFocus());
 
+  // Who's online changes by the minute: look again every minute while open.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void reload();
+    }, 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [reload]);
+
   const totals = data?.totals;
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const search = query.trim().toLowerCase();
   const list = (data?.customers || []).filter((customer) => {
+    if (filter === "online" && !customer.online) return false;
     if (filter === "ordered" && customer.orders === 0) return false;
     if (filter === "new" && Date.parse(customer.createdAt) < weekAgo) return false;
     if (filter === "unconfirmed" && customer.emailConfirmed) return false;
@@ -2351,7 +2417,7 @@ function Customers() {
             onClick={() => setFilter(item.id)}
           >
             {item.label}{" "}
-            {totals && <span>{{ all: totals.customers, ordered: totals.ordered, new: totals.newThisWeek, unconfirmed: totals.unconfirmed }[item.id] ?? ""}</span>}
+            {totals && <span>{{ all: totals.customers, online: totals.online ?? 0, ordered: totals.ordered, new: totals.newThisWeek, unconfirmed: totals.unconfirmed }[item.id] ?? ""}</span>}
           </button>
         ))}
       </div>
@@ -2370,6 +2436,7 @@ function Customers() {
             >
               <span className="admin-summary-main">
                 <strong className="admin-rider-name">
+                  {customer.online && <span className="customer-online-dot" title="Online now" aria-label="Online now" />}
                   {customer.name || "No name"}
                   {customer.isAdmin && <span className="admin-online">Admin</span>}
                 </strong>

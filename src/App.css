@@ -15287,6 +15287,32 @@ body.hk-body { overflow-x: clip; }
   color: #172a4f;
   text-align: center;
   animation: getapp-up 0.25s ease-out;
+  max-height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The iPhone how-to video (cartoon, no sound, loops). */
+.getapp-video {
+  display: block;
+  width: auto;
+  height: min(42vh, 380px);
+  aspect-ratio: 9 / 16;
+  border-radius: 18px;
+  background: #fdf6ea;
+  box-shadow: 0 6px 18px rgba(23, 42, 79, 0.15);
+}
+
+.getapp-use {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #eef4ff;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.45;
 }
 
 @keyframes getapp-up {

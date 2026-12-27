@@ -43,7 +43,7 @@ import { browserFrom, deviceFrom, registerVisitRoutes } from "./visits.js";
 import { SHARE_STATUS_TEXT, createHandover } from "./handover.js";
 import { addressProblem } from "../shared/addressCheck.js";
 import { WITHDRAW_MIN, isWithdrawalReference, registerRiderWithdrawals, withdrawalsAsPayments } from "./riderWithdrawals.js";
-import { adminNewDeviceEmail, adminNewRiderEmail, createEmailService, customerUpdateEmail, firstName, riderJobWaitingEmail, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
+import { adminNewDeviceEmail, adminNewRiderEmail, createEmailService, customerUpdateEmail, dailyCustomerEmail, dailyEmailFor, firstName, riderJobWaitingEmail, isLagosDaytime, riderReminderDue, sentCount } from "./emails.js";
 import { accountNameMatches, hasFirstAndSurname } from "../shared/nameMatch.js";
 import { storeStatus, timeToMinutes } from "../shared/storeHours.js";
 import { hasAdultItems, isAdultCategory, looksAdultName } from "../shared/adultItems.js";
@@ -6044,6 +6044,15 @@ function nigerianWhatsApp(phone) {
 
 // For the admin lists: how each person uses HOKADA on their phone. Installed
 // app or browser (from visits, kept 90 days), notifications on, Face ID on.
+// Customers with the app open right now. The customer app's bell asks for
+// new notifications every minute while it's on screen, so "seen in the last
+// 2 minutes" means online. Kept in memory only (a restart forgets it).
+const customerSeenAt = new Map();
+const CUSTOMER_ONLINE_MS = 2 * 60 * 1000;
+function customerOnline(id) {
+  return Date.now() - (customerSeenAt.get(id) || 0) < CUSTOMER_ONLINE_MS;
+}
+
 async function usageFacts(userIds, appName) {
   const facts = new Map();
   if (!userIds.length) return facts;
@@ -6157,6 +6166,8 @@ app.get("/api/admin/customers", ...admin, async (_req, res) => {
           lastOrderAt: stats.last,
           walletKobo: Number(walletById.get(user.id) || 0),
           usage: usage.get(user.id) || null,
+          online: customerOnline(user.id),
+          dailyEmailsOff: user.app_metadata?.daily_emails_off === true,
         };
       })
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
@@ -6168,6 +6179,7 @@ app.get("/api/admin/customers", ...admin, async (_req, res) => {
         newThisWeek: customers.filter((customer) => customer.emailConfirmed && Date.parse(customer.createdAt) >= weekAgo).length,
         ordered: customers.filter((customer) => customer.orders > 0).length,
         unconfirmed: customers.filter((customer) => !customer.emailConfirmed).length,
+        online: customers.filter((customer) => customer.online).length,
       },
       customers,
     });
@@ -7247,7 +7259,10 @@ async function sendNotificationHistory(res, app, user) {
     res.status(500).json({ error: "Could not load your notifications." });
   }
 }
-app.get("/api/notifications", requireCustomer, (req, res) => sendNotificationHistory(res, "customer", req.customer));
+app.get("/api/notifications", requireCustomer, (req, res) => {
+  customerSeenAt.set(req.customer.id, Date.now());
+  return sendNotificationHistory(res, "customer", req.customer);
+});
 app.get("/api/rider/notifications", requireRider, (req, res) => sendNotificationHistory(res, "rider", req.rider));
 app.get("/api/admin/notifications", ...adminSignedIn, (req, res) => sendNotificationHistory(res, "admin", null));
 
@@ -8859,6 +8874,185 @@ async function sendOldServerReminder() {
 }
 afterMs(() => void sendOldServerReminder(), 30 * 1000);
 everyMs(() => void sendOldServerReminder(), 10 * 60 * 1000);
+
+/*
+ * The daily email to every customer with a confirmed email, from 10:00 Lagos.
+ * Everyone gets the same message that day (a different one each day). Each
+ * email has an unsubscribe link; people who unsubscribe are left out. On
+ * unless switched off in Admin (Automatic messages). At most
+ * DAILY_EMAIL_LIMIT a day, so Brevo's 300 a day leaves room for order emails.
+ */
+const DAILY_EMAIL_KEY = "daily_customer_emails";
+const DAILY_EMAIL_FROM_MINUTES = 10 * 60;
+const DAILY_EMAIL_UNTIL_MINUTES = 19 * 60;
+const DAILY_EMAIL_LIMIT = 200;
+// The first one goes out on this day.
+const DAILY_EMAIL_FIRST_DAY = "2026-12-28";
+const API_PUBLIC_URL = currentUrl((process.env.RENDER_EXTERNAL_URL || "https://hokada-api.onrender.com").trim()).replace(/\/+$/, "");
+
+function unsubscribeToken(userId) {
+  return crypto.createHmac("sha256", `${process.env.SUPABASE_SERVICE_ROLE_KEY || ""}:daily-email-unsubscribe`).update(String(userId)).digest("hex").slice(0, 32);
+}
+function unsubscribeUrl(userId) {
+  return `${API_PUBLIC_URL}/api/email/unsubscribe?u=${encodeURIComponent(userId)}&t=${unsubscribeToken(userId)}`;
+}
+function validUnsubscribe(userId, token) {
+  if (!isUuid(userId) || typeof token !== "string" || token.length !== 32) return false;
+  return crypto.timingSafeEqual(Buffer.from(unsubscribeToken(userId)), Buffer.from(token));
+}
+
+async function dailyEmailsOn() {
+  const { data, error } = await supabase.from("app_settings").select("value").eq("key", DAILY_EMAIL_KEY).maybeSingle();
+  if (error) throw error;
+  // On until switched off.
+  return data?.value !== false;
+}
+
+// Customers who can get the daily email (confirmed email, not a rider, not an
+// admin, not unsubscribed).
+async function dailyEmailAudience() {
+  const [users, riders] = await Promise.all([
+    listAllAuthUsers(),
+    fetchAllResult(() => supabase.from("rider_profiles").select("id").order("id")),
+  ]);
+  if (riders.error) throw riders.error;
+  const riderIds = new Set((riders.data || []).map((rider) => rider.id));
+  const customers = users.filter(
+    (user) =>
+      user.email &&
+      user.email_confirmed_at &&
+      !riderIds.has(user.id) &&
+      user.user_metadata?.role !== "rider" &&
+      user.app_metadata?.role !== "admin" &&
+      !/@example\.(com|org|net)$/i.test(user.email)
+  );
+  return {
+    send: customers.filter((user) => user.app_metadata?.daily_emails_off !== true),
+    unsubscribed: customers.filter((user) => user.app_metadata?.daily_emails_off === true).length,
+  };
+}
+
+let dailyEmailRunning = false;
+let dailyEmailDoneOn = "";
+async function sendDailyCustomerEmails() {
+  const now = lagosNow();
+  if (!emails.enabled || dailyEmailRunning || dailyEmailDoneOn === now.date || now.date < DAILY_EMAIL_FIRST_DAY) return;
+  if (now.minutes < DAILY_EMAIL_FROM_MINUTES || now.minutes >= DAILY_EMAIL_UNTIL_MINUTES) return;
+  dailyEmailRunning = true;
+  try {
+    if (!(await dailyEmailsOn())) return;
+    const { send } = await dailyEmailAudience();
+    // Who hasn't had today's yet, longest-waiting first (only matters past the limit).
+    const due = send
+      .filter((user) => user.app_metadata?.emails?.daily_email_on !== now.date)
+      .sort((a, b) => String(a.app_metadata?.emails?.daily_email_on || "").localeCompare(String(b.app_metadata?.emails?.daily_email_on || "")));
+    const sentAlready = send.length - due.length;
+    let sent = 0;
+    for (const user of due.slice(0, Math.max(0, DAILY_EMAIL_LIMIT - sentAlready))) {
+      // Mark first, so a restart halfway never emails anyone twice in a day.
+      const emailsMeta = { ...(user.app_metadata?.emails || {}), daily_email_on: now.date };
+      const { error } = await supabase.auth.admin.updateUserById(user.id, { app_metadata: { ...user.app_metadata, emails: emailsMeta } });
+      if (error) {
+        console.error("Daily email: could not mark", user.id.slice(0, 8), error.message);
+        continue;
+      }
+      const ok = await emails.sendTo(user.email, dailyCustomerEmail({ name: firstName(user), date: now.date, unsubscribeUrl: unsubscribeUrl(user.id) }));
+      if (ok) sent += 1;
+      // Brevo is happier with a steady pace than a burst.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    dailyEmailDoneOn = now.date;
+    if (due.length) console.log(`Daily email: sent ${sent} of ${due.length} (${now.date}).`);
+  } catch (error) {
+    console.error("Daily email failed:", error.message);
+  } finally {
+    dailyEmailRunning = false;
+  }
+}
+afterMs(() => void sendDailyCustomerEmails(), 45 * 1000);
+everyMs(() => void sendDailyCustomerEmails(), 10 * 60 * 1000);
+
+function unsubscribePage(title, text, form = "") {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head>
+<body style="margin:0;background:#f7f3ec;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#171512">
+<main style="max-width:440px;margin:48px auto;background:#fff;border-radius:18px;padding:28px 24px;text-align:center">
+<h1 style="font-size:21px;margin:0 0 12px">${title}</h1><p style="font-size:15px;line-height:1.6;color:#3d3934;margin:0 0 18px">${text}</p>${form}
+</main></body></html>`;
+}
+
+// The link in the email shows a button first (email apps open links on their
+// own to check them; that mustn't unsubscribe anyone). The button, and Gmail's
+// one-click Unsubscribe, POST here.
+app.get("/api/email/unsubscribe", (req, res) => {
+  const { u, t } = req.query;
+  if (!validUnsubscribe(u, t)) return res.status(400).type("html").send(unsubscribePage("Link not valid", "This unsubscribe link isn’t valid. Use the link in your latest HOKADA email."));
+  res.type("html").send(
+    unsubscribePage(
+      "Stop HOKADA daily emails?",
+      "You’ll still get emails about your own orders and your account.",
+      `<form method="post" action="/api/email/unsubscribe?u=${encodeURIComponent(u)}&t=${encodeURIComponent(t)}"><button type="submit" style="padding:13px 22px;border:0;border-radius:12px;background:#1d3564;color:#fff;font-weight:700;font-size:15px">Unsubscribe</button></form>`
+    )
+  );
+});
+
+app.post("/api/email/unsubscribe", chatLimiter, express.urlencoded({ extended: false, limit: "2kb" }), async (req, res) => {
+  const { u, t } = req.query;
+  if (!validUnsubscribe(u, t)) return res.status(400).type("html").send(unsubscribePage("Link not valid", "This unsubscribe link isn’t valid."));
+  try {
+    const { data, error } = await supabase.auth.admin.getUserById(u);
+    if (error || !data?.user) throw error || new Error("No such account");
+    const { error: updateError } = await supabase.auth.admin.updateUserById(u, {
+      app_metadata: { ...data.user.app_metadata, daily_emails_off: true },
+    });
+    if (updateError) throw updateError;
+    res.type("html").send(unsubscribePage("You’re unsubscribed", "You won’t get HOKADA’s daily emails any more. Emails about your own orders still come."));
+  } catch (error) {
+    console.error("Unsubscribe failed:", error.message);
+    res.status(500).type("html").send(unsubscribePage("Something went wrong", "Please try the link again in a minute."));
+  }
+});
+
+app.get("/api/admin/daily-email", ...admin, async (_req, res) => {
+  try {
+    const now = lagosNow();
+    const [on, audience] = await Promise.all([dailyEmailsOn(), dailyEmailAudience()]);
+    const sentToday = audience.send.filter((user) => user.app_metadata?.emails?.daily_email_on === now.date).length;
+    const tomorrow = new Date(Date.parse(`${now.date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+    const startsToday = now.date >= DAILY_EMAIL_FIRST_DAY && now.minutes < DAILY_EMAIL_UNTIL_MINUTES && sentToday < audience.send.length;
+    const nextDate = startsToday ? now.date : now.date < DAILY_EMAIL_FIRST_DAY ? DAILY_EMAIL_FIRST_DAY : tomorrow;
+    res.json({
+      on,
+      enabled: emails.enabled,
+      people: audience.send.length,
+      unsubscribed: audience.unsubscribed,
+      sentToday,
+      limit: DAILY_EMAIL_LIMIT,
+      time: "10:00",
+      today: dailyEmailFor(now.date).subject,
+      next: { day: nextDate === now.date ? "today" : nextDate === tomorrow ? "tomorrow" : nextDate, subject: dailyEmailFor(nextDate).subject },
+    });
+  } catch (error) {
+    console.error("Could not load the daily email:", error.message);
+    res.status(500).json({ error: "Could not load the daily email." });
+  }
+});
+
+app.post("/api/admin/daily-email/switch", ...admin, async (req, res) => {
+  const on = req.body?.on === true;
+  try {
+    const { error } = await supabase.from("app_settings").upsert({
+      key: DAILY_EMAIL_KEY,
+      value: on,
+      updated_at: new Date().toISOString(),
+      updated_by: req.customer.id,
+    });
+    if (error) throw error;
+    res.json({ on });
+  } catch (error) {
+    console.error("Could not switch the daily email:", error.message);
+    res.status(500).json({ error: "Could not change the daily email." });
+  }
+});
 
 app.get("/api/announcements", async (req, res) => {
   const audience = req.query.for === "riders" ? "riders" : "customers";
