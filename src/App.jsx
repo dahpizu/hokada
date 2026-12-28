@@ -64,7 +64,7 @@ import {
   packageLabel,
 } from "../shared/pricing.js";
 import AppUpdateButton from "./components/AppUpdateButton";
-import { appOnScreen, trackVisit, trackVisitsOnReturn } from "./lib/visits";
+import { trackVisit, trackVisitsOnReturn } from "./lib/visits";
 import HandoverCard from "./components/Orders/HandoverCard";
 import { addressProblem } from "../shared/addressCheck.js";
 
@@ -558,9 +558,8 @@ function App() {
   const visitUserId = customerUser?.id || "";
   useEffect(() => {
     if (authLoading) return;
-    // A sign-in change while the app sits paused in the background (e.g.
-    // signing in to Admin on the same phone) isn't a visit.
-    if (!appOnScreen()) return;
+    // Waits for a tap, so a sign-in change while the app sits paused in the
+    // background (e.g. signing in to Admin on the same phone) isn't a visit.
     trackVisit("customer", supabase);
   }, [authLoading, visitUserId]);
 

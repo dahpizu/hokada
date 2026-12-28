@@ -103,37 +103,14 @@ export async function trackVisit(app, client) {
   }
 }
 
-// True when this app is the one on screen. Customer and admin share one
-// sign-in on hokada.ng, so signing in or out of Admin also changes the
-// sign-in inside a paused customer app; that must not count as a visit.
-export function appOnScreen() {
-  try {
-    return document.visibilityState === "visible" && document.hasFocus();
-  } catch {
-    return true;
-  }
-}
-
 // Count a visit again when the installed app is brought back to the front
-// (phones keep it open in the background for days). Repeats within 30
-// minutes are skipped above.
-//
-// iPhone can briefly tell paused Home Screen apps they're "visible" when a
-// different web app (like HOKADA Admin) opens. So a return only counts if the
-// app is still on screen and in focus 2 seconds later.
-const RETURN_SETTLE_MS = 2000;
+// (phones keep it open in the background for days). trackVisit waits for a
+// tap, scroll or key press, so iPhone briefly waking paused apps doesn't
+// count. Repeats within 30 minutes are skipped above.
 export function trackVisitsOnReturn(app, client) {
-  let timer;
   const onVisible = () => {
-    window.clearTimeout(timer);
-    if (document.visibilityState !== "visible") return;
-    timer = window.setTimeout(() => {
-      if (appOnScreen()) trackVisit(app, client);
-    }, RETURN_SETTLE_MS);
+    if (document.visibilityState === "visible") trackVisit(app, client);
   };
   document.addEventListener("visibilitychange", onVisible);
-  return () => {
-    window.clearTimeout(timer);
-    document.removeEventListener("visibilitychange", onVisible);
-  };
+  return () => document.removeEventListener("visibilitychange", onVisible);
 }
