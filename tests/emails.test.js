@@ -27,6 +27,7 @@ test("admin new-rider email names the rider safely", async () => {
   const fresh = adminNewRiderEmail({ riderName: "Ade <b>Bello</b>", vehicle: "Bicycle", phone: "08012345678" });
   assert.match(fresh.subject, /^New rider to review/);
   assert.match(fresh.html, /Ade &lt;b&gt;Bello/);
-  assert.match(fresh.html, /\/admin\/#\/riders/);
+  assert.match(fresh.html, /Open HOKADA Admin/);
+  assert.doesNotMatch(fresh.html, /href=/);
   assert.match(adminNewRiderEmail({ riderName: "Ade", addedId: true }).subject, /added NIN and ID/);
 });

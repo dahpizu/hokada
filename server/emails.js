@@ -53,12 +53,15 @@ export function firstName(user) {
   return "";
 }
 
+function appHint(url) {
+  if (url.includes("/admin/")) return "Open HOKADA Admin to see it.";
+  if (url.includes("/rider/")) return "Open the HOKADA Rider app on your phone (hokada.ng/rider).";
+  return "Open the HOKADA app on your phone (hokada.ng/app).";
+}
 function layout({ logo, heading, paragraphs, button, footer }) {
   const body = paragraphs.map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#3d3934">${p}</p>`).join("");
-  const cta = button
-    ? `<p style="margin:22px 0 8px"><a href="${button.url}" target="_blank" rel="noopener" style="display:inline-block;padding:13px 22px;border-radius:12px;background:#1d3564;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none">${escapeHtml(button.label)}</a></p>
-<p style="margin:8px 0 0;font-size:12.5px;line-height:1.5;color:#807b75">Button not working? Open this address in your browser:<br><span style="color:#1d3564;word-break:break-all">${escapeHtml(button.url)}</span></p>`
-    : "";
+  // No buttons in emails: just tell people to open the app on their phone.
+  const cta = button ? `<p style="margin:18px 0 0;font-size:15px;line-height:1.6;color:#171512"><strong>${escapeHtml(appHint(button.url))}</strong></p>` : "";
   return `<!doctype html><html><body style="margin:0;padding:0;background:#f7f3ec">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f3ec;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:18px;padding:28px 24px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
@@ -285,7 +288,7 @@ export function dailyEmailFor(date) {
 }
 
 // The daily email comes from one of three people, a different one each day,
-// and looks like a short personal note (no logo, no big button, no emoji in
+// and looks like a short personal note (no logo, no button, no emoji in
 // the subject) so mail apps are more likely to put it in the main inbox.
 export const DAILY_SENDERS = ["Oladapo", "Onome", "Damilola"];
 function dayNumber(date) {
@@ -301,13 +304,12 @@ export function withoutEmoji(text) {
 export function dailyCustomerEmail({ name, date, unsubscribeUrl }) {
   const message = dailyEmailFor(date);
   const sender = dailySenderFor(date);
-  const link = `${APP_URL}app/?from=email`;
   const p = (html) => `<p style="margin:0 0 14px">${html}</p>`;
   const html =
     `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222;max-width:560px">` +
     p(name ? `Hi ${escapeHtml(name)},` : "Hi,") +
     message.lines.map((line) => p(escapeHtml(line))).join("") +
-    p(`You can book here: <a href="${escapeHtml(link)}" style="color:#1a56db">hokada.ng/app</a>`) +
+    p("<strong>Open the HOKADA app on your phone to book.</strong>") +
     p(
       "Tip: you can use HOKADA like an app. On iPhone, open hokada.ng/app in Safari, tap ••• then Share, then Add to Home Screen. " +
         "On Android, open it in Chrome and tap Install. Then open it from your Home Screen and tap Turn on for notifications.",
