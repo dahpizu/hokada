@@ -280,38 +280,52 @@ export const DAILY_EMAILS = [
 
 export function dailyEmailFor(date) {
   // Day 0 (the first message) is 28 Dec 2026, the first day it went out.
-  const day = Math.floor((Date.parse(`${date}T00:00:00Z`) - Date.parse("2026-12-28T00:00:00Z")) / 86400000);
+  const day = dayNumber(date);
   return DAILY_EMAILS[((day % DAILY_EMAILS.length) + DAILY_EMAILS.length) % DAILY_EMAILS.length];
 }
 
+// The daily email comes from one of three people, a different one each day,
+// and looks like a short personal note (no logo, no big button, no emoji in
+// the subject) so mail apps are more likely to put it in the main inbox.
+export const DAILY_SENDERS = ["Oladapo", "Onome", "Damilola"];
+function dayNumber(date) {
+  return Math.floor((Date.parse(`${date}T00:00:00Z`) - Date.parse("2026-12-28T00:00:00Z")) / 86400000);
+}
+export function dailySenderFor(date) {
+  const n = DAILY_SENDERS.length;
+  return DAILY_SENDERS[((dayNumber(date) % n) + n) % n];
+}
+export function withoutEmoji(text) {
+  return String(text).replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").replace(/\s+/g, " ").trim();
+}
 export function dailyCustomerEmail({ name, date, unsubscribeUrl }) {
   const message = dailyEmailFor(date);
+  const sender = dailySenderFor(date);
+  const link = `${APP_URL}app/?from=email`;
+  const p = (html) => `<p style="margin:0 0 14px">${html}</p>`;
+  const html =
+    `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222;max-width:560px">` +
+    p(name ? `Hi ${escapeHtml(name)},` : "Hi,") +
+    message.lines.map((line) => p(escapeHtml(line))).join("") +
+    p(`You can book here: <a href="${escapeHtml(link)}" style="color:#1a56db">hokada.ng/app</a>`) +
+    p(
+      "Tip: you can use HOKADA like an app. On iPhone, open hokada.ng/app in Safari, tap ••• then Share, then Add to Home Screen. " +
+        "On Android, open it in Chrome and tap Install. Then open it from your Home Screen and tap Turn on for notifications.",
+    ) +
+    p(`${escapeHtml(sender)}<br>HOKADA, Lagos`) +
+    `<p style="margin:24px 0 0;font-size:12px;color:#888">You’re getting this because you have a HOKADA account. ` +
+    `<a href="${escapeHtml(unsubscribeUrl)}" style="color:#888">Unsubscribe</a></p>` +
+    `</div>`;
   return {
-    subject: message.subject,
-    html: layout({
-      logo: LOGO_URL,
-      heading: escapeHtml(message.heading),
-      paragraphs: [
-        hello(name),
-        ...message.lines.map(escapeHtml),
-        "<strong>Use HOKADA as an app on your phone</strong><br>" +
-          "<strong>iPhone:</strong> open hokada.ng/app in Safari, tap <strong>•••</strong>, then <strong>Share</strong>, then <strong>Add to Home Screen</strong> and <strong>Add</strong>.<br>" +
-          "<strong>Android:</strong> open hokada.ng/app in Chrome and tap <strong>Install</strong>.<br>" +
-          "Then open HOKADA from your Home Screen and tap <strong>Turn on</strong> for notifications.",
-        "The HOKADA team",
-      ],
-      button: { label: "Open HOKADA", url: `${APP_URL}app/?from=email` },
-      footer:
-        "You’re getting this because you have a HOKADA account. " +
-        `Don’t want these emails? <a href="${escapeHtml(unsubscribeUrl)}" style="color:#807b75">Unsubscribe</a>.<br>HOKADA · Lagos, Nigeria`,
-    }),
+    subject: withoutEmoji(message.subject),
+    senderName: `${sender} from HOKADA`,
+    html,
     headers: {
       "List-Unsubscribe": `<${unsubscribeUrl}>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     },
   };
 }
-
 // Urgent order updates for customers, by email too (rider found, at the
 // door, delivered, cancelled, refunds…). Same words as the notification.
 // rider: true for HOKADA Rider (its logo, button and footer).
@@ -373,12 +387,12 @@ export function createEmailService({ supabase, apiKey, senderEmail, senderName =
   const enabled = Boolean(supabase && apiKey && senderEmail);
   if (!enabled) console.log("Emails are off (set BREVO_API_KEY and BREVO_SENDER_EMAIL to turn them on).");
 
-  async function send({ to, name, subject, html, headers }) {
+  async function send({ to, name, subject, html, headers, fromName }) {
     const response = await fetch(BREVO_URL, {
       method: "POST",
       headers: { "api-key": apiKey, "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({
-        sender: { email: senderEmail, name: senderName },
+        sender: { email: senderEmail, name: fromName || senderName },
         to: [{ email: to, ...(name ? { name } : {}) }],
         subject,
         htmlContent: html,
@@ -428,10 +442,10 @@ export function createEmailService({ supabase, apiKey, senderEmail, senderName =
   }
 
   // A one-off email (not tracked), e.g. to admins. Never throws.
-  async function sendTo(to, { subject, html, headers }) {
+  async function sendTo(to, { subject, html, headers, senderName: fromName }) {
     if (!enabled || !to) return false;
     try {
-      await send({ to, subject, html, headers });
+      await send({ to, subject, html, headers, fromName });
       return true;
     } catch (error) {
       console.error("Could not send email:", error.message);
