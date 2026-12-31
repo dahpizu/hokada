@@ -8843,44 +8843,57 @@ async function sendChristmasMessages() {
 afterMs(() => void sendChristmasMessages(), 20 * 1000);
 everyMs(() => void sendChristmasMessages(), 10 * 60 * 1000);
 
-// One-time reminder to the admin (26 Dec 2026, from 9am Lagos): suspend the
-// old Oregon server now that the Frankfurt one runs everything. The admin
-// notification history is the record, so it is sent once.
-const OLD_SERVER_REMINDER = {
-  from: "2026-12-26T08:00:00Z",
-  until: "2026-12-28T00:00:00Z",
-  title: "Turn off the old HOKADA server",
-  body: "Render → hokada-payments-api → Settings → Suspend Web Service. The new Frankfurt server runs everything now.",
+// One-time New Year greeting (from midnight Lagos, 1 Jan 2027) to every
+// customer and rider phone. The notification history is the record, so each
+// app gets it once even if the server restarts.
+const NEW_YEAR_GREETING = {
+  from: "2026-12-31T23:00:00Z",
+  until: "2027-01-01T12:00:00Z",
+  messages: {
+    customer: {
+      title: "Happy New Year from HOKADA 🎉",
+      body: "Thank you for being with us. Wishing you a safe and blessed 2027. Need anything delivered today? We're here.",
+    },
+    rider: {
+      title: "Happy New Year, rider 🎉",
+      body: "Thank you for riding with HOKADA. New Year's Day is busy with gifts and food. Go online and start 2027 earning.",
+    },
+  },
 };
-let oldServerReminderSent = false;
+let newYearGreetingRunning = false;
 
-async function sendOldServerReminder() {
+async function sendNewYearGreeting() {
   const now = Date.now();
-  if (oldServerReminderSent || !push.enabled) return;
-  if (now < Date.parse(OLD_SERVER_REMINDER.from) || now > Date.parse(OLD_SERVER_REMINDER.until)) return;
-  oldServerReminderSent = true;
+  if (newYearGreetingRunning || !push.enabled) return;
+  if (now < Date.parse(NEW_YEAR_GREETING.from) || now > Date.parse(NEW_YEAR_GREETING.until)) return;
+  newYearGreetingRunning = true;
   try {
-    const { data: existing, error } = await supabase
-      .from("notifications")
-      .select("id")
-      .eq("app", "admin")
-      .eq("title", OLD_SERVER_REMINDER.title)
-      .limit(1);
-    if (error) throw error;
-    if (existing?.length) return;
-    await push.toAdmins({
-      title: OLD_SERVER_REMINDER.title,
-      body: OLD_SERVER_REMINDER.body,
-      url: `${SITE_URL}/admin/`,
-      tag: "old-server-reminder",
-    });
+    for (const [app, message] of Object.entries(NEW_YEAR_GREETING.messages)) {
+      const { data: existing, error } = await supabase
+        .from("notifications")
+        .select("id")
+        .eq("app", app)
+        .is("user_id", null)
+        .eq("title", message.title)
+        .gte("created_at", NEW_YEAR_GREETING.from)
+        .limit(1);
+      if (error) throw error;
+      if (existing?.length) continue;
+      const phones = await push.broadcast(app, {
+        ...message,
+        url: app === "rider" ? RIDER_APP_URL : `${SITE_URL}/app/`,
+        tag: "new-year-2027",
+      });
+      console.log(`New Year greeting: sent to ${phones} ${app} phone(s).`);
+    }
   } catch (err) {
-    oldServerReminderSent = false;
-    console.error("Old server reminder failed:", err?.message || err);
+    console.error("New Year greeting failed:", err?.message || err);
+  } finally {
+    newYearGreetingRunning = false;
   }
 }
-afterMs(() => void sendOldServerReminder(), 30 * 1000);
-everyMs(() => void sendOldServerReminder(), 10 * 60 * 1000);
+afterMs(() => void sendNewYearGreeting(), 30 * 1000);
+everyMs(() => void sendNewYearGreeting(), 5 * 60 * 1000);
 
 /*
  * The daily email to every customer with a confirmed email, from 10:00 Lagos.
